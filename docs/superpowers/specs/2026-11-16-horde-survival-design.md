@@ -336,11 +336,15 @@ languages between them. The other eight are **gated by quest first, gold second*
 | Classes | **10** (4 pencilled later) | ~275,618 gold to exhaust everything. |
 
 **Vertical slice definition (next milestone):** one map, wizard only, grey-box arena, ~60 outlined enemies, one ability
-with all eight imbues, the level-up card screen with face and detail, and a 15-minute clock that reaches 5:00 — and
-**two players from the start over a room code** (owner, m01959). The slice is where the pause, lockstep levelling,
-shared XP and the 30-second auto-pick get proved; discovering those are wrong after the slice would rewrite the
-run loop. It answers three questions writing cannot: *does this feel right*, *does the frame budget hold*, and
-*does the co-op loop survive contact*.
+with all eight imbues, the level-up card screen with face and detail, and a 15-minute clock that reaches 5:00 —
+**single-player for the first build, with co-op as phase 2** (owner, m03682, reversing the m01959 two-player slice
+after the plan audit found the run loop is written around one player, one build and one ability). Phase 1 proves the
+thing writing cannot answer: *does this feel right*, and does the frame budget hold at ~60 outlined enemies. The
+net layer is not thrown away: `RoomCode`, `Transport`/`EnetTransport`, `Snapshot`, `SessionModel` and `RunHost` are
+built and tested in phase 1 but have **no caller in the shipped single-player build** — phase 2 wires them into a
+real two-player flow and is where the pause, lockstep levelling, shared XP and the 30-second auto-pick get proved
+in anger. Cost recorded at the reversal: co-op moved out of the first playable by roughly 1–1.5 weeks of work, and
+the slice's acceptance test no longer includes a second client.
 
 ---
 

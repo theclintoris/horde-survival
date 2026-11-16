@@ -2111,13 +2111,22 @@ The owner's `~/.dsh/AGENTS.md` mandates the Superpowers skill collection. The ac
 **`subagent-driven-development`** (chosen by the owner at m02050: "lets do it via 1").
 
 - **WHERE THE WORK IS:** the plan is being executed task by task on branch `slice/vertical-slice` in the
-  repo at `D:\Deepseek Workspaces\horde survival`. Tasks 1–13 are complete and the suite is at
-  **`TESTS 68 passed 0 failed`** at `0c46807`; Tasks 14–20 remain. Each task: brief → implementer subagent →
+  repo at `D:\Deepseek Workspaces\horde survival`. Tasks 1–14 are complete and the suite is at
+  **`TESTS 72 passed 0 failed`** at `219d393`; Tasks 15–20 remain. Each task: brief → implementer subagent →
   verify the suite yourself → review subagent → fix loop → ledger line in
   `.superpowers/sdd/2026-11-16-vertical-slice/progress.md` → append a row to `docs/testing-results.csv`
   and re-run `tools/testing_report.py` (see `docs/testing-results.md` and `docs/testing-progress.png`).
   Defects D1–D32 are logged in the ledger; every one was caught by a review, an audit or an implementer
   refusing to improvise, never by a red suite.
+- **SCOPE CHANGE — the first playable is single-player; co-op is phase 2** (owner, m03682). The plan's run
+  loop is written around one player, one build and one ability, and the plan audit found no join step, so
+  the build this plan produces cannot be two-player. The owner chose speed to a playable build over
+  re-architecting now. `RoomCode`, `Transport`/`EnetTransport`, `Snapshot`, `SessionModel` and `RunHost` are
+  therefore built and tested in phase 1 with **no caller in the shipped build** — do not mistake them for
+  live features. Phase 2 (a short separate plan) wires them into real two-player pause + lockstep levelling
+  + shared XP + 30 s auto-pick, and is where those get proved. Costs roughly 1–1.5 weeks, moved out of
+  phase 1. The slice's acceptance test is now: one wizard, 60 enemies, eight imbues, working cards, 5:00
+  clock, 60 fps on the dev box.
 - **Three read-only plan audits have run** (before Tasks 4 and 13, plus a third pass on Task 13's own
   script). They are worth their cost: the first found ten defects including a Task 20 listing that would
   have shipped a run that never casts; the second found sixteen, including a shipped scene that never calls
