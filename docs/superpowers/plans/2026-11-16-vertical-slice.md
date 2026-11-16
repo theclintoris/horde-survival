@@ -2468,6 +2468,32 @@ git commit -m "feat: add state codec and host session pick model"
 
 ---
 
+#### Task 15 review round (m03837) - open defects to fix before Task 18
+
+The code is correct; five tests can stay green with their guard deleted. Fix all of these inside the existing test
+functions where stated, so the pinned total stays **82** (Task 17 already moved it from 79).
+
+1. **Type guard cannot fail (I1).** The 8-byte assertion sits third in `test_garbage_is_rejected_not_crashed`; under the
+   mutant `snapshot.gd:23 -> if false:` the body aborts at `state.has(...)` with two SCRIPT ERROR lines and the test
+   still counts as passed. Move the 8-byte assertion into **its own test function** `test_eight_byte_noise_is_not_a_state`
+   (one assertion, so a crash reads `ran no assertions`). Renumber nothing else.
+2. **Decode boundaries (I2).** Pin every error string, not just the max one: `Buffer too small.` for 3 bytes and for
+   empty; `Not a state dictionary.` for 8-byte noise; `State has no tick.` for `{"players": []}`;
+   `State tick is not a number.` for `{"tick": "later"}`. Pin the boundary: a state that encodes to **exactly**
+   `Snapshot.MAX_BYTES` decodes, and one byte more is refused with `Buffer too large.` (currently `>` vs `>=` survives).
+   Deep-compare the round trip: `decoded["state"] == state` on a state with a nested array and a nested dictionary.
+3. **SessionModel (I3).** After `submit(1, 0)` then `remove_player(2)`, assert `take_picks() == {1: 0}` and
+   `not picks.has(2)` - a stale `{2: -1}` currently reaches the host unremarked. Assert `resolved()` is **true** on a
+   fresh model and **true after** `take_picks()` (removing `_pending = false` survives today). Assert `submit(99, 0)`
+   and `submit` before `begin` both return **false**.
+4. **Negative pick (M1).** `submit(id, -1)` must return **false** (reject `card_index < 0` before the sentinel check);
+   a client sending `-1` currently gets `true` and never resolves.
+5. **Late join (I4).** `add_player` during a pending pause must add `picks[id] = -1` for the new player, so the pause can
+   still resolve; assert it with `players [1,2] -> begin -> submit(1,0) -> add_player(3) -> submit(3,0)` then
+   `resolved()` is true.
+6. **Deferred to co-op phase 2, do not build now:** encode-side size guard (M2), protocol-version byte and schema
+   validation (phase-2 section), rate-limiting decode failures (M3), host-side timeout for a player who never picks.
+
 ### Task 16: ENet transport and the handshake
 
 **Files:**
