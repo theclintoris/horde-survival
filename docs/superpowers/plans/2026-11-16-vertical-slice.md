@@ -1667,6 +1667,8 @@ func test_ice_and_acid_and_poison_mark_statuses() -> void:
 func test_light_doubles_down_on_undead() -> void:
 	assert_almost_eq(ImbueEffects.damage_multiplier("Light", "hit", "undead"), 1.5, 0.001, "undead")
 	assert_almost_eq(ImbueEffects.damage_multiplier("Light", "hit", "construct"), 1.0, 0.001, "construct")
+	assert_eq(ImbueEffects.statuses("Fire", "heal"), [], "no fire heal")
+	assert_almost_eq(ImbueEffects.damage_multiplier("Light", "heal", "undead"), 1.0, 0.001, "bonus is hit-only")
 
 func test_dot_ticks_damage_the_enemy() -> void:
 	var at := Enemy.new()
@@ -2554,14 +2556,17 @@ static func resolve_hit(enemy: Node, base_damage: float, element: String, event_
 		if enemy is Enemy:
 			family = enemy.family
 		damage *= ImbueEffects.damage_multiplier(element, event_kind, family)
+		var rule: Dictionary = ElementTable.effect(element, event_kind)
 		for status in ImbueEffects.statuses(element, event_kind):
 			applied.append(status)
 			if enemy is Enemy:
-				enemy.apply_status(status, 3.0, 4.0)
+				enemy.apply_status(status, float(rule.get("duration", 3.0)), float(rule.get("damage", 0.0)))
 	if enemy.has_method("take_damage"):
 		enemy.take_damage(damage)
 	return {"damage": damage, "statuses": applied}
 ```
+
+The status's **duration and damage-per-second come from `elements.json`**, not from constants here: Poison is 8 s at 2 dps, Fire 3 s at 4, while Acid and Ice carry a duration and no damage at all (their effect is armour reduction and slow, which the slice does not model yet). `rule.get("damage", 0.0)` is therefore correct for them, and a status whose data has no duration falls back to 3 s. Hard-coding 3 s / 4 dps would silently turn Poison into Fire and make the data file decorative.
 
 - [ ] **Step 4: Wire it into `Main`**
 
