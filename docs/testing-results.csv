@@ -11,3 +11,4 @@ task,date,commit,tests,red_passed,red_failed,defects,note
 10,2026-11-16,415a1ba,56,51,3,2,D14 double free; D15 death guards
 11,2026-11-16,117fd76,60,60,0,1,imbue statuses and family bonus read elements.json; heal-kind pinned after review
 12,2026-11-16,8473929,64,63,1,3,"D17 batch rate 4x; D18-D23 spawner pins; D24 ring flake at offset 5"
+13,2026-11-16,0c46807,68,64,1,8,"D25 stretched cards; D26 _process untested; D27 chooser order; D28 view identity; D29 bind masking; D30 bounds + 29.9/0.1 float trap; D31 rarity clamp; D32 rebind guard"

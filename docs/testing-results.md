@@ -18,7 +18,8 @@ One row per completed task: the cumulative passing count at that task's green HE
 | 10 | 2026-11-16 | `415a1ba` | 56 | 51 passed / 3 failed | 2 | D14 double free; D15 death guards |
 | 11 | 2026-11-16 | `117fd76` | 60 | 60 passed / 0 failed | 1 | imbue statuses and family bonus read elements.json; heal-kind pinned after review |
 | 12 | 2026-11-16 | `8473929` | 64 | 63 passed / 1 failed | 3 | D17 batch rate 4x; D18-D23 spawner pins; D24 ring flake at offset 5 |
+| 13 | 2026-11-16 | `0c46807` | 68 | 64 passed / 1 failed | 8 | D25 stretched cards; D26 _process untested; D27 chooser order; D28 view identity; D29 bind masking; D30 bounds + 29.9/0.1 float trap; D31 rarity clamp; D32 rebind guard |
 
-**12 tasks logged, 64 passing tests at the latest HEAD, 19 defects surfaced.**
+**13 tasks logged, 68 passing tests at the latest HEAD, 27 defects surfaced.**
 
 ![Testing progress](testing-progress.png)
