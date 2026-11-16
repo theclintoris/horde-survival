@@ -46,6 +46,7 @@ func _die() -> void:
 	if not _alive:
 		return
 	_alive = false
+	health = 0.0
 	died.emit(global_position if is_inside_tree() else position)
 	queue_free()
 

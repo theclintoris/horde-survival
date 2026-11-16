@@ -12,6 +12,8 @@ func test_enemy_dies_at_zero() -> void:
 	assert_almost_eq(enemy.health, 25.0, 0.001, "damage lands")
 	enemy.take_damage(40.0)
 	assert_eq(deaths.size(), 1, "died emitted once")
+	assert_almost_eq(enemy.health, 0.0, 0.001, "a dead enemy sits at zero health")
 	enemy.take_damage(40.0)
 	assert_eq(deaths.size(), 1, "a dead enemy takes no more damage")
+	assert_almost_eq(enemy.health, 0.0, 0.001, "and its health does not move")
 	await Engine.get_main_loop().process_frame
