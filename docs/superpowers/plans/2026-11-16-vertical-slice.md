@@ -1090,6 +1090,14 @@ func test_wizard_moves_at_five_metres_per_second() -> void:
 	assert_almost_eq(wizard.global_position.x, 2.5, 0.4, "5 m/s for 0.5 s")
 	wizard.queue_free()
 
+	var second := _wizard()
+	for i in 30:
+		second.move(Vector2(1, 0), 1.0 / 30.0)
+		await Engine.get_main_loop().process_frame
+	await Engine.get_main_loop().physics_frame
+	assert_almost_eq(second.global_position.x, 5.0, 0.4, "same distance per second at 30 fps")
+	second.queue_free()
+
 func test_diagonal_input_is_not_faster() -> void:
 	var wizard := _wizard()
 	for i in 60:
@@ -1098,6 +1106,15 @@ func test_diagonal_input_is_not_faster() -> void:
 	await Engine.get_main_loop().physics_frame
 	assert_almost_eq(Vector2(wizard.global_position.x, wizard.global_position.z).length(), 5.0, 0.6, "no diagonal boost")
 	wizard.queue_free()
+
+	var raw := _wizard()
+	for i in 60:
+		raw.move(Vector2(1, 1), 1.0 / 60.0)
+		await Engine.get_main_loop().process_frame
+	await Engine.get_main_loop().physics_frame
+	assert_almost_eq(Vector2(raw.global_position.x, raw.global_position.z).length(), 5.0, 0.6, "move() normalises a raw stick vector")
+	raw.queue_free()
+
 
 func test_camera_offset_is_isometric() -> void:
 	var offset := CameraRig.offset_for(35.0, 22.0)
@@ -1121,6 +1138,8 @@ var health := 100.0
 
 func move(direction: Vector2, delta: float) -> void:
 	var planar := Vector3(direction.x, 0.0, direction.y)
+	if planar.length_squared() > 0.0:
+		planar = planar.normalized()
 	velocity = planar * SPEED
 	var motion := planar * SPEED * delta
 	if is_inside_tree():
@@ -1131,6 +1150,8 @@ func move(direction: Vector2, delta: float) -> void:
 func take_damage(amount: float) -> void:
 	health = maxf(0.0, health - amount)
 ```
+
+`move()` normalises its own input, so a raw stick vector `(1, 1)` moves at `SPEED`, not `SPEED × √2`. That makes the contract local: callers pass a direction, never a magnitude, and the "diagonal is not faster" rule cannot be broken by a caller that forgets to normalise.
 
 `move_and_slide()` is the wrong primitive here, for two reasons the implementer verified on 4.7.2: it reads the engine's physics delta instead of the `delta` argument, so a 1/60 step moves by whatever the frame actually took; and it errors out and moves nothing when the body is not yet inside the tree, which is exactly the first call in the test. `move_and_collide(motion)` takes the motion explicitly, so the same arithmetic holds inside and outside the tree, and collision still applies once the arena exists. The `else` branch exists only because the test calls `move()` before the first frame.
 
