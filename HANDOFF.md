@@ -2093,7 +2093,12 @@ The between-runs hub is the **main menu**, with four tabs:
 |---|---|
 | `D:\Deepseek Workspaces\horde survival\HANDOFF.md` | this file |
 | D:\\Deepseek Workspaces\\horde survival\\docs\\superpowers\\specs\\2026-11-16-horde-survival-design.md | **THE DESIGN DOC** - the shape of the game for a builder: intent, goals, anti-goals, constraints, approaches considered, the run, heroes, build system, elements, enemies, maps + bosses, meta hub, co-op, content budget, and what is left to the builder. **APPROVED by the owner (m01977, "let's build it from the plan")**; the §4 gate is satisfied. HANDOFF stays the source of truth for numbers. |
-| D:\\Deepseek Workspaces\\horde survival\\docs\\superpowers\\plans\\2026-11-16-vertical-slice.md | **THE IMPLEMENTATION PLAN** written with `writing-plans` (m01978). 20 TDD tasks, Godot 4.7.2 GDScript only, project root `game/`, in-repo test harness, 2-player room-code slice ending at 300 s. Each task = Files / Interfaces / failing test / red run / implement / green run / commit. Ends at `TESTS 89 passed 0 failed`. |
+| D:\\Deepseek Workspaces\\horde survival\\docs\\superpowers\\plans\\2026-11-16-vertical-slice.md | **THE IMPLEMENTATION PLAN** written with `writing-plans` (m01978). 20 TDD tasks, Godot 4.7.2 GDScript only, project root `game/`, in-repo test harness, 2-player room-code slice ending at 300 s. Each task = Files / Interfaces / failing test / red run / implement / green run / commit. Ends at `TESTS 90 passed 0 failed`. |
+| `D:\Deepseek Workspaces\horde survival\docs\testing-results.csv` | **THE TEST LOG** — one row per completed task: date, green commit, cumulative passing tests, the RED run before it, defects that task surfaced, and a note. **Append a row when each task's suite goes green, then re-run the report script.** |
+| `D:\Deepseek Workspaces\horde survival\docs\testing-results.md` | generated table view of that CSV (do not hand-edit) |
+| `D:\Deepseek Workspaces\horde survival\docs\testing-progress.png` | generated chart: cumulative passing tests per task against the 90-test target, plus defects surfaced per task |
+| `D:\Deepseek Workspaces\horde survival\tools\testing_report.py` | generator for the `.md` and `.png` (Pillow only, no matplotlib; run with the DSH Python in §3) |
+| `D:\Deepseek Workspaces\horde survival\game\` | the Godot project — `core/`, `ability/`, `cards/`, `combat/`, `progress/`, `scenes/`, `tests/`, `assets/` |
 | `D:\Deepseek Workspaces\horde survival\meta-progression-tuning.xlsx` | live tuning workbook: **Meta shop** (21×10 grid, editable per-level cells, formulas for every cost and total), **Power check** (2.85× damage / 2.25× minion throughput, live), **Execution maths** (the §5.11 stacking formula with editable inputs + 8 worked cases, and the enemy imbue/double-imbue ramp by minute), **Open questions**, **Class bases**, **Class innates** (three-slot rule + party-wide scaling table), **Weapons** (10-weapon pool, arc/reach/cadence/cleave/allowlists), **Rarity** (weights, `k` per Luck point, chance table, expected hits, magnitude ladder), **Legibility** (§5.13 card template, 21-stat display table, emitter × stat compatibility matrix, the four blocking questions) |
 | `D:\Deepseek Workspaces\horde survival\build_tuning_sheet.py` | generator for that workbook (openpyxl; run with the DSH Python in §3) |
 
@@ -2102,16 +2107,18 @@ Workbook editing notes: formulas are written by openpyxl and then recalculated w
 
 ## 8. Process state — read this before doing anything
 
-The owner's `~/.dsh/AGENTS.md` mandates the Superpowers skill collection. The active process skill is
-**`brainstorming`**.
+The owner's `~/.dsh/AGENTS.md` mandates the Superpowers skill collection. The active process skill is now
+**`subagent-driven-development`** (chosen by the owner at m02050: "lets do it via 1").
 
-Flow: understand → lay out approaches → **written design doc** → owner approves → `writing-plans` →
-`executing-plans` / `subagent-driven-development`.
-
-- **GATE STATE: CLEARED.** The design doc was approved by the owner at m01977 and the implementation
-  plan exists (`docs/superpowers/plans/2026-11-16-vertical-slice.md`). Building may start once the owner
-  picks an execution method (subagent-driven vs native). Everything below in this section is the history
-  of how the gate worked, kept so a future agent does not re-open it by accident.
+- **WHERE THE WORK IS:** the plan is being executed task by task on branch `slice/vertical-slice` in the
+  repo at `D:\Deepseek Workspaces\horde survival`. Tasks 1–10 are complete and the suite is at
+  **`TESTS 56 passed 0 failed`**; Tasks 11–20 remain. Each task: brief → implementer subagent → verify the
+  suite yourself → review subagent → fix loop → ledger line in
+  `.superpowers/sdd/2026-11-16-vertical-slice/progress.md` → append a row to `docs/testing-results.csv`
+  and re-run `tools/testing_report.py`.
+- **Retired history (do not re-open):** the design gate. The design doc was approved at m01977
+  ("let's build it from the plan"); the plan exists and is the authority for build order. The old rule was
+  "nothing gets built until the design doc is approved" — satisfied.
   - Original **HARD GATE: nothing gets built until the design doc is approved.** No product code, no
     scaffolding, no installing dependencies, no Godot project. Reading, exploring and design artifacts were fine.
   - A **spike** may be built only if the owner explicitly says yes. One was offered (a throwaway look
