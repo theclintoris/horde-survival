@@ -25,7 +25,7 @@
 - **Damage-typed cards** carry the ×1.25 card-type bonus: `6 × 1.25 × rarity_multiplier`.
 - **Commits:** one per task, conventional commits, `feat:` / `test:` / `chore:`.
 - **Fresh checkout (importer step):** `class_name` registration lives in `.godot/global_script_class_cache.cfg`, which is gitignored. On a never-imported project the runner therefore fails with `Could not find base class "TestCase"` and then hangs, because the `SceneTree` never reaches `quit()`. Run `D:\GameDev\bin\godot.cmd --headless --path game --import` **once** after a fresh clone (and in CI) **and once after any task creates a new `class_name` script** before running the tests. This workspace already has the cache, so the plain test command works here.
-- **Boot check is red until Task 20:** `run/main_scene` points at `res://scenes/arena.tscn`, which Task 20 creates. Until then `--headless --quit-after 120` logs `Cannot open file 'res://scenes/arena.tscn'`; that is expected, not a regression.
+- **Boot check is red until Task 20:** `run/main_scene` points at `res://scenes/arena.tscn`, and both that scene and `tests/boot_check.gd` are created in Task 20. Until then the project has no bootable arena; that is expected, not a regression.
 - **A `SCRIPT ERROR` is a failed run.** GDScript has no exceptions: a runtime error inside a test aborts that body and returns to the runner normally, and a parse error can leave the process hanging. The harness guards both (a file that cannot load is a failure, and a test that executed zero assertions is a failure), but the printed summary is only trustworthy when the output contains **no** `SCRIPT ERROR` or `Parse Error` line. If one appears, the task is red no matter what the counts say — fix the error before reporting.
 
 ## Review Focus
@@ -90,11 +90,13 @@ game/
   scenes/
     arena.tscn
     main.gd                     # wiring: clock, spawner, xp, level-up, slice end
+    combat_wiring.gd            # resolve_hit: multiplier, statuses, chains, execute
   tests/
     test_case.gd
     run_all.gd
     smoke_host.gd
     smoke_client.gd
+    boot_check.gd               # headless arena boot probe
     test_*.gd                   # one file per module, listed per task
 ```
 
@@ -1734,32 +1736,70 @@ git commit -m "feat: apply imbue statuses and family bonuses to enemy hits"
 extends TestCase
 
 func test_idle_floor_keeps_a_trickle() -> void:
-	assert_eq(Spawner.new().spawn_count(0.0, 1.0), 4, "four per second idle floor")
+	var spawner := Spawner.new()
+	assert_eq(spawner.spawn_count(0.0, 1.0), 4, "four per second idle floor")
+	assert_eq(spawner.spawn_count(0.0, 0.5), 2, "half a second, half the trickle")
+	assert_eq(spawner.spawn_count(0.0, 0.1), 1, "a tenth of a second still spawns one")
+	assert_almost_eq(Spawner.SPAWN_INTERVAL, 0.25, 0.0001, "quarter-second batch interval")
+	spawner.free()
 
 func test_kill_rate_raises_pressure() -> void:
-	assert_eq(Spawner.new().spawn_count(10.0, 1.0), 12, "1.2x kill rate")
+	var spawner := Spawner.new()
+	assert_eq(spawner.spawn_count(10.0, 1.0), 12, "1.2x kill rate")
+	assert_eq(spawner.spawn_count(5.0, 1.0), 6, "weighted, not added: 1.2+5 would be 7")
+	spawner.free()
 
-func test_burst_is_bounded_per_frame() -> void:
-	assert_eq(Spawner.new().spawn_count(100.0, 1.0), 30, "clamped to 30 per call")
+func test_burst_is_bounded_per_call() -> void:
+	var spawner := Spawner.new()
+	assert_eq(spawner.spawn_count(100.0, 1.0), 30, "clamped to 30 per call")
+	spawner.free()
 
 func test_cap_and_pause_block_spawning() -> void:
 	var spawner := Spawner.new()
-	spawner.alive_cap = 60
 	assert_eq(spawner.should_spawn(100.0, 60, 1.0), false, "at cap")
 	assert_eq(spawner.should_spawn(100.0, 59, 1.0), true, "below cap")
-	assert_eq(spawner.tick(1.0, 10.0, true, 1.0, null), 0, "paused")
-	assert_eq(spawner.tick(1.0, 10.0, false, 1.0, null), 0, "no scene, no spawn")
 
-	# The spawn loop itself: a real scene, a real target, no tree.
-	spawner.enemy_scene = load("res://combat/enemy.tscn")
 	var target := Node3D.new()
+	assert_eq(spawner.tick(1.0, 10.0, true, 1.0, null), 0, "paused, no target")
+	assert_eq(spawner.tick(1.0, 10.0, false, 1.0, target), 0, "no scene, no spawn")
+	assert_eq(spawner.tick(1.0, 10.0, true, 1.0, target), 0, "paused with a live scene")
+
+	# The spawn loop itself: a real scene and target, no tree. The spawner is
+	# placed away from the origin so a hard-coded Vector3.ZERO centre fails.
+	spawner.arena_center = Vector3(5.0, 0.0, 0.0)
+	spawner.enemy_scene = load("res://combat/enemy.tscn")
+	assert_eq(spawner.get_child_count(), 0, "paused spawned nothing")
 	var spawned: int = spawner.tick(1.0, 0.0, false, 1.5, target)
-	assert_eq(spawned, 4, "idle trickle spawns")
-	assert_eq(spawner.get_child_count(), 4, "children added")
+	assert_eq(spawned, 1, "one enemy per interval at the idle floor")
+	assert_eq(spawner.get_child_count(), 1, "child added")
 	var first: CharacterBody3D = spawner.get_child(0)
 	assert_almost_eq(first.max_health, 45.0, 0.001, "hp multiplier applied")
-	assert_almost_eq(Vector2(first.position.x, first.position.z).length(), 22.0, 0.5, "spawned on the ring")
+	assert_almost_eq(first.health, 45.0, 0.001, "health filled to max")
+	assert_eq(first.target, target, "target assigned, or the enemy never moves")
+	assert_almost_eq(Vector2(first.position.x - 5.0, first.position.z).length(), 22.0, 0.5, "ring around arena_center")
+	assert_almost_eq(first.position.y, 0.0, 0.001, "on the ground plane")
+
+	var relayed: Array = []
+	spawner.enemy_died.connect(func(at: Vector3): relayed.append(at))
+	first.died.emit(Vector3(1.0, 2.0, 3.0))
+	assert_eq(relayed.size(), 1, "death relayed once")
+	assert_eq(relayed[0], Vector3(1.0, 2.0, 3.0), "position forwarded")
+
 	assert_eq(spawner.tick(0.1, 0.0, false, 1.0, target), 0, "interval gates the next batch")
+	assert_eq(spawner.tick(0.2, 0.0, false, 1.0, target), 0, "a long frame is clamped, not banked")
+	assert_eq(spawner.tick(0.05, 0.0, false, 1.0, target), 1, "the next interval fires")
+
+	# The batch is clamped by the room left under the cap, not just by the cap
+	# predicate: at 59 alive a 30-strong batch would overshoot.
+	var capped := Spawner.new()
+	capped.alive_cap = 3
+	capped.enemy_scene = spawner.enemy_scene
+	assert_eq(capped.tick(1.0, 100.0, false, 1.0, target), 3, "batch clamped to the room left")
+	assert_eq(capped.get_child_count(), 3, "never over the cap")
+
+	for child in capped.get_children():
+		child.free()
+	capped.free()
 	for child in spawner.get_children():
 		child.free()
 	target.free()
@@ -1803,10 +1843,10 @@ func tick(delta: float, kill_rate: float, paused: bool, hp_multiplier: float, ta
 	if _interval_left > 0.0:
 		return 0
 	var alive := get_child_count()
-	if not should_spawn(kill_rate, alive, 1.0):
+	if not should_spawn(kill_rate, alive, SPAWN_INTERVAL):
 		return 0
 	_interval_left = SPAWN_INTERVAL
-	var count: int = mini(spawn_count(kill_rate, 1.0), alive_cap - alive)
+	var count: int = mini(spawn_count(kill_rate, SPAWN_INTERVAL), alive_cap - alive)
 	for i in count:
 		var angle := randf() * TAU
 		var enemy: CharacterBody3D = enemy_scene.instantiate()
@@ -1822,7 +1862,9 @@ func _on_enemy_died(position: Vector3) -> void:
 	enemy_died.emit(position)
 ```
 
-The enemy is **added to the tree before its position is set**, and its position is set in the spawner's local space. On Godot 4.7.2 an unparented `Node3D` reports `global_position` as the origin and logs `!is_inside_tree()`, so assigning the ring position before `add_child` would put every enemy at the world origin. The contract is that the spawner sits at the arena origin with no rotation or scale (Task 20 does exactly that), which makes local and world positions identical; a spawner under a transformed node would have to convert the ring direction into its own frame.
+`spawn_count` is **per second**, so `tick` asks it for one interval's worth: `ceil(4 × 0.25) = 1` at the idle floor and `ceil(12 × 0.25) = 3` at a kill rate of 10, which is 4/s and 12/s once the batch repeats every 0.25 s. Passing a literal `1.0` here would spawn a full second's worth every quarter second — four times the intended pressure — and passing the frame `delta` instead would flatten both cases to one enemy per batch and delete kill-rate scaling entirely. The idle floor is what keeps a pause-less run alive when nothing has died yet.
+
+The enemy is **added to the tree before its position is set**, and the position is set in the spawner's local space. Local `position` survives being written before `add_child`, but `global_position` does not: on Godot 4.7.2 an unparented `Node3D` reports and writes the origin and logs `!is_inside_tree()`, so a `global_position` assignment made before parenting silently parks every enemy at the world origin. The contract is that the spawner sits at the arena origin with no rotation or scale (Task 20 does exactly that), which makes local and world positions identical; a spawner under a transformed node would have to convert the ring direction into its own frame.
 
 Deaths are re-emitted as `Spawner.enemy_died` rather than reaching for `get_parent().on_enemy_died`. That keeps the spawner testable without a parent and stops a rename in `Main` from silently orphaning every kill — but it means **Task 20 must connect `spawner.enemy_died` to its XP handler**.
 
@@ -1963,11 +2005,41 @@ func bind(new_card: Dictionary, context: Dictionary) -> void:
 	detail_label.text = CardText.detail(new_card, context)
 	detail_label.visible = false
 
-func show_detail(visible_now: bool) -> void:
-	detail_label.visible = visible_now
+func show_detail() -> void:
+	detail_label.visible = true
+
+func hide_detail() -> void:
+	detail_label.visible = false
 ```
 
-`card_view.tscn` wires `mouse_entered`/`mouse_exited` and `focus_entered`/`focus_exited` to `show_detail`. `card_screen.tscn` holds three `CardView`s; `card_screen.gd` takes a `CardScreenModel` by `bind(model)`, sets `process_mode = Node.PROCESS_MODE_ALWAYS`, drives `model.tick(delta)`, forwards clicks to `model.choose(index)`, and `queue_free()`s itself on `model.picked`/`model.timed_out`. It **does not** apply cards and **does not** unpause: `Main` owns both (Task 19), so authority lives in exactly one place and the scene stays a view.
+`card_view.tscn` wires `mouse_entered` and `focus_entered` to `show_detail`, and `mouse_exited` and `focus_exited` to `hide_detail`. Both methods take no arguments because a callable that requires one cannot be connected to a signal that supplies none — Godot rejects the connection at load, and the hover/focus detail path never binds. Splitting the method keeps all four connections valid.
+
+`card_screen.tscn`'s root is a `Control` named `CardScreen`, with:
+
+```gdscript
+extends Control
+class_name CardScreen
+
+var model: CardScreenModel = null
+
+func bind(new_model: CardScreenModel) -> void:
+	model = new_model
+	model.picked.connect(_close)
+	model.timed_out.connect(_close)
+
+func _process(delta: float) -> void:
+	if model != null:
+		model.tick(delta)
+
+func choose(index: int) -> void:
+	if model != null:
+		model.choose(index)
+
+func _close(_card: Dictionary) -> void:
+	queue_free()
+```
+
+The scene sets `process_mode = Node.PROCESS_MODE_ALWAYS` (a paused tree never ticks a `PROCESS_MODE_INHERIT` node, so the 30 s auto-pick would never fire while paused). The script does nothing until a model is bound; then `_process` drives `model.tick(delta)`, `choose` forwards a card click to `model.choose(index)`, and `_close` frees the view on `model.picked`/`model.timed_out`. It **does not** apply cards and **does not** unpause: `Main` owns both (Task 19), so authority lives in exactly one place and the scene stays a view. The view connects after `Main`, so `Main` has already applied and unpaused by the time the view frees itself.
 
 - [ ] **Step 5: Run and confirm pass**
 
@@ -1986,6 +2058,7 @@ git commit -m "feat: add paused card screen with 30s safe auto-pick"
 
 **Files:**
 - Create: `game/progress/build_state.gd`
+- Modify: `game/cards/card_deck.gd`
 - Test: `game/tests/test_build_state.gd`
 
 **Interfaces:**
@@ -2012,6 +2085,23 @@ func test_ability_card_raises_level_and_clamps_at_fifteen() -> void:
 	assert_eq(build.ability_level, 15, "clamped")
 	build.apply({"kind": "ability", "ability_id": "arcane_bolt", "rarity": 4})
 	assert_eq(build.ability_level, 15, "still 15")
+
+	# The shipped deck, not a hand-written dict, is what AutoPick and BuildState
+	# actually see; the real offer must carry both upgrade fields.
+	var fresh := BuildState.new()
+	fresh.ability_level = 3
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var ability_offer: Dictionary = {}
+	for offer in CardDeck.offers(fresh.as_context(), rng):
+		if str(offer.get("kind", "")) == "ability":
+			ability_offer = offer
+			break
+	assert_true(not ability_offer.is_empty(), "the deck offers the ability upgrade")
+	assert_eq(str(ability_offer.get("replaces", "")), "arcane_bolt", "upgrade names the ability it replaces")
+	assert_eq(int(ability_offer.get("new_level", 0)), 3 + Rarity.ability_levels(int(ability_offer["rarity"])), "new level is the current level plus the rolled rarity step")
+	fresh.apply(ability_offer)
+	assert_true(fresh.ability_level > 3, "applying the real offer raises the level")
 
 func test_imbue_card_sets_the_element() -> void:
 	var build := BuildState.new()
@@ -2081,16 +2171,31 @@ func as_context() -> Dictionary:
 		"ability_count": ability_count, "slots": slots, "imbue": imbue}
 ```
 
-Every ability card carries `replaces` and `new_level`: an upgrade names the ability it levels (`"replaces": "arcane_bolt"`), a brand-new ability leaves `replaces` empty. `AutoPick` treats a card as a safe upgrade only when `replaces` matches the build's `ability_id` **and** `new_level` beats the build's `ability_level`; anything else that names an ability is a replacement and is never auto-picked.
+`BuildState.apply` prefers `new_level` when the card carries it and otherwise advances by the rolled rarity step. That fallback keeps hand-written test cards working, but the shipped deck must stamp both fields: `AutoPick` treats a card as a safe upgrade only when `replaces` matches the build's `ability_id` **and** `new_level` beats the build's `ability_level`. A card without `replaces` looks brand-new, so the safe-upgrade guard never sees it.
 
-- [ ] **Step 4: Run and confirm pass**
+- [ ] **Step 4: Stamp the upgrade fields in `game/cards/card_deck.gd`**
+
+Replace the `if level < 15:` block in `CardDeck.offers` with:
+
+```gdscript
+	if level < 15:
+		var ability_card := _roll({"id": "ability_arcane_bolt", "kind": "ability", "ability_id": "arcane_bolt"}, luck, rng)
+		ability_card["replaces"] = "arcane_bolt"
+		ability_card["new_level"] = mini(level + Rarity.ability_levels(int(ability_card["rarity"])), 15)
+		offers.append(ability_card)
+		used_ids.append(ability_card["id"])
+```
+
+The card is rolled first so its rarity is known, then the stamp uses the same `Rarity.ability_levels` step `BuildState` would otherwise apply. The two numbers must agree: if the deck wrote a different level from the one the build would use, the level would jump by an amount the card never printed. The clamp is applied here too, so the number `AutoPick` compares is already legal.
+
+- [ ] **Step 5: Run and confirm pass**
 
 Expected: `TESTS 72 passed 0 failed`.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
-git add game/progress/build_state.gd game/tests/test_build_state.gd
+git add game/progress/build_state.gd game/cards/card_deck.gd game/tests/test_build_state.gd
 git commit -m "feat: apply picked cards to build state with matching totals"
 ```
 
@@ -2162,7 +2267,10 @@ func test_duplicate_submit_is_ignored() -> void:
 	var model := _session()
 	model.submit(1, 0)
 	model.submit(1, 1)
-	assert_eq(model.take_picks()[1], 0, "first pick wins")
+	assert_eq(model.picks[1], 0, "first pick wins")
+	assert_eq(model.take_picks(), {}, "still waiting on player 2")
+	model.submit(2, 2)
+	assert_eq(model.take_picks()[1], 0, "first pick survives resolution")
 ```
 
 - [ ] **Step 3: Run and confirm failure**
@@ -2413,8 +2521,10 @@ func _host() -> Array:
 	var model := SessionModel.new()
 	model.add_player(1)
 	model.add_player(2)
+	var world := Node3D.new()
 	var host := RunHost.new()
-	host.attach(Node3D.new(), clock, model)
+	host.attach(world, clock, model)
+	host.add_child(world)
 	return [host, clock]
 
 func test_pause_freezes_the_clock() -> void:
@@ -2428,6 +2538,7 @@ func test_pause_freezes_the_clock() -> void:
 	host.handle_pick(1, 0)
 	host.handle_pick(2, 0)
 	assert_eq(clock.paused, false, "resumed after both picked")
+	host.free()
 
 func test_resolution_happens_exactly_once() -> void:
 	var pair := _host()
@@ -2440,6 +2551,7 @@ func test_resolution_happens_exactly_once() -> void:
 	host.handle_pick(1, 1)
 	host.handle_pick(2, 2)
 	assert_eq(resumes[0], 1, "one resume")
+	host.free()
 
 func test_disconnect_mid_pause_resumes_the_run() -> void:
 	var pair := _host()
@@ -2449,7 +2561,10 @@ func test_disconnect_mid_pause_resumes_the_run() -> void:
 	host.handle_pick(1, 0)
 	host.handle_player_left(2)
 	assert_eq(clock.paused, false, "not stranded")
+	host.free()
 ```
+
+The host owns the world it attaches: `_host()` parents the `Node3D` to the `RunHost`, and each test frees the host, so the world goes with it. Freeing the host also releases the `RunHost` itself; a test suite that leaves `Node`s unparented leaks them for the whole process, and repeated runs of the same suite compound the leak.
 
 - [ ] **Step 2: Run and confirm failure**
 
@@ -2518,11 +2633,11 @@ git commit -m "feat: add host loop with paused level-up resolution"
 - Create: `game/scenes/combat_wiring.gd`, `game/scenes/main.gd`
 - Test: `game/tests/test_combat_wiring.gd`
 
-`main.gd` is created here, not in Task 20: Task 19 modifies it and Task 20 adds the HUD to it, so it must exist first. This task gives it `start_run`, `tick`, `on_enemy_died` and the ability wiring; Task 19 adds `grant_xp`; Task 20 adds the HUD and the 300 s stop.
+`main.gd` is created here, not in Task 20: Task 19 modifies it and Task 20 adds the HUD to it, so it must exist first. This task gives it the run skeleton — the member declarations, `start_run`, `tick`, `on_enemy_died`, `kill_rate`, `cast_at` and `_nearest_enemy`. Task 19 adds `grant_xp`, `open_level_up` and `_apply_and_resume`; Task 20 adds the HUD, the arena scene, the `_ready` call, the 300 s stop and the ability-level sync. The three listings compose into one file, and Task 20 ends by printing the complete composed file.
 
 **Interfaces:**
 - Produces: `CombatWiring.resolve_hit(enemy: Node, base_damage: float, element: String, event_kind: String) -> Dictionary` → `{"damage": float, "statuses": Array[String]}`.
-- Produces on `Main`: `var ability: Ability`, `func cast_at(origin: Vector3, target: Vector3, damage: float) -> void`.
+- Produces on `Main`: `signal run_finished`, `var ability: Ability`, `var clock: RunClock`, `var spawner: Spawner`, `var xp: XpPool`, `var build: BuildState`, `var player: CharacterBody3D`, `var kill_times: Array[float]`, `func start_run() -> void`, `func tick(delta: float) -> void`, `func on_enemy_died(position: Vector3) -> void`, `func kill_rate() -> float`, `func cast_at(origin: Vector3, target: Vector3, damage: float) -> void`.
 
 `Ability.cast_fired` emits **positions** (`origin, target, damage`), not a node — that is the contract from Task 9, and keeping `Ability` free of scene references is what lets it stay testable. `Main` resolves the victim itself.
 
@@ -2542,24 +2657,72 @@ func test_plain_hit_deals_raw_damage() -> void:
 	var result := CombatWiring.resolve_hit(enemy, 10.0, "", "hit")
 	assert_almost_eq(result["damage"], 10.0, 0.001, "raw")
 	assert_almost_eq(enemy.health, 90.0, 0.001, "applied")
+	enemy.free()
 
 func test_light_hits_undead_harder() -> void:
 	var enemy := _enemy()
 	enemy.family = "undead"
 	assert_almost_eq(CombatWiring.resolve_hit(enemy, 10.0, "Light", "hit")["damage"], 15.0, 0.001, "1.5x")
+	enemy.free()
+
+	# Lightning is a chain, not a multiplier: the struck enemy takes the full
+	# hit and two neighbours within 6 m take 60% of it.
+	var host := Node3D.new()
+	Engine.get_main_loop().root.add_child(host)
+	var struck := _enemy()
+	host.add_child(struck)
+	var first := _enemy()
+	first.position = Vector3(1.0, 0.0, 0.0)
+	host.add_child(first)
+	var second := _enemy()
+	second.position = Vector3(-1.0, 0.0, 0.0)
+	host.add_child(second)
+	var far := _enemy()
+	far.position = Vector3(20.0, 0.0, 0.0)
+	host.add_child(far)
+	var result := CombatWiring.resolve_hit(struck, 10.0, "Lightning", "hit")
+	assert_almost_eq(struck.health, 90.0, 0.001, "the struck enemy takes the full hit")
+	assert_almost_eq(first.health, 94.0, 0.001, "first chain takes 60%")
+	assert_almost_eq(second.health, 94.0, 0.001, "second chain takes 60%")
+	assert_almost_eq(far.health, 100.0, 0.001, "outside six metres")
+	assert_eq(result["statuses"].size(), 0, "no status")
+	host.free()
 
 func test_fire_applies_burn() -> void:
 	var enemy := _enemy()
 	var result := CombatWiring.resolve_hit(enemy, 10.0, "Fire", "hit")
 	assert_eq(result["statuses"], ["burn"], "burn reported")
 	assert_true(enemy.statuses.has("burn"), "burn on the enemy")
+	enemy.free()
+
+	# End to end: the build's imbue must travel through Ability.cast_fired into
+	# Main.cast_at and out through resolve_hit. The literal-element assertions
+	# above would keep passing even if the signal were never connected.
+	var main := Main.new()
+	Engine.get_main_loop().root.add_child(main)
+	main.start_run()
+	main.build.imbue = "Fire"
+	var victim := _enemy()
+	main.spawner.add_child(victim)
+	main.ability.cast_fired.emit(Vector3.ZERO, victim.position, 10.0)
+	assert_true(victim.statuses.has("burn"), "imbue reaches the hit through Main")
+	main.free()
 
 func test_lethal_hit_emits_died() -> void:
 	var enemy := _enemy(5.0)
+	Engine.get_main_loop().root.add_child(enemy)
 	var died := [false]
 	enemy.died.connect(func(_position): died[0] = true)
 	CombatWiring.resolve_hit(enemy, 10.0, "", "hit")
 	assert_eq(died[0], true, "died")
+
+	# Death's execute threshold turns a survivable hit into a kill when the
+	# post-hit fraction is below 10% of maximum health.
+	var wounded := _enemy(100.0)
+	Engine.get_main_loop().root.add_child(wounded)
+	CombatWiring.resolve_hit(wounded, 91.0, "Death", "hit")
+	assert_almost_eq(wounded.health, 0.0, 0.001, "executed below ten percent")
+	await (Engine.get_main_loop() as SceneTree).process_frame
 ```
 
 - [ ] **Step 2: Run and confirm failure**
@@ -2572,35 +2735,143 @@ Expected: FAIL — `CombatWiring` is not defined.
 extends RefCounted
 class_name CombatWiring
 
+const CHAIN_RADIUS := 6.0
+
 static func resolve_hit(enemy: Node, base_damage: float, element: String, event_kind: String) -> Dictionary:
+	var foe := enemy as Enemy
 	var damage := base_damage
 	var applied: Array[String] = []
+	var rule: Dictionary = {}
+	var family := "none"
+	if foe != null:
+		family = foe.family
 	if element != "":
-		var family := "none"
-		if enemy is Enemy:
-			family = enemy.family
 		damage *= ImbueEffects.damage_multiplier(element, event_kind, family)
-		var rule: Dictionary = ElementTable.effect(element, event_kind)
+		rule = ElementTable.effect(element, event_kind)
 		for status in ImbueEffects.statuses(element, event_kind):
 			applied.append(status)
-			if enemy is Enemy:
-				enemy.apply_status(status, float(rule.get("duration", 3.0)), float(rule.get("damage", 0.0)))
-	if enemy.has_method("take_damage"):
-		enemy.take_damage(damage)
+			if foe != null:
+				foe.apply_status(status, float(rule.get("duration", 3.0)), float(rule.get("damage", 0.0)))
+	if foe != null:
+		foe.take_damage(damage)
+	if foe != null and element == "Lightning":
+		var remaining := int(rule.get("chains", 0))
+		var chain_damage := damage * float(rule.get("damage", 0.0))
+		for other in _enemies_within(foe, CHAIN_RADIUS):
+			if remaining <= 0:
+				break
+			remaining -= 1
+			other.take_damage(chain_damage)
+	elif foe != null and element == "Death":
+		var threshold := float(rule.get("execute_threshold", 0.0))
+		# One gate, so a boss/immune rule can land here without touching the
+		# damage path.
+		var executable := foe.health > 0.0 and foe.max_health > 0.0 and threshold > 0.0
+		if executable and foe.health / foe.max_health < threshold:
+			foe.take_damage(foe.health)
 	return {"damage": damage, "statuses": applied}
+
+static func _enemies_within(center: Enemy, radius: float) -> Array[Enemy]:
+	var found: Array[Enemy] = []
+	var parent := center.get_parent()
+	if parent == null:
+		return found
+	var here := _position_of(center)
+	for sibling in parent.get_children():
+		var other := sibling as Enemy
+		if other != null and other != center and _position_of(other).distance_to(here) <= radius:
+			found.append(other)
+	return found
+
+static func _position_of(node: Node3D) -> Vector3:
+	return node.global_position if node.is_inside_tree() else node.position
 ```
 
 The status's **duration and damage-per-second come from `elements.json`**, not from constants here: Poison is 8 s at 2 dps, Fire 3 s at 4, while Acid and Ice carry a duration and no damage at all (their effect is armour reduction and slow, which the slice does not model yet). `rule.get("damage", 0.0)` is therefore correct for them, and a status whose data has no duration falls back to 3 s. Hard-coding 3 s / 4 dps would silently turn Poison into Fire and make the data file decorative.
 
-- [ ] **Step 4: Wire it into `Main`**
+Lightning and Death are the two elements whose effect is not a status, so they are the two a status-only resolver silently drops. Both read their numbers from `elements.json`: Lightning's `chains: 2` and `damage: 0.6` mean two further enemies within 6 m take 60% of the hit, and Death's `execute_threshold: 0.10` means a target the hit leaves below 10% of maximum health dies outright. `_enemies_within` searches the victim's parent rather than the whole scene because in this slice every enemy is a child of the spawner; a target with no parent has no neighbours, and the search is a bounded sibling scan rather than a physics query. That is enough for the vertical slice and keeps `CombatWiring` free of the scene tree.
 
-Add `const PROJECTILE_SCENE := preload("res://combat/projectile.tscn")` to the top of `game/scenes/main.gd` (a per-hit `load()` is a file access on every cast). In `start_run`, create `ability = Ability.new()`, set `ability.definition = load("res://ability/arcane_bolt.tres")`, and `add_child(ability)`. In `tick`, when the screen is closed, set `ability.origin = player.global_position` and `ability.tick(delta, spawner.get_children())`. Connect `ability.cast_fired` to `cast_at`, implemented as:
+- [ ] **Step 4: Create `game/scenes/main.gd`**
 
-`Projectile` moves its local `position` along a world-space direction, so it is only correct while its parent sits at the identity transform. `Main` is at the origin with no rotation or scale, so parenting there is the identity — keep it that way, and if a projectile ever needs to live under a transformed node, convert the direction into that frame first.
+This is the whole file at the end of Task 18. Task 19 adds three functions and swaps the `xp.add` call for `grant_xp`; Task 20 adds the HUD, the `_finished` early return and 300 s branch, the `_ready` call and the ability-level sync. Everything else below survives unchanged to the final listing.
 
 ```gdscript
+extends Node
+class_name Main
+
+signal run_finished
+
+const PROJECTILE_SCENE := preload("res://combat/projectile.tscn")
+const ENEMY_SCENE := preload("res://combat/enemy.tscn")
+const WIZARD_SCENE := preload("res://player/wizard.tscn")
+const RIG_SCENE := preload("res://player/camera_rig.tscn")
+const ABILITY_RESOURCE := preload("res://ability/arcane_bolt.tres")
+
+var clock := RunClock.new()
+var spawner: Spawner = null
+var xp := XpPool.new()
+var build := BuildState.new()
+var player: CharacterBody3D = null
+var kill_times: Array[float] = []
+var _finished := false
+var ability: Ability = null
+var screen: CardScreenModel = null
+var rng := RandomNumberGenerator.new()
+var rig: Node3D = null
+var _rig_attached := false
+
+func start_run() -> void:
+	if spawner != null:
+		return
+	clock = RunClock.new()
+	xp = XpPool.new()
+	build = BuildState.new()
+	kill_times.clear()
+	_finished = false
+	_rig_attached = false
+	spawner = Spawner.new()
+	spawner.enemy_scene = ENEMY_SCENE
+	spawner.enemy_died.connect(on_enemy_died)
+	add_child(spawner)
+	player = WIZARD_SCENE.instantiate()
+	add_child(player)
+	rig = RIG_SCENE.instantiate()
+	add_child(rig)
+	ability = Ability.new()
+	ability.definition = ABILITY_RESOURCE
+	ability.cast_fired.connect(cast_at)
+	add_child(ability)
+
+func _process(delta: float) -> void:
+	tick(delta)
+
+func tick(delta: float) -> void:
+	clock.advance(delta)
+	if screen != null or player == null:
+		return
+	if not _rig_attached and player.is_inside_tree():
+		_rig_attached = true
+		rig.attach_to(player)
+	spawner.tick(delta, kill_rate(), clock.paused, HpRamp.at(clock.time), player)
+	player.move(Vector2(cos(clock.time * 0.4), sin(clock.time * 0.4)), delta)
+	ability.origin = player.global_position if player.is_inside_tree() else player.position
+	ability.tick(delta, spawner.get_children())
+
+func kill_rate() -> float:
+	var window := 5.0
+	var recent := 0
+	for stamp in kill_times:
+		if clock.time - stamp <= window:
+			recent += 1
+	return float(recent) / window
+
+func on_enemy_died(position: Vector3) -> void:
+	kill_times.append(clock.time)
+	xp.add(1.0)
+	kill_times.assign(kill_times.filter(func(stamp): return clock.time - stamp <= 5.0))
+
 func cast_at(origin: Vector3, target: Vector3, damage: float) -> void:
-	var projectile: Node3D = PROJECTILE_SCENE.instantiate()
+	var projectile: Projectile = PROJECTILE_SCENE.instantiate()
 	add_child(projectile)
 	projectile.launch(origin + Vector3.UP, target + Vector3.UP, damage)
 	var victim := _nearest_enemy(target, 2.0)
@@ -2611,15 +2882,25 @@ func _nearest_enemy(where: Vector3, radius: float) -> Node:
 	var best: Node = null
 	var best_distance := radius
 	for child in spawner.get_children():
-		if child is Enemy:
-			var distance: float = child.global_position.distance_to(where)
+		var foe := child as Enemy
+		if foe != null:
+			var at: Vector3 = foe.global_position if foe.is_inside_tree() else foe.position
+			var distance: float = at.distance_to(where)
 			if distance <= best_distance:
 				best_distance = distance
 				best = child
 	return best
 ```
 
-The hit is resolved against the enemy nearest the position `Ability` already chose, and the projectile is the visual. That keeps `Ability` scene-free and still makes a cast kill something. A real hit volume arrives with the next plan, when enemy ids travel over the network. Record the simplification in a comment: it is deliberate, not an accident.
+The `preload` constants exist so a cast is not a file access. The `start_run` guard makes the entry point idempotent: `_ready` (Task 20) and the tests both call it, and whichever runs first builds the run exactly once.
+
+The camera attach is **deferred to the first tick**. `start_run` is called synchronously from `SceneTree._initialize` in the tests, and a node added in that same call still reports `is_inside_tree() == false`; `CameraRig.attach_to` reads `target.global_position` and calls `look_at`, both of which log `!is_inside_tree()` on an out-of-tree node, which this plan counts as a failure. Waiting for `player.is_inside_tree()` costs one idle tick and removes the whole class of test-only errors. `ability.origin` uses the same `is_inside_tree()` guard for the same reason, matching `Wizard.move` and `Ability._position_of`.
+
+`kill_times.assign(kill_times.filter(...))` is deliberate: `Array.filter` returns an untyped `Array` on 4.7.2, and assigning that directly to an `Array[float]` aborts at runtime with a type error. `assign` copies the surviving floats into the typed array. The filter keeps `kill_rate` a five-second window without growing the array forever.
+
+The hit is resolved against the enemy nearest the position `Ability` already chose, and the projectile is the visual. That keeps `Ability` scene-free and still makes a cast kill something. A real hit volume arrives with the next plan, when enemy ids travel over the network. Record the simplification in a comment: it is deliberate, not an accident. `_nearest_enemy` also uses the `is_inside_tree()` guard because enemies can be parented to the spawner but not yet inside the tree while the tests assemble a scene by hand.
+
+`_finished` and `screen` are declared here even though Task 18 only reads `screen` and never writes `_finished`: `screen` is the guard that keeps the run frozen while Task 19's card screen is open, and `_finished` is the latch Task 20's 300 s branch flips.
 
 - [ ] **Step 5: Run and confirm pass**
 
@@ -2643,7 +2924,7 @@ git commit -m "feat: wire ability casts through imbue-aware damage"
 **Interfaces:**
 - Produces on `Main`: `var screen: CardScreenModel`, `var rng: RandomNumberGenerator`, `func grant_xp(amount: float) -> void`, `func open_level_up() -> void`.
 
-The screen is a model here, not a scene, so this task is testable headlessly. The visual `card_screen.tscn` binds to `Main.screen` when it exists and is a manual check.
+The model is what makes this task testable headlessly, but `open_level_up` must also instantiate the real `card_screen.tscn`: a model with no scene leaves the shipped game paused with no UI and no auto-pick, which is a permanent softlock. The view is thin — it ticks the model and forwards clicks — and `Main` keeps both the apply and the unpause.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -2661,6 +2942,11 @@ func test_level_up_pauses_and_opens_a_screen() -> void:
 	var main := _main()
 	main.grant_xp(10.0)
 	assert_true(main.screen != null, "screen open")
+	var view := false
+	for child in main.get_children():
+		if child is CardScreen:
+			view = true
+	assert_true(view, "card_screen.tscn is instantiated, not just the model")
 	assert_eq(Engine.get_main_loop().paused, true, "paused")
 	Engine.get_main_loop().paused = false
 	main.queue_free()
@@ -2683,18 +2969,21 @@ Expected: FAIL — `grant_xp` is not a function on `Main`.
 - [ ] **Step 3: Implement the flow in `game/scenes/main.gd`**
 
 ```gdscript
-var screen: CardScreenModel = null
-var rng := RandomNumberGenerator.new()
+const CARD_SCREEN_SCENE := preload("res://ui/card_screen.tscn")
 
 func grant_xp(amount: float) -> void:
 	if xp.add(amount) > 0 and screen == null:
 		open_level_up()
 
 func open_level_up() -> void:
+	var context := build.as_context()
 	screen = CardScreenModel.new()
-	screen.open(CardDeck.offers(build.as_context(), rng), build.as_context())
+	screen.open(CardDeck.offers(context, rng), context)
 	screen.picked.connect(_apply_and_resume)
 	screen.timed_out.connect(_apply_and_resume)
+	var view: CardScreen = CARD_SCREEN_SCENE.instantiate()
+	add_child(view)
+	view.bind(screen)
 	(Engine.get_main_loop() as SceneTree).paused = true
 
 func _apply_and_resume(card: Dictionary) -> void:
@@ -2704,7 +2993,9 @@ func _apply_and_resume(card: Dictionary) -> void:
 	(Engine.get_main_loop() as SceneTree).paused = false
 ```
 
-Replace the `xp.add(1.0)` call in `on_enemy_died` with `grant_xp(1.0)`, and change the closed-screen guard in `tick` to `if screen != null or player == null: return`.
+`CARD_SCREEN_SCENE` goes beside the other preloads; `screen` and `rng` were declared in Task 18 and are not re-declared here. Replace the `xp.add(1.0)` call in `on_enemy_died` with `grant_xp(1.0)`. The `if screen != null or player == null` guard already sits at the top of `tick`, so no edit is needed there: opening a screen makes `screen` non-null, and `_apply_and_resume` clears it.
+
+The view is instantiated **before** the tree is paused and bound before the first frame, so its `_process` never sees a null model. `CardScreen` sets `PROCESS_MODE_ALWAYS` in its own scene; without that, the 30 s auto-pick would never tick in a paused tree and the run would never resume. `Main` owns applying and unpausing; the view owns only the timer and click forwarding. Task 20 must not create a second card screen — this is the one and only instance.
 
 - [ ] **Step 4: Run and confirm pass**
 
@@ -2722,13 +3013,15 @@ git commit -m "feat: add paused level-up flow that applies the picked card"
 ### Task 20: Arena, HUD and the 5:00 slice end
 
 **Files:**
-- Create: `game/scenes/arena.tscn`, `game/ui/hud.tscn`, `game/ui/hud.gd`
-- Modify: `game/scenes/main.gd` (HUD binding, 300 s stop)
+- Create: `game/scenes/arena.tscn`, `game/ui/hud.tscn`, `game/ui/hud.gd`, `game/tests/boot_check.gd`
+- Modify: `game/scenes/main.gd` (HUD binding, `_ready`, 300 s stop, ability-level sync)
 - Test: `game/tests/test_slice_flow.gd`
 
 **Interfaces:**
-- Produces: `Main` (Node): `signal run_finished`, `var clock: RunClock`, `var spawner: Spawner`, `var xp: XpPool`, `var build: BuildState`, `var player: CharacterBody3D`, `func start_run() -> void`, `func tick(delta: float) -> void`, `func on_enemy_died(position: Vector3) -> void`.
+- Produces: `Main` (Node): `signal run_finished`, `var clock: RunClock`, `var spawner: Spawner`, `var xp: XpPool`, `var build: BuildState`, `var player: CharacterBody3D`, `var ability: Ability`, `func _ready() -> void`, `func start_run() -> void`, `func tick(delta: float) -> void`, `func on_enemy_died(position: Vector3) -> void`, `func kill_rate() -> float`, `func cast_at(origin: Vector3, target: Vector3, damage: float) -> void`.
 - Produces: `Hud`: `func bind(clock: RunClock, xp: XpPool, player: Node3D) -> void`.
+
+This task ends by printing the **complete composed `main.gd`** (Tasks 18 + 19 + 20). That listing is the integration contract: if the arena boots, it is because that exact file parses and starts a run.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -2741,10 +3034,13 @@ func test_run_finishes_at_five_minutes() -> void:
 	main.start_run()
 	var finished := [false]
 	main.run_finished.connect(func(): finished[0] = true)
+	main.build.ability_level = 5
+	main.tick(0.016)
+	assert_eq(main.ability.level, 5, "the build is the source of truth for ability level")
 	main.clock.time = RunClock.SLICE_END - 0.05
 	main.clock.advance(0.2)
 	main.tick(0.2)
-	await Engine.get_main_loop().process_frame
+	await (Engine.get_main_loop() as SceneTree).process_frame
 	assert_true(finished[0], "run finished")
 	main.queue_free()
 
@@ -2759,9 +3055,49 @@ func test_kill_grants_xp() -> void:
 
 - [ ] **Step 2: Run and confirm failure**
 
-Expected: FAIL — `main.gd` cannot load.
+Expected: FAIL — `main.ability.level` stays 1 after `build.ability_level = 5` (the build-to-ability sync is missing) and `run_finished` never fires at `SLICE_END` (the 300 s branch is missing).
 
-- [ ] **Step 3: Implement `game/scenes/main.gd`**
+- [ ] **Step 3: Add the HUD**
+
+`game/ui/hud.gd`:
+
+```gdscript
+extends Control
+class_name Hud
+
+@onready var clock_label: Label = $Clock
+@onready var level_label: Label = $Level
+@onready var xp_bar: ProgressBar = $Xp
+@onready var frames_label: Label = $Frames
+
+var clock: RunClock = null
+var xp: XpPool = null
+var player: Node3D = null
+
+func bind(new_clock: RunClock, new_xp: XpPool, new_player: Node3D) -> void:
+	clock = new_clock
+	xp = new_xp
+	player = new_player
+
+func _process(_delta: float) -> void:
+	if clock == null or xp == null:
+		return
+	clock_label.text = "%d:%02d" % [int(clock.time) / 60, int(clock.time) % 60]
+	level_label.text = "Level %d" % xp.level
+	xp_bar.max_value = XpPool.xp_to_next(xp.level)
+	xp_bar.value = xp.experience
+	frames_label.visible = OS.is_debug_build()
+	if frames_label.visible:
+		frames_label.text = "%d fps" % Engine.get_frames_per_second()
+```
+
+`game/ui/hud.tscn` is a `Control` root named `Hud` (full rect, `mouse_filter = MOUSE_FILTER_IGNORE`) with the script `res://ui/hud.gd` and four children named exactly `Clock`, `Level`, `Xp`, `Frames`: two `Label`s, a `ProgressBar` (`show_percentage = false`), and one more `Label` bottom-right. The names matter — the `@onready` paths bind them.
+
+The HUD only reads. It never grants XP and never opens the card screen; Task 19 owns both. The `_process` guard is not paranoia: `bind` is called after `add_child`, so the first `_process` of the HUD can run before `start_run` reaches the bind.
+
+- [ ] **Step 4: Complete `game/scenes/main.gd`**
+
+This is the whole file after Task 20 — Tasks 18, 19 and 20 composed. Replace the Task 18 listing with this one; there is no second copy of the file.
 
 ```gdscript
 extends Node
@@ -2769,35 +3105,52 @@ class_name Main
 
 signal run_finished
 
+const PROJECTILE_SCENE := preload("res://combat/projectile.tscn")
+const ENEMY_SCENE := preload("res://combat/enemy.tscn")
+const WIZARD_SCENE := preload("res://player/wizard.tscn")
+const RIG_SCENE := preload("res://player/camera_rig.tscn")
+const ABILITY_RESOURCE := preload("res://ability/arcane_bolt.tres")
+const CARD_SCREEN_SCENE := preload("res://ui/card_screen.tscn")
+const HUD_SCENE := preload("res://ui/hud.tscn")
+
 var clock := RunClock.new()
-var spawner: Spawner
+var spawner: Spawner = null
 var xp := XpPool.new()
 var build := BuildState.new()
-var player: CharacterBody3D
+var player: CharacterBody3D = null
 var kill_times: Array[float] = []
 var _finished := false
-var ability: Ability
+var ability: Ability = null
 var screen: CardScreenModel = null
 var rng := RandomNumberGenerator.new()
+var rig: Node3D = null
+var _rig_attached := false
+
+func _ready() -> void:
+	start_run()
 
 func start_run() -> void:
+	if spawner != null:
+		return
 	clock = RunClock.new()
 	xp = XpPool.new()
 	build = BuildState.new()
+	kill_times.clear()
+	_finished = false
+	_rig_attached = false
 	spawner = Spawner.new()
-	spawner.enemy_scene = load("res://combat/enemy.tscn")
+	spawner.enemy_scene = ENEMY_SCENE
 	spawner.enemy_died.connect(on_enemy_died)
 	add_child(spawner)
-	player = load("res://player/wizard.tscn").instantiate()
+	player = WIZARD_SCENE.instantiate()
 	add_child(player)
-	var rig: Node3D = load("res://player/camera_rig.tscn").instantiate()
+	rig = RIG_SCENE.instantiate()
 	add_child(rig)
-	rig.attach_to(player)
-	var hud: Node = load("res://ui/hud.tscn").instantiate()
+	var hud: Hud = HUD_SCENE.instantiate()
 	add_child(hud)
 	hud.bind(clock, xp, player)
 	ability = Ability.new()
-	ability.definition = load("res://ability/arcane_bolt.tres")
+	ability.definition = ABILITY_RESOURCE
 	ability.cast_fired.connect(cast_at)
 	add_child(ability)
 
@@ -2805,16 +3158,22 @@ func _process(delta: float) -> void:
 	tick(delta)
 
 func tick(delta: float) -> void:
+	if _finished:
+		return
 	clock.advance(delta)
-	if clock.time >= RunClock.SLICE_END and not _finished:
+	if clock.time >= RunClock.SLICE_END:
 		_finished = true
 		run_finished.emit()
 		return
 	if screen != null or player == null:
 		return
+	if not _rig_attached and player.is_inside_tree():
+		_rig_attached = true
+		rig.attach_to(player)
 	spawner.tick(delta, kill_rate(), clock.paused, HpRamp.at(clock.time), player)
 	player.move(Vector2(cos(clock.time * 0.4), sin(clock.time * 0.4)), delta)
-	ability.origin = player.global_position
+	ability.level = build.ability_level
+	ability.origin = player.global_position if player.is_inside_tree() else player.position
 	ability.tick(delta, spawner.get_children())
 
 func kill_rate() -> float:
@@ -2828,29 +3187,110 @@ func kill_rate() -> float:
 func on_enemy_died(position: Vector3) -> void:
 	kill_times.append(clock.time)
 	grant_xp(1.0)
-	kill_times = kill_times.filter(func(stamp): return clock.time - stamp <= 5.0)
+	kill_times.assign(kill_times.filter(func(stamp): return clock.time - stamp <= 5.0))
+
+func grant_xp(amount: float) -> void:
+	if xp.add(amount) > 0 and screen == null:
+		open_level_up()
+
+func open_level_up() -> void:
+	var context := build.as_context()
+	screen = CardScreenModel.new()
+	screen.open(CardDeck.offers(context, rng), context)
+	screen.picked.connect(_apply_and_resume)
+	screen.timed_out.connect(_apply_and_resume)
+	var view: CardScreen = CARD_SCREEN_SCENE.instantiate()
+	add_child(view)
+	view.bind(screen)
+	(Engine.get_main_loop() as SceneTree).paused = true
+
+func _apply_and_resume(card: Dictionary) -> void:
+	if not card.is_empty():
+		build.apply(card)
+	screen = null
+	(Engine.get_main_loop() as SceneTree).paused = false
+
+func cast_at(origin: Vector3, target: Vector3, damage: float) -> void:
+	var projectile: Projectile = PROJECTILE_SCENE.instantiate()
+	add_child(projectile)
+	projectile.launch(origin + Vector3.UP, target + Vector3.UP, damage)
+	var victim := _nearest_enemy(target, 2.0)
+	if victim != null:
+		CombatWiring.resolve_hit(victim, damage, build.imbue, "hit")
+
+func _nearest_enemy(where: Vector3, radius: float) -> Node:
+	var best: Node = null
+	var best_distance := radius
+	for child in spawner.get_children():
+		var foe := child as Enemy
+		if foe != null:
+			var at: Vector3 = foe.global_position if foe.is_inside_tree() else foe.position
+			var distance: float = at.distance_to(where)
+			if distance <= best_distance:
+				best_distance = distance
+				best = child
+	return best
 ```
 
-`grant_xp`, `open_level_up` and `_apply_and_resume` come from Task 19 and are unchanged here; `cast_at` comes from Task 18. This listing is the file as it stands after Task 20, so the arena task can be read without jumping back.
+`_ready` is what makes the shipped arena run: before this task nothing called `start_run`, so the scene would sit empty forever. The guard inside `start_run` keeps it idempotent — `_ready` and the tests both call it, and whichever lands first builds the run once.
 
-- [ ] **Step 4: Add the HUD**
+The HUD is created after the player and rig, then bound once. It reads the same `clock` and `xp` objects the run mutates, so there is no per-frame copy to keep in sync.
 
-`hud.gd` shows the clock as `m:ss` (`"%d:%02d" % [int(clock.time) / 60, int(clock.time) % 60]`), the player level, an XP bar, and a frame-time label hidden when `OS.is_debug_build() == false`.
-The level-up trigger is **not** here — Task 19 owns `grant_xp` and the paused screen. Task 20 only adds the HUD and the 300 s stop.
+`tick` starts with `if _finished: return`. Without that line the finish branch only skips the rest of *that* tick: the clock would keep advancing, the spawner would keep spawning, the player would keep moving and the ability would keep casting after the 5:00 siren. The latch stops all four, and `run_finished` is emitted exactly once.
 
-- [ ] **Step 5: Run and confirm pass**
+`ability.level = build.ability_level` is set before every `ability.tick`. `Ability` owns a `level` property and uses it for damage, but nothing else writes it; the build is the source of truth. Skip this line and an ability card raises `build.ability_level` while the damage stays at level 1 forever.
+
+The camera attach stays deferred to the first tick, and `ability.origin` keeps the `is_inside_tree()` guard, for the reason stated in Task 18: tests assemble the run synchronously inside `SceneTree._initialize`, where a just-added child can still report `is_inside_tree() == false`, and `CameraRig.attach_to` reads `target.global_position` and calls `look_at`.
+
+Task 19's `open_level_up` remains the only place a `CardScreen` is instantiated; this task adds no second one. `kill_times.assign(...)` stays as Task 18 wrote it because `Array.filter` returns an untyped `Array` on 4.7.2.
+
+- [ ] **Step 5: Create the arena scene and the boot probe**
+
+`game/scenes/arena.tscn` is a `Node3D` root named `Arena` with the script `res://scenes/main.gd`. It has no other nodes: `_ready` starts the run and `start_run` builds the player, rig, HUD, spawner and ability. `game/project.godot` already points `run/main_scene` at this file.
+
+`game/tests/boot_check.gd`:
+
+```gdscript
+extends SceneTree
+
+func _initialize() -> void:
+	var packed: PackedScene = load("res://scenes/arena.tscn")
+	if packed == null:
+		print("BOOT FAILED arena.tscn did not load")
+		quit(1)
+		return
+	var arena := packed.instantiate()
+	root.add_child(arena)
+	await process_frame
+	var player = arena.get("player")
+	var ability = arena.get("ability")
+	var spawner = arena.get("spawner")
+	var ok: bool = player != null and ability != null and spawner != null
+	print("BOOT %s player=%s ability=%s spawner=%s" % [
+		"OK" if ok else "FAILED", player != null, ability != null, spawner != null,
+	])
+	quit(0 if ok else 1)
+```
+
+One frame is enough for `_ready` on the arena to run and for the members to be assigned. The probe reads `player`, `ability` and `spawner` by name rather than trusting the exit code: a process can survive a scene whose script never started, which is exactly the empty-arena failure this check exists to catch.
+
+- [ ] **Step 6: Run and confirm pass**
 
 Expected: `TESTS 90 passed 0 failed`.
 
-- [ ] **Step 6: Boot the game headlessly**
+- [ ] **Step 7: Boot the game headlessly**
 
-Run: `D:\GameDev\bin\godot.cmd --headless --path game --quit-after 120`
-Expected: exit 0 with no `ERROR` or `SCRIPT ERROR` lines. This is the only check that the scene tree assembles.
+Run: `D:\GameDev\bin\godot.cmd --headless --path game --script res://tests/boot_check.gd`
+Expected: the line `BOOT OK player=true ability=true spawner=true`, exit 0, and no `ERROR` or `SCRIPT ERROR` lines.
 
-- [ ] **Step 7: Commit**
+This replaces the old `--quit-after 120` check. That check only proved the process stayed alive for two minutes; an arena with no player, no ability and no spawner also exits 0. The probe asserts the run actually assembled.
+
+Update the boot-check line in `README.md` to this command while you are here; the Task 1 README step predates the probe. The README edit rides with this commit and needs no test.
+
+- [ ] **Step 8: Commit**
 
 ```bash
-git add game/scenes/ game/ui/ game/tests/test_slice_flow.gd
+git add game/scenes/ game/ui/ game/tests/test_slice_flow.gd game/tests/boot_check.gd README.md
 git commit -m "feat: assemble arena, HUD and the 5:00 slice end"
 ```
 
