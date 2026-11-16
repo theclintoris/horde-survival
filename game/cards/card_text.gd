@@ -24,8 +24,12 @@ static func detail(card: Dictionary, context: Dictionary) -> String:
 	if card.get("kind") != "stat":
 		return "%s · %s" % [face(card), scope]
 	var before: float = context.get("stat_total", 0.0)
+	# `totals` is the whole map, so an absent stat means the build holds none of it -
+	# not that it holds whatever `stat_total` (one hardcoded stat) happens to be.
+	# Without this default, a Max HP card on a wizard holding one Damage card read
+	# "7.5% -> 13.5%" instead of "0% -> 6%", and Luck read "7.5 -> 8.5".
 	if context.has("totals"):
-		before = context["totals"].get(card.get("stat", ""), before)
+		before = float(context["totals"].get(card.get("stat", ""), 0.0))
 	var after := before + Rarity.value_for(card)
 	if card.get("stat", "") in Rarity.DISCRETE_STATS:
 		return "%s · %s → %s · %s" % [face(card), fmt(before), fmt(after), scope]

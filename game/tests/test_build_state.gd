@@ -10,6 +10,10 @@ func test_damage_card_moves_the_total_by_the_printed_value() -> void:
 	assert_almost_eq(printed, 22.5, 0.001, "rare damage-typed is 22.5")
 	build.apply(card)
 	assert_almost_eq(build.stat_total("Damage"), 22.5, 0.001, "printed == applied")
+	# Two cards of the same stat must add, not replace. Without this the suite
+	# stayed green on an implementation that overwrote the previous value.
+	build.apply(card)
+	assert_almost_eq(build.stat_total("Damage"), 45.0, 0.001, "same stat accumulates")
 
 func test_ability_card_raises_level_and_clamps_at_fifteen() -> void:
 	var build := BuildState.new()
@@ -40,6 +44,10 @@ func test_imbue_card_sets_the_element() -> void:
 	var build := BuildState.new()
 	build.apply({"kind": "imbue", "element": "Death"})
 	assert_eq(build.imbue, "Death", "imbue set")
+	# First write wins: a second, different imbue must not overwrite. An
+	# unconditional assignment stayed green without this line.
+	build.apply({"kind": "imbue", "element": "Fire"})
+	assert_eq(build.imbue, "Death", "the first imbue survives a second one")
 
 func test_context_reports_current_totals() -> void:
 	var build := BuildState.new()

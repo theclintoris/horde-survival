@@ -23,6 +23,11 @@ func test_detail_prints_before_and_after() -> void:
 	assert_eq(CardText.detail(card, context), "Damage +22.5% · 118% → 140.5% · applies to you")
 	var party_card := {"kind": "stat", "stat": "Exp Gain", "rarity": 1, "base": 5.0, "damage_typed": false, "scope": "party"}
 	assert_eq(CardText.detail(party_card, context), "Exp Gain +10% · 3% → 13% · party-wide")
+	# A stat the build does not hold yet must read from zero, not inherit
+	# `stat_total` (one hardcoded stat). This printed "7.5% -> 13.5%" for Max HP.
+	var held := {"stat_total": 7.5, "totals": {"Damage": 7.5}}
+	var hp_card := {"kind": "stat", "stat": "Max HP", "rarity": 0, "base": 6.0, "damage_typed": false, "scope": "self"}
+	assert_eq(CardText.detail(hp_card, held), "Max HP +6% · 0% → 6% · applies to you")
 
 func test_detail_marks_party_scope() -> void:
 	var card := {"kind": "stat", "stat": "Exp Gain", "rarity": 1, "base": 5.0, "damage_typed": false, "scope": "party"}
