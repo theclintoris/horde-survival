@@ -16,4 +16,6 @@ func test_enemy_dies_at_zero() -> void:
 	enemy.take_damage(40.0)
 	assert_eq(deaths.size(), 1, "a dead enemy takes no more damage")
 	assert_almost_eq(enemy.health, 0.0, 0.001, "and its health does not move")
+	enemy._die()
+	assert_eq(deaths.size(), 1, "the death path is re-entrant-safe")
 	await Engine.get_main_loop().process_frame
