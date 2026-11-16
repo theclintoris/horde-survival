@@ -20,7 +20,8 @@ One row per completed task: the cumulative passing count at that task's green HE
 | 12 | 2026-11-16 | `8473929` | 64 | 63 passed / 1 failed | 3 | D17 batch rate 4x; D18-D23 spawner pins; D24 ring flake at offset 5 |
 | 13 | 2026-11-16 | `0c46807` | 68 | 64 passed / 1 failed | 8 | D25 stretched cards; D26 _process untested; D27 chooser order; D28 view identity; D29 bind masking; D30 bounds + 29.9/0.1 float trap; D31 rarity clamp; D32 rebind guard |
 | 14 | 2026-11-16 | `219d393` | 72 | 68 passed / 1 failed | 0 | build_state applied card totals; deck stamps replaces/new_level; auto-pick composition still untested |
+| 15 | 2026-11-16 | `ff1f6bc` | 79 | 72 passed / 2 failed | 1 | D33 numeric-tick guard had no test (found by self-mutation); codec refuses hostile bytes; no caller until phase 2 |
 
-**14 tasks logged, 72 passing tests at the latest HEAD, 27 defects surfaced.**
+**15 tasks logged, 79 passing tests at the latest HEAD, 28 defects surfaced.**
 
 ![Testing progress](testing-progress.png)
