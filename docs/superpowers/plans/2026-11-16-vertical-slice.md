@@ -479,7 +479,7 @@ git commit -m "feat: add human-readable room codes for host and join"
 - Test: `game/tests/test_element_table.gd`
 
 **Interfaces:**
-- Produces: `ElementTable.load_default() -> ElementTable`, `func offered_elements(event_kinds: Array[String]) -> Array[String]`, `func effect(element: String, event_kind: String) -> Dictionary`.
+- Produces: `ElementTable.load_default() -> ElementTable`, `func offered_elements(event_kinds: Array) -> Array[String]`, `func effect(element: String, event_kind: String) -> Dictionary`.
 
 The schema is `element → {event_kind: effect}` over `hit`, `heal`, `summon`, `aura_tick`, `barrier_break` — 40 possible slots of which 18 are populated in the slice, and an ability's imbue offer is *derived* from the events it produces (spec §14 Q1). A heal-only ability never offers Fire.
 
@@ -492,21 +492,23 @@ func test_damage_ability_offers_all_eight() -> void:
 	var table := ElementTable.load_default()
 	assert_eq(table.offered_elements(["hit"]).size(), 8, "all elements for hit")
 
-func test_heal_ability_never_offers_fire() -> void:
+func test_heal_offers_exactly_water_light_death() -> void:
 	var table := ElementTable.load_default()
-	var offered := table.offered_elements(["heal"])
-	assert_eq(offered.has("Fire"), false, "no fire on a heal")
-	assert_eq(offered.has("Water"), true, "water on a heal")
-	assert_eq(offered.has("Death"), true, "death on a heal")
+	var expected: Array[String] = ["Death", "Light", "Water"]
+	assert_eq(table.offered_elements(["heal"]), expected, "heal elements")
 
-func test_summon_ability_offers_four() -> void:
+func test_summon_offers_exactly_four() -> void:
 	var table := ElementTable.load_default()
-	assert_eq(table.offered_elements(["summon"]).size(), 4, "summon elements")
+	var expected: Array[String] = ["Death", "Fire", "Ice", "Poison"]
+	assert_eq(table.offered_elements(["summon"]), expected, "summon elements")
 
 func test_effect_lookup_is_exact() -> void:
 	var table := ElementTable.load_default()
 	assert_eq(table.effect("Fire", "hit")["status"], "burn", "fire burn")
 	assert_eq(table.effect("Fire", "heal"), {}, "no fire heal rule")
+	var copy := table.effect("Fire", "hit")
+	copy["status"] = "mutated"
+	assert_eq(table.effect("Fire", "hit")["status"], "burn", "effect hands back a copy")
 
 func test_unknown_element_is_empty() -> void:
 	assert_eq(ElementTable.load_default().effect("Nope", "hit"), {}, "unknown element")
@@ -552,7 +554,9 @@ static func load_from(path: String) -> ElementTable:
 	table.rules = JSON.parse_string(file.get_as_text())
 	return table
 
-func offered_elements(event_kinds: Array[String]) -> Array[String]:
+# `Array`, not `Array[String]`: a caller holding an untyped array would otherwise
+# abort at runtime with "does not have the same element type as the expected typed array argument".
+func offered_elements(event_kinds: Array) -> Array[String]:
 	var offered: Array[String] = []
 	for element in rules:
 		for kind in event_kinds:
@@ -565,7 +569,11 @@ func offered_elements(event_kinds: Array[String]) -> Array[String]:
 func effect(element: String, event_kind: String) -> Dictionary:
 	if not rules.has(element):
 		return {}
-	return rules[element].get(event_kind, {})
+	var per_element: Dictionary = rules[element]
+	if not per_element.has(event_kind):
+		return {}
+	var rule: Dictionary = per_element[event_kind]
+	return rule.duplicate(true)
 ```
 
 - [ ] **Step 4: Run and confirm pass**
