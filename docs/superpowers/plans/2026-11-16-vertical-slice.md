@@ -1460,7 +1460,7 @@ extends TestCase
 func test_ramp_endpoints_and_interpolation() -> void:
 	assert_almost_eq(HpRamp.at(0.0), 1.0, 0.001, "start")
 	assert_almost_eq(HpRamp.at(300.0), 2.2, 0.001, "5 min")
-	assert_almost_eq(HpRamp.at(240.0), 1.9, 0.01, "4 min interpolates 2.2→2.7")
+	assert_almost_eq(HpRamp.at(240.0), 1.9, 0.01, "4 min interpolates 1.6→2.2")
 	assert_almost_eq(HpRamp.at(900.0), 11.0, 0.001, "15 min")
 	assert_almost_eq(HpRamp.at(1200.0), 11.0, 0.001, "clamped past the end")
 
@@ -1469,11 +1469,16 @@ func test_enemy_dies_at_zero() -> void:
 	Engine.get_main_loop().root.add_child(enemy)
 	enemy.max_health = 30.0
 	enemy.health = 30.0
-	var died := [false]
-	enemy.died.connect(func(_position): died[0] = true)
+	var deaths := []
+	enemy.died.connect(func(_position): deaths.append(1))
+	enemy.take_damage(5.0)
+	assert_eq(deaths.size(), 0, "a non-lethal hit does not kill")
+	assert_almost_eq(enemy.health, 25.0, 0.001, "damage lands")
 	enemy.take_damage(40.0)
+	assert_eq(deaths.size(), 1, "died emitted once")
+	enemy.take_damage(40.0)
+	assert_eq(deaths.size(), 1, "a dead enemy takes no more damage")
 	await Engine.get_main_loop().process_frame
-	assert_true(died[0], "died emitted")
 
 func test_xp_curve() -> void:
 	assert_almost_eq(XpPool.xp_to_next(1), 10.0, 0.001, "L1")
