@@ -13,6 +13,8 @@ static func offers(state: Dictionary, rng: RandomNumberGenerator) -> Array[Dicti
 	var level: int = state.get("ability_level", 1)
 	if level < 15:
 		var ability_card := _roll({"id": "ability_arcane_bolt", "kind": "ability", "ability_id": "arcane_bolt"}, luck, rng)
+		ability_card["replaces"] = "arcane_bolt"
+		ability_card["new_level"] = mini(level + Rarity.ability_levels(int(ability_card["rarity"])), 15)
 		offers.append(ability_card)
 		used_ids.append(ability_card["id"])
 	if level >= 10 and str(state.get("imbue", "")) == "":
