@@ -1764,8 +1764,10 @@ func test_cap_and_pause_block_spawning() -> void:
 	assert_eq(spawner.tick(1.0, 10.0, false, 1.0, target), 0, "no scene, no spawn")
 
 	# The spawn loop itself: a real scene and target, no tree. The spawner is
-	# placed away from the origin so a hard-coded Vector3.ZERO centre fails.
-	spawner.arena_center = Vector3(5.0, 0.0, 0.0)
+	# offset far enough from the origin (50 > 22 + 0.5 + 22) that no point on an
+	# origin-centred ring can land inside the 22 m band, so a hard-coded
+	# Vector3.ZERO centre always fails rather than sometimes passing.
+	spawner.arena_center = Vector3(50.0, 0.0, 0.0)
 	spawner.enemy_scene = load("res://combat/enemy.tscn")
 	# Pause is only isolated once the scene and target both exist: with either
 	# missing the earlier guard returns first and the pause check is dead code.
@@ -1778,14 +1780,15 @@ func test_cap_and_pause_block_spawning() -> void:
 	assert_almost_eq(first.max_health, 45.0, 0.001, "hp multiplier applied")
 	assert_almost_eq(first.health, 45.0, 0.001, "health filled to max")
 	assert_eq(first.target, target, "target assigned, or the enemy never moves")
-	assert_almost_eq(Vector2(first.position.x - 5.0, first.position.z).length(), 22.0, 0.5, "ring around arena_center")
+	assert_almost_eq(Vector2(first.position.x - 50.0, first.position.z).length(), 22.0, 0.5, "ring around arena_center")
 	assert_almost_eq(first.position.y, 0.0, 0.001, "on the ground plane")
 
 	var relayed: Array = []
 	spawner.enemy_died.connect(func(at: Vector3): relayed.append(at))
 	first.died.emit(Vector3(1.0, 2.0, 3.0))
 	assert_eq(relayed.size(), 1, "death relayed once")
-	assert_eq(relayed[0], Vector3(1.0, 2.0, 3.0), "position forwarded")
+	if relayed.size() == 1:
+		assert_eq(relayed[0], Vector3(1.0, 2.0, 3.0), "position forwarded")
 
 	assert_eq(spawner.tick(0.1, 0.0, false, 1.0, target), 0, "interval gates the next batch")
 	assert_eq(spawner.tick(0.2, 0.0, false, 1.0, target), 0, "a long frame is clamped, not banked")
