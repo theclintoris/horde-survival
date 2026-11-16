@@ -2112,19 +2112,32 @@ The owner's `~/.dsh/AGENTS.md` mandates the Superpowers skill collection. The ac
 
 - **WHERE THE WORK IS:** the plan is being executed task by task on branch `slice/vertical-slice` in the
   repo at `D:\Deepseek Workspaces\horde survival`. Tasks 1–12 are complete and the suite is at
-  **`TESTS 64 passed 0 failed`**; Tasks 13–20 remain. Each task: brief → implementer subagent → verify the
-  suite yourself → review subagent → fix loop → ledger line in
-  `.superpowers/sdd/2026-11-16-vertical-slice/progress.md` → append a row to `docs/testing-results.csv`
-  and re-run `tools/testing_report.py` (see `docs/testing-results.md` and `docs/testing-progress.png`).
-- **Two read-only plan audits have run** (before Tasks 4 and 13). They are worth their cost: the first found
-  ten defects including a Task 20 listing that would have shipped a run that never casts; the second found
-  sixteen, including a shipped scene that never calls `start_run()`, a level-up screen that is never
-  instantiated (permanent softlock on the first level), and `ability.level` never being fed from the build.
-  Audit before dispatching a task's neighbours, not after.
+  **`TESTS 64 passed 0 failed`** at `8473929`; Task 13 (paused card screen) is dispatched, Tasks 14–20
+  remain. Each task: brief → implementer subagent → verify the suite yourself → review subagent →
+  fix loop → ledger line in `.superpowers/sdd/2026-11-16-vertical-slice/progress.md` → append a row to
+  `docs/testing-results.csv` and re-run `tools/testing_report.py` (see `docs/testing-results.md` and
+  `docs/testing-progress.png`). Defects D1–D24 are logged in the ledger; every one was caught by a review,
+  an audit or an implementer refusing to improvise, never by a red suite.
+- **Three read-only plan audits have run** (before Tasks 4 and 13, plus a third pass on Task 13's own
+  script). They are worth their cost: the first found ten defects including a Task 20 listing that would
+  have shipped a run that never casts; the second found sixteen, including a shipped scene that never calls
+  `start_run()`, a level-up screen that is never instantiated (permanent softlock on the first level), and
+  `ability.level` never being fed from the build; the third found that `CardScreen` never instantiated a
+  `CardView`, so the screen would have rendered **no cards** while auto-picking after 30 s. Audit before
+  dispatching a task's neighbours, not after.
 - **Standing engine facts** (each cost a blocked task): an unparented `Node3D` reports `global_position` as
   the origin and logs `!is_inside_tree()`, and a child added inside `SceneTree._initialize` reports
-  `in_tree == false` for the first frame — use the `is_inside_tree()`-else-`position` guard; `Array.filter()`
+  `in_tree == false` for the first frame — use the `is_inside_tree()`-else-`position` guard; **`@onready`
+  never fires in the harness** for the same reason, so scripts must use `get_node("…")`; `Array.filter()`
   returns an untyped `Array`, so assigning it to `Array[float]` is a runtime error — use `.assign(...)`.
+- **Test-strength traps found so far** (each shipped green before being pinned): a round-off within the
+  epsilon, a constant result cap that hid which operand was clamped, ladder tests that checked indices 0/2/4
+  only, a `roll()` that could always return the same index, `event_kind` that was only ever `"hit"`, a death
+  test that recorded a boolean, and a ring assertion whose offset let an origin-centred mutant pass ~6% of
+  runs. Ask of every test: what single deletion makes this fail, and with what exact message?
+- **External hazard:** at 19:04:39 on 2026-11-16 an unknown process rewrote `game/combat/spawner.gd` with a
+  character-level corruption; the reviewer detected and restored it. Always `git status` and re-run the
+  suite before dispatching, and treat unexplained worktree writes as a hazard rather than your own mistake.
 - **Test counts are a contract.** Every task pins a cumulative total (68/72/79/82/86/88/90 remain). New
   assertions go inside existing `test_*` functions; adding a function re-chains every later total and the
   plan's expected-output lines.
