@@ -876,6 +876,8 @@ static func detail(card: Dictionary, context: Dictionary) -> String:
 	if card.get("kind") != "stat":
 		return "%s · %s" % [face(card), scope]
 	var before: float = context.get("stat_total", 0.0)
+	if context.has("totals"):
+		before = context["totals"].get(card.get("stat", ""), before)
 	var after := before + Rarity.value_for(card)
 	return "%s · %s%% → %s%% · %s" % [face(card), fmt(before), fmt(after), scope]
 
@@ -1920,6 +1922,11 @@ func test_context_reports_current_totals() -> void:
 	var build := BuildState.new()
 	build.apply({"kind": "stat", "stat": "Damage", "rarity": 0, "base": 6.0, "damage_typed": true})
 	assert_almost_eq(build.as_context()["stat_total"], 7.5, 0.001, "common damage in context")
+	assert_almost_eq(build.as_context()["totals"]["Damage"], 7.5, 0.001, "totals carry Damage")
+	assert_eq(build.as_context()["luck"], 0, "context carries luck at zero")
+	build.apply({"kind": "stat", "stat": "Luck", "rarity": 0, "base": 1.0, "damage_typed": false})
+	assert_eq(build.as_context()["luck"], 1, "context carries luck for the rarity roll")
+	assert_almost_eq(build.as_context()["totals"]["Luck"], 1.0, 0.001, "totals carry non-damage stats")
 ```
 
 `test_context_reports_current_totals` asserts the context `CardText.detail` reads: a Common damage card is 7.5, because `6 × 1.25 × 1`.
@@ -1966,7 +1973,11 @@ func apply(card: Dictionary) -> void:
 				luck = int(stats[name])
 
 func as_context() -> Dictionary:
-	return {"stat_total": stat_total("Damage"), "ability_level": ability_level, "imbue": imbue}
+	var totals := {}
+	for key in stats:
+		totals[key] = stat_total(key)
+	return {"stat_total": stat_total("Damage"), "totals": totals, "luck": luck,
+		"ability_level": ability_level, "imbue": imbue}
 ```
 
 Two card shapes reach the ability branch: a plain upgrade carries rarity only, a replacement carries `new_level`.
