@@ -1762,12 +1762,14 @@ func test_cap_and_pause_block_spawning() -> void:
 	var target := Node3D.new()
 	assert_eq(spawner.tick(1.0, 10.0, true, 1.0, null), 0, "paused, no target")
 	assert_eq(spawner.tick(1.0, 10.0, false, 1.0, target), 0, "no scene, no spawn")
-	assert_eq(spawner.tick(1.0, 10.0, true, 1.0, target), 0, "paused with a live scene")
 
 	# The spawn loop itself: a real scene and target, no tree. The spawner is
 	# placed away from the origin so a hard-coded Vector3.ZERO centre fails.
 	spawner.arena_center = Vector3(5.0, 0.0, 0.0)
 	spawner.enemy_scene = load("res://combat/enemy.tscn")
+	# Pause is only isolated once the scene and target both exist: with either
+	# missing the earlier guard returns first and the pause check is dead code.
+	assert_eq(spawner.tick(1.0, 10.0, true, 1.0, target), 0, "paused with a live scene")
 	assert_eq(spawner.get_child_count(), 0, "paused spawned nothing")
 	var spawned: int = spawner.tick(1.0, 0.0, false, 1.5, target)
 	assert_eq(spawned, 1, "one enemy per interval at the idle floor")
