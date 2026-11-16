@@ -1912,6 +1912,20 @@ func test_choose_resolves_once() -> void:
 	assert_eq(picked.size(), 1, "one signal")
 	assert_eq(picked[0]["id"], "b", "correct card")
 
+	# The screen must actually render the offers and wire them. A bind that
+	# draws nothing still auto-picks after 30 s, so every model test above
+	# would stay green on a screen the player cannot use.
+	var screen := CardScreen.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(screen)
+	var rendered := CardScreenModel.new()
+	var three: Array[Dictionary] = [{"id": "a"}, {"id": "b"}, {"id": "c"}]
+	rendered.open(three, {"ability_level": 3, "ability_count": 1, "slots": 4})
+	screen.bind(rendered)
+	assert_eq(screen.offers_box.get_child_count(), 3, "one view per offer")
+	var first: CardView = screen.offers_box.get_child(0)
+	assert_true(first.pressed.get_connections().size() > 0, "a view press is wired")
+	screen.free()
+
 func test_timer_autopicks_at_thirty_seconds() -> void:
 	var model := _model()
 	var auto := []
@@ -1994,6 +2008,8 @@ func choose(index: int) -> bool:
 extends Control
 class_name CardView
 
+signal pressed
+
 @onready var name_label: Label = $Name
 @onready var rarity_label: Label = $Rarity
 @onready var detail_label: Label = $Detail
@@ -2007,6 +2023,14 @@ func bind(new_card: Dictionary, context: Dictionary) -> void:
 	detail_label.text = CardText.detail(new_card, context)
 	detail_label.visible = false
 
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		pressed.emit()
+		accept_event()
+	elif event.is_action_pressed("ui_accept"):
+		pressed.emit()
+		accept_event()
+
 func show_detail() -> void:
 	detail_label.visible = true
 
@@ -2014,13 +2038,18 @@ func hide_detail() -> void:
 	detail_label.visible = false
 ```
 
-`card_view.tscn` wires `mouse_entered` and `focus_entered` to `show_detail`, and `mouse_exited` and `focus_exited` to `hide_detail`. Both methods take no arguments because a callable that requires one cannot be connected to a signal that supplies none — Godot rejects the connection at load, and the hover/focus detail path never binds. Splitting the method keeps all four connections valid.
+The two scenes must be built with exact node names, because the scripts reach them with `$`:
 
-`card_screen.tscn`'s root is a `Control` named `CardScreen`, with:
+- `card_view.tscn`: root `Control` named `CardView` (`custom_minimum_size = Vector2(220, 120)`, `focus_mode = FOCUS_ALL`, `mouse_filter = STOP`) with three `Label` children named exactly `Name`, `Rarity`, `Detail` (the last one anchored below the first two and initially hidden). Connect `mouse_entered` and `focus_entered` to `show_detail`, and `mouse_exited` and `focus_exited` to `hide_detail` — all four now zero-argument, so each connection is valid. A callable that requires an argument cannot be connected to a signal that supplies none: Godot rejects the connection when the scene loads and the hover/focus path silently never binds.
+- `card_screen.tscn`: root `Control` named `CardScreen` (full rect, `process_mode = PROCESS_MODE_ALWAYS`, `mouse_filter = STOP`, a dark `ColorRect` child for the dim) with an `HBoxContainer` child named exactly `Offers`.
 
 ```gdscript
 extends Control
 class_name CardScreen
+
+const CARD_VIEW := preload("res://ui/card_view.tscn")
+
+@onready var offers_box: HBoxContainer = $Offers
 
 var model: CardScreenModel = null
 
@@ -2028,6 +2057,16 @@ func bind(new_model: CardScreenModel) -> void:
 	model = new_model
 	model.picked.connect(_close)
 	model.timed_out.connect(_close)
+	_build_offers()
+
+func _build_offers() -> void:
+	for child in offers_box.get_children():
+		child.queue_free()
+	for i in model.offers.size():
+		var view: CardView = CARD_VIEW.instantiate()
+		offers_box.add_child(view)
+		view.bind(model.offers[i], model.state)
+		view.pressed.connect(choose.bind(i))
 
 func _process(delta: float) -> void:
 	if model != null:
@@ -2041,7 +2080,7 @@ func _close(_card: Dictionary) -> void:
 	queue_free()
 ```
 
-The scene sets `process_mode = Node.PROCESS_MODE_ALWAYS` (a paused tree never ticks a `PROCESS_MODE_INHERIT` node, so the 30 s auto-pick would never fire while paused). The script does nothing until a model is bound; then `_process` drives `model.tick(delta)`, `choose` forwards a card click to `model.choose(index)`, and `_close` frees the view on `model.picked`/`model.timed_out`. It **does not** apply cards and **does not** unpause: `Main` owns both (Task 19), so authority lives in exactly one place and the scene stays a view. The view connects after `Main`, so `Main` has already applied and unpaused by the time the view frees itself.
+The scene sets `process_mode = Node.PROCESS_MODE_ALWAYS` (a paused tree never ticks a `PROCESS_MODE_INHERIT` node, so the 30 s auto-pick would never fire while paused). `bind` is what makes the screen visible: it instantiates one `CardView` per offer, binds each with the model's `state` so the detail layer can print the right totals, and forwards a click to `model.choose(index)` through `Callable.bind` (a lambda over the loop variable would capture the wrong index). `_process` drives `model.tick(delta)`; `_close` frees the view on `model.picked`/`model.timed_out`. It **does not** apply cards and **does not** unpause: `Main` owns both (Task 19), so authority lives in exactly one place and the scene stays a view. The view connects after `Main`, so `Main` has already applied and unpaused by the time the view frees itself.
 
 - [ ] **Step 5: Run and confirm pass**
 
