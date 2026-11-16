@@ -2126,8 +2126,12 @@ func test_damage_card_moves_the_total_by_the_printed_value() -> void:
 	var build := BuildState.new()
 	var card := {"kind": "stat", "stat": "Damage", "rarity": 2, "base": 6.0, "damage_typed": true, "scope": "self"}
 	var printed := Rarity.value_for(card)
+	# Pin the number as well as the agreement: comparing `printed` to `applied`
+	# alone is tautological if `value_for` itself regresses. Rare = x3, and
+	# damage-typed adds x1.25, so 6 x 3 x 1.25 = 22.5.
+	assert_almost_eq(printed, 22.5, 0.001, "rare damage-typed is 22.5")
 	build.apply(card)
-	assert_almost_eq(build.stat_total("Damage"), printed, 0.001, "printed == applied")
+	assert_almost_eq(build.stat_total("Damage"), 22.5, 0.001, "printed == applied")
 
 func test_ability_card_raises_level_and_clamps_at_fifteen() -> void:
 	var build := BuildState.new()
@@ -2206,12 +2210,12 @@ func apply(card: Dictionary) -> void:
 			if imbue == "":
 				imbue = str(card.get("element", ""))
 		_:
-			var name := str(card.get("stat", ""))
-			if name == "":
+			var stat_name := str(card.get("stat", ""))
+			if stat_name == "":
 				return
-			stats[name] = stat_total(name) + Rarity.value_for(card)
-			if name == "Luck":
-				luck = int(stats[name])
+			stats[stat_name] = stat_total(stat_name) + Rarity.value_for(card)
+			if stat_name == "Luck":
+				luck = int(stats[stat_name])
 
 func as_context() -> Dictionary:
 	var totals := {}
