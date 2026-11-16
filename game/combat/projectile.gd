@@ -15,7 +15,7 @@ func launch(origin: Vector3, target: Vector3, hit_damage: float, launch_speed: f
 	else:
 		position = origin
 	damage = hit_damage
-	speed = launch_speed
+	speed = launch_speed if launch_speed > 0.0 else SPEED
 	direction = (target - origin).normalized()
 	lifetime = origin.distance_to(target) / speed + 0.2
 	travelling = true
