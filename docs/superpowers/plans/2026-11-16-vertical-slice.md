@@ -386,12 +386,14 @@ func test_case_and_spacing_are_forgiven() -> void:
 	assert_true(RoomCode.decode(messy)["ok"], "messy code accepted")
 
 func test_lookalikes_are_mapped() -> void:
-	var code := RoomCode.encode("127.0.0.1", 9000)
-	var swapped := code.replace("0", "O").replace("1", "I")
-	assert_true(RoomCode.decode(swapped)["ok"], "lookalike decode")
+	var canonical := RoomCode.decode("01234-56781")
+	assert_true(canonical["ok"], "canonical decodes")
+	assert_eq(RoomCode.decode("O1234-56781"), canonical, "O reads as zero")
+	assert_eq(RoomCode.decode("01234-5678I"), canonical, "I reads as one")
+	assert_eq(RoomCode.decode("01234-5678L"), canonical, "L reads as one")
 
 func test_bad_inputs_fail_cleanly() -> void:
-	for bad in ["", "ABC", "ABCDE-1234", "ABCDE-12345X", "!!!!!-12345"]:
+	for bad in ["", "ABC", "ABCDE-1234", "ABCDE-12345X", "!!!!!-12345", "ZZZZZ-ZZZZZ"]:
 		var result := RoomCode.decode(bad)
 		assert_eq(result["ok"], false, "rejected " + bad)
 		assert_true(result["error"] != "", "error text for " + bad)
@@ -399,6 +401,8 @@ func test_bad_inputs_fail_cleanly() -> void:
 func test_out_of_range_port_is_refused_at_encode() -> void:
 	assert_eq(RoomCode.encode("127.0.0.1", 70000), "", "port too large")
 	assert_eq(RoomCode.encode("999.0.0.1", 9000), "", "bad octet")
+	assert_eq(RoomCode.encode("192.168.1.x", 9000), "", "non-numeric octet")
+	assert_eq(RoomCode.encode("192.168..1", 9000), "", "empty octet")
 ```
 
 - [ ] **Step 2: Run and confirm failure**
@@ -421,6 +425,8 @@ static func encode(ip: String, port: int) -> String:
 		return ""
 	var value := 0
 	for octet in octets:
+		if octet == "" or not octet.is_valid_int():
+			return ""
 		var number := int(octet)
 		if number < 0 or number > 255:
 			return ""
@@ -443,6 +449,8 @@ static func decode(code: String) -> Dictionary:
 		if index < 0:
 			return {"ok": false, "ip": "", "port": 0, "error": "Code contains an invalid character."}
 		value = (value << 5) | index
+	if value >= (1 << 48):
+		return {"ok": false, "ip": "", "port": 0, "error": "Code is out of range."}
 	var port := value & 0xFFFF
 	value >>= 16
 	if port == 0:
