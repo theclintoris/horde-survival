@@ -2478,7 +2478,7 @@ git commit -m "feat: add state codec and host session pick model"
 - Produces: `Transport` (RefCounted): `signal peer_joined(id)`, `signal peer_left(id)`, `signal failed(reason)`, `func host(port: int)`, `func join(ip: String, port: int)`, `func close()`, `func is_host() -> bool`.
 - Produces: `EnetTransport.new()` implementing it.
 
-Verified by two real processes, not the unit suite: two `ENetMultiplayerPeer`s in one `SceneTree` would fight over `multiplayer.multiplayer_peer`, and a test that fights the engine is worse than a check that runs the real thing.
+Verified by two real processes, not the unit suite: two `ENetMultiplayerPeer`s in one `SceneTree` would fight over `get_multiplayer().multiplayer_peer`, and a test that fights the engine is worse than a check that runs the real thing.
 
 - [ ] **Step 1: Write the smoke scripts**
 
@@ -2493,9 +2493,9 @@ func _initialize() -> void:
 		printerr("HOST FAILED")
 		quit(1)
 		return
-	multiplayer.multiplayer_peer = peer
-	multiplayer.peer_connected.connect(func(id): print("PEER ", id, " JOINED"))
-	multiplayer.peer_disconnected.connect(func(id): print("PEER ", id, " LEFT"))
+	get_multiplayer().multiplayer_peer = peer
+	get_multiplayer().peer_connected.connect(func(id): print("PEER ", id, " JOINED"))
+	get_multiplayer().peer_disconnected.connect(func(id): print("PEER ", id, " LEFT"))
 	print("HOST READY 9911")
 	await create_timer(8.0).timeout
 	print("HOST DONE")
@@ -2513,8 +2513,8 @@ func _initialize() -> void:
 		printerr("CLIENT FAILED")
 		quit(1)
 		return
-	multiplayer.multiplayer_peer = peer
-	multiplayer.connected_to_server.connect(func(): print("CLIENT CONNECTED"))
+	get_multiplayer().multiplayer_peer = peer
+	get_multiplayer().connected_to_server.connect(func(): print("CLIENT CONNECTED"))
 	print("CLIENT CONNECTING")
 	await create_timer(4.0).timeout
 	quit(0)
@@ -2572,7 +2572,7 @@ func host(port: int) -> void:
 		failed.emit("Could not host on port %d." % port)
 		return
 	var tree := Engine.get_main_loop() as SceneTree
-	tree.multiplayer.multiplayer_peer = peer
+	tree.get_multiplayer().multiplayer_peer = peer
 	_connect(tree)
 	_host = true
 
@@ -2582,7 +2582,7 @@ func join(ip: String, port: int) -> void:
 		failed.emit("Could not reach %s." % ip)
 		return
 	var tree := Engine.get_main_loop() as SceneTree
-	tree.multiplayer.multiplayer_peer = peer
+	tree.get_multiplayer().multiplayer_peer = peer
 	_connect(tree)
 	_host = false
 
@@ -2592,16 +2592,16 @@ func join(ip: String, port: int) -> void:
 # as a failure - and would double-emit `peer_joined`. The smoke test cannot catch
 # that because it connects exactly once; Task 20's boot path may call twice.
 func _connect(tree: SceneTree) -> void:
-	if not tree.multiplayer.peer_connected.is_connected(_on_peer_connected):
-		tree.multiplayer.peer_connected.connect(_on_peer_connected)
-	if not tree.multiplayer.peer_disconnected.is_connected(_on_peer_left):
-		tree.multiplayer.peer_disconnected.connect(_on_peer_left)
-	if not tree.multiplayer.connected_to_server.is_connected(_on_connected):
-		tree.multiplayer.connected_to_server.connect(_on_connected)
-	if not tree.multiplayer.connection_failed.is_connected(_on_connection_failed):
-		tree.multiplayer.connection_failed.connect(_on_connection_failed)
-	if not tree.multiplayer.server_disconnected.is_connected(_on_server_lost):
-		tree.multiplayer.server_disconnected.connect(_on_server_lost)
+	if not tree.get_multiplayer().peer_connected.is_connected(_on_peer_connected):
+		tree.get_multiplayer().peer_connected.connect(_on_peer_connected)
+	if not tree.get_multiplayer().peer_disconnected.is_connected(_on_peer_left):
+		tree.get_multiplayer().peer_disconnected.connect(_on_peer_left)
+	if not tree.get_multiplayer().connected_to_server.is_connected(_on_connected):
+		tree.get_multiplayer().connected_to_server.connect(_on_connected)
+	if not tree.get_multiplayer().connection_failed.is_connected(_on_connection_failed):
+		tree.get_multiplayer().connection_failed.connect(_on_connection_failed)
+	if not tree.get_multiplayer().server_disconnected.is_connected(_on_server_lost):
+		tree.get_multiplayer().server_disconnected.connect(_on_server_lost)
 
 func _on_peer_connected(id: int) -> void:
 	peer_joined.emit(id)
@@ -2611,7 +2611,7 @@ func _on_peer_left(id: int) -> void:
 
 func _on_connected() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
-	peer_joined.emit(tree.multiplayer.get_unique_id())
+	peer_joined.emit(tree.get_multiplayer().get_unique_id())
 
 func _on_connection_failed() -> void:
 	failed.emit("No host answered.")
@@ -2639,6 +2639,14 @@ func close() -> void:
 ```
 
 Two things a reader should not "simplify": the connection guard (a double `host()` would otherwise log an already-connected warning and emit `peer_joined` twice) and `close()` clearing `multiplayer_peer` before the app quits (a live peer at exit prints ENet shutdown errors). Neither is covered by the smoke test, which connects exactly once - that is exactly why they are written down.
+
+Facts proved on this machine while Task 16 was built (do not re-derive, do not "simplify" back):
+
+- `SceneTree` in 4.7.2 has **no `multiplayer` property**. `get_multiplayer()` is the only way to reach the API; a bare `multiplayer` identifier is a parse error in a `--script` `SceneTree` context. All snippets above use the getter for that reason.
+- A joining client receives **both** `connected_to_server` **and** `peer_connected(1)`, and on loss both `peer_disconnected(1)` **and** `server_disconnected`. Any handler that emits a user-facing event must ignore `peer_connected`/`peer_disconnected` with `id == 1` when it is not the host, or every client event fires twice.
+- Peer ids are random 32-bit values (`921556544`, `1430990402`), never 1-4. Never assume a small id; never assume the host's view of a client id equals that client's `get_unique_id()`.
+- The host prints `PEER <id> LEFT` whenever the client exits inside the smoke window; that is correct, not a lost connection.
+
 
 - [ ] **Step 4: Re-run the smoke test through the transport class**
 
