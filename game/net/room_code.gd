@@ -11,6 +11,8 @@ static func encode(ip: String, port: int) -> String:
 		return ""
 	var value := 0
 	for octet in octets:
+		if octet == "" or not octet.is_valid_int():
+			return ""
 		var number := int(octet)
 		if number < 0 or number > 255:
 			return ""
@@ -33,6 +35,8 @@ static func decode(code: String) -> Dictionary:
 		if index < 0:
 			return {"ok": false, "ip": "", "port": 0, "error": "Code contains an invalid character."}
 		value = (value << 5) | index
+	if value >= (1 << 48):
+		return {"ok": false, "ip": "", "port": 0, "error": "Code is out of range."}
 	var port := value & 0xFFFF
 	value >>= 16
 	if port == 0:
