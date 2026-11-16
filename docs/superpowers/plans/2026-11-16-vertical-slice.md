@@ -1,0 +1,2706 @@
+# Co-op Vertical Slice Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Build a two-player, host-authoritative Godot slice that proves the game's feel, frame budget and co-op run loop: one wizard, one ability with all eight element imbues, the card screen, shared XP with paused lockstep levelling, and a clock that reaches 5:00.
+
+**Architecture:** A thin Godot project under `game/` with pure-logic modules (clock, damage model, rarity, card text, XP, build state, session model) unit-tested headlessly, and a small scene layer (player, enemy, spawner, ability, card screen) that binds to them. Networking is one `Transport` interface with an ENet implementation; everything above the handshake is host-authoritative and transport-agnostic.
+
+**Tech Stack:** Godot 4.7.2 stable (`4.7.2.stable.official.ed1daf0bf`), GDScript only. No C#, no addons, no native plugins. Tests are a ~70-line in-repo harness run with `--headless`.
+
+**Spec:** `docs/superpowers/specs/2026-11-16-horde-survival-design.md` (§12 is the slice definition; §7 the build system; §8 pacing; §14 the answered builder questions).
+
+## Global Constraints
+
+- **Engine:** Godot `4.7.2.stable.official.ed1daf0bf`, launched as `D:\GameDev\bin\godot.cmd`. GDScript only; no C#, no native plugins, no third-party addons. (GodotSteam is a release-only exception and is **not** in this plan.)
+- **Project root:** `game/` inside the workspace. Every command is run from `D:\Deepseek Workspaces\horde survival`.
+- **Assets:** no files from The Spell Brigade. Grey-box primitives, one inverted-hull outline shader, one flat toon material.
+- **Names:** element-neutral. `Arcane Bolt`, never `Fireball`; elements arrive only at ability level 10.
+- **Run clock:** 900 s total, in *game* time, frozen while the run is paused. The slice stops at **300 s**.
+- **Frame budget:** 60 fps at 1080p on an RTX 3060-class GPU. The slice tests 2 players × 60 enemies; the 4-player worst case is 240 bodies and is a manual check, not a test.
+- **Co-op:** 2 players, host-authoritative, room codes over ENet, no host migration, no mid-run join. A disconnected player resolves as "picked" so the host never waits.
+- **Crit:** total chance clamped to **0.50**; crit damage is a bonus (`0.50` = +50%); `crit_mult = 1 + cc * (1 + cd)`.
+- **Rarity ladder:** magnitude **×1 / ×2 / ×3 / ×4 / ×5**; discrete stats **+1 / +1 / +2 / +2 / +3**; ability cards **+1 / +2 / +3 / +4 / +5** levels, clamped to 15.
+- **Damage:** `hit = (C + B) × (1 + G) × (1 + S)`, `C = char_dps × cadence`, `char_dps = 5.0 × class_damage / 100`, `B = base_1 × (1 + 0.08 (level − 1))`. Percentages inside a pool add; the pools multiply.
+- **Damage-typed cards** carry the ×1.25 card-type bonus: `6 × 1.25 × rarity_multiplier`.
+- **Commits:** one per task, conventional commits, `feat:` / `test:` / `chore:`.
+
+## Review Focus
+
+The five things most likely to break that no happy-path test naturally covers. Each has a named test in the task that owns the code.
+
+1. **A paused game that keeps thinking.** Pausing must freeze the clock, spawner, cooldowns and movement, and a 2-second hitch must not teleport the clock forward on resume. → `test_long_frame_is_clamped`, `test_time_frozen_while_paused` (Task 2); spawner pause check (Task 12).
+2. **A level-up nobody can finish.** A client that disconnects, stalls, or picks twice must never leave the host waiting, and two simultaneous picks must resume exactly once. → `test_disconnect_resolves_the_pause` (Task 15), `test_resolution_happens_exactly_once` (Task 17).
+3. **Room codes that connect to the wrong thing.** Codes are typed by humans: lowercase, spaces, hyphens, lookalikes (O/0, I/1/L), wrong length. A bad code fails with a message and never crashes. → `test_bad_inputs_fail_cleanly`, `test_lookalikes_are_mapped` (Task 3).
+4. **Frame-rate dependence.** Movement, cadence and spawn rates use `delta`, and a long frame is clamped (0.10 s) rather than firing ten casts. → `test_long_frame_fires_once_not_ten_times` (Task 9), `test_burst_is_bounded_per_frame` (Task 12).
+5. **The number changing under the player.** The delta printed on a card must equal what `BuildState` applies, at the current totals. → `test_detail_prints_before_and_after` (Task 6), `test_damage_card_moves_the_total_by_the_printed_value` (Task 14).
+
+---
+
+## File Structure
+
+```
+game/
+  project.godot
+  .gitignore
+  README.md                     # how to run the game and the tests
+  core/run_clock.gd             # in-game time, pause, TTK target
+  cards/
+    rarity.gd                   # weights, roll, magnitude and discrete ladders
+    card_text.gd                # FACE and DETAIL strings — the legibility laws
+    auto_pick.gd                # safe random pick (never a replacement)
+    card_deck.gd                # builds the three offers at a level-up
+  combat/
+    damage_model.gd             # formula v3, crit clamp
+    hp_ramp.gd                  # authored enemy HP curve
+    projectile.gd/.tscn
+    enemy.gd/.tscn
+    spawner.gd
+  ability/
+    element_table.gd            # element × event_kind rules, offered-element derivation
+    imbue_effects.gd            # turns a rule into statuses and damage multipliers
+    ability_def.gd              # Resource: id, name, base_1, cadence, emitter, event_kinds
+    ability.gd                  # cooldown, auto-target, cast
+    arcane_bolt.tres
+    data/elements.json
+  progress/
+    xp_pool.gd                  # shared XP, pending levels
+    build_state.gd              # applies a picked card to stats / ability / imbue
+  net/
+    room_code.gd                # encode/decode IPv4:port → 10-char Crockford code
+    transport.gd                # interface
+    enet_transport.gd           # implementation
+    snapshot.gd                 # world state encode/decode
+    session_model.gd            # roster + paused pick collection
+    run_host.gd                 # host tick loop, paused level-up resolution
+  ui/
+    card_screen_model.gd        # timer, picks, auto-pick resolution
+    card_screen.tscn/.gd
+    card_view.tscn/.gd
+    hud.tscn/.gd
+  player/
+    wizard.tscn/.gd
+    camera_rig.gd/.tscn
+  shaders/
+    outline.gdshader
+    toon.gdshader
+  scenes/
+    arena.tscn
+    main.gd                     # wiring: clock, spawner, xp, level-up, slice end
+  tests/
+    test_case.gd
+    run_all.gd
+    smoke_host.gd
+    smoke_client.gd
+    test_*.gd                   # one file per module, listed per task
+```
+
+Each file has one responsibility. Pure logic never imports a scene; scenes call into modules. That split is what lets the suite run with no renderer and the network logic be tested without sockets.
+
+---
+
+### Task 1: Project scaffold and the test harness
+
+**Files:**
+- Create: `game/project.godot`, `game/.gitignore`, `game/README.md`
+- Create: `game/tests/test_case.gd`, `game/tests/run_all.gd`, `game/tests/test_harness.gd`
+- Create: `.git` at the workspace root (not yet a repo)
+
+**Interfaces:**
+- Produces: `TestCase` with `failures: Array[String]`, `assert_eq(actual, expected, msg := "")`, `assert_true(condition, msg := "")`, `assert_almost_eq(actual, expected, eps := 0.001, msg := "")`.
+- Produces: a runner that discovers `res://tests/test_*.gd`, instantiates each, awaits every `test_*` method, prints `TESTS <n> passed <m> failed`, and exits non-zero when any assertion failed.
+
+- [ ] **Step 1: Create the project and a deliberately failing test**
+
+`game/project.godot`:
+
+```ini
+config_version=5
+
+[application]
+config/name="Horde Survival Slice"
+run/main_scene="res://scenes/arena.tscn"
+config/features=PackedStringArray("4.7", "Forward Plus")
+
+[display]
+window/size/viewport_width=1920
+window/size/viewport_height=1080
+window/stretch/mode="canvas_items"
+
+[physics]
+common/physics_ticks_per_second=60
+```
+
+`game/tests/test_case.gd`:
+
+```gdscript
+extends RefCounted
+class_name TestCase
+
+var failures: Array[String] = []
+
+func assert_eq(actual: Variant, expected: Variant, msg: String = "") -> void:
+	if actual != expected:
+		failures.append("%s expected %s got %s" % [msg, str(expected), str(actual)])
+
+func assert_true(condition: bool, msg: String = "") -> void:
+	if not condition:
+		failures.append("%s expected true" % msg)
+
+func assert_almost_eq(actual: float, expected: float, eps: float = 0.001, msg: String = "") -> void:
+	if absf(actual - expected) > eps:
+		failures.append("%s expected %.4f got %.4f" % [msg, expected, actual])
+```
+
+`game/tests/test_harness.gd`:
+
+```gdscript
+extends TestCase
+
+func test_assertions_record_failures() -> void:
+	assert_eq(2 + 2, 5, "deliberate failure")
+```
+
+`game/tests/run_all.gd`:
+
+```gdscript
+extends SceneTree
+
+var passed := 0
+var failed := 0
+var report: Array[String] = []
+
+func _initialize() -> void:
+	_run_all()
+
+func _run_all() -> void:
+	var files := DirAccess.get_files_at("res://tests")
+	files.sort()
+	for file in files:
+		if not file.begins_with("test_") or not file.ends_with(".gd") or file == "test_case.gd":
+			continue
+		var script: Script = load("res://tests/" + file)
+		var instance: Object = script.new()
+		for method in instance.get_method_list():
+			var name: String = method["name"]
+			if not name.begins_with("test_"):
+				continue
+			await instance.call(name)
+			if instance.failures.is_empty():
+				passed += 1
+			else:
+				failed += 1
+				for failure in instance.failures:
+					report.append("%s::%s %s" % [file, name, failure])
+			instance.failures.clear()
+	for line in report:
+		printerr("FAIL ", line)
+	print("TESTS %d passed %d failed" % [passed, failed])
+	quit(0 if failed == 0 else 1)
+```
+
+- [ ] **Step 2: Run it and watch it fail**
+
+Run: `D:\GameDev\bin\godot.cmd --headless --path "D:\Deepseek Workspaces\horde survival\game" --script res://tests/run_all.gd`
+Expected: `TESTS 0 passed 1 failed` and a line containing `deliberate failure`.
+
+- [ ] **Step 3: Delete the deliberate failure**
+
+Delete `game/tests/test_harness.gd`. The failing run is the proof; every later task brings real tests.
+
+- [ ] **Step 4: Verify the harness passes empty**
+
+Run the same command. Expected: `TESTS 0 passed 0 failed`, exit code 0.
+
+- [ ] **Step 5: Init the repo and commit**
+
+```bash
+cd "D:/Deepseek Workspaces/horde survival"
+git init
+printf '%s\n' '.godot/' '*.import' 'export_presets.cfg' > game/.gitignore
+git add -A
+git commit -m "chore: scaffold Godot slice project and headless test harness"
+```
+
+`README.md` records the exact Godot binary, the test command, and `--headless --quit-after 120` as the boot check.
+
+---
+
+### Task 2: The run clock
+
+**Files:**
+- Create: `game/core/run_clock.gd`
+- Test: `game/tests/test_run_clock.gd`
+
+**Interfaces:**
+- Produces: `RunClock` (RefCounted): `const RUN_LENGTH := 900.0`, `const SLICE_END := 300.0`, `var time`, `var paused`, `func advance(delta: float) -> void`, `func pause() -> void`, `func resume() -> void`, `func target_ttk() -> float`.
+
+- [ ] **Step 1: Write the failing tests**
+
+```gdscript
+extends TestCase
+
+func test_time_advances_when_running() -> void:
+	var clock := RunClock.new()
+	clock.advance(1.5)
+	assert_almost_eq(clock.time, 1.5, 0.001, "time")
+
+func test_time_frozen_while_paused() -> void:
+	var clock := RunClock.new()
+	clock.advance(2.0)
+	clock.pause()
+	clock.advance(3.0)
+	assert_almost_eq(clock.time, 2.0, 0.001, "paused time")
+
+func test_long_frame_is_clamped() -> void:
+	var clock := RunClock.new()
+	clock.advance(2.0)
+	assert_almost_eq(clock.time, 0.10, 0.001, "clamped frame")
+
+func test_time_never_passes_run_length() -> void:
+	var clock := RunClock.new()
+	for i in 1000:
+		clock.advance(0.1)
+	assert_almost_eq(clock.time, RunClock.RUN_LENGTH, 0.001, "run cap")
+
+func test_target_ttk_drifts_down() -> void:
+	var clock := RunClock.new()
+	assert_almost_eq(clock.target_ttk(), 1.80, 0.001, "t=0")
+	clock.pause()
+	clock.time = 300.0
+	assert_almost_eq(clock.target_ttk(), 1.50, 0.001, "t=5min")
+	clock.time = 900.0
+	assert_almost_eq(clock.target_ttk(), 0.90, 0.001, "t=15min")
+```
+
+- [ ] **Step 2: Run and confirm failure**
+
+Run: `D:\GameDev\bin\godot.cmd --headless --path game --script res://tests/run_all.gd`
+Expected: FAIL — `RunClock` is not defined.
+
+- [ ] **Step 3: Implement `game/core/run_clock.gd`**
+
+```gdscript
+extends RefCounted
+class_name RunClock
+
+const RUN_LENGTH := 900.0
+const SLICE_END := 300.0
+const MAX_STEP := 0.10
+
+var time := 0.0
+var paused := false
+
+func advance(delta: float) -> void:
+	if paused:
+		return
+	time = minf(time + minf(delta, MAX_STEP), RUN_LENGTH)
+
+func pause() -> void:
+	paused = true
+
+func resume() -> void:
+	paused = false
+
+func target_ttk() -> float:
+	return 1.80 - 0.90 * (time / RUN_LENGTH)
+```
+
+The clamp is per frame, not on the total: ten one-second hitches give one second each (correct), while a single two-second freeze gives 0.10 s.
+
+- [ ] **Step 4: Run and confirm pass**
+
+Run the same command. Expected: `TESTS 5 passed 0 failed`.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add game/core/run_clock.gd game/tests/test_run_clock.gd
+git commit -m "feat: add pause-safe run clock with drifting TTK target"
+```
+
+---
+
+### Task 3: Room codes
+
+**Files:**
+- Create: `game/net/room_code.gd`
+- Test: `game/tests/test_room_code.gd`
+
+**Interfaces:**
+- Produces: `RoomCode.encode(ip: String, port: int) -> String`, `RoomCode.decode(code: String) -> Dictionary` → `{"ok": bool, "ip": String, "port": int, "error": String}`.
+
+**Decision:** a code is an IPv4 address plus a port — 48 bits — written in Crockford base32 in two groups of five (`ABCDE-12345`). No relay, so the code *is* the address (spec §11). Crockford drops I, L, O and U, and decoding maps `O→0`, `I/L→1`: exactly the mistakes people make reading a code aloud.
+
+- [ ] **Step 1: Write the failing tests**
+
+```gdscript
+extends TestCase
+
+func test_roundtrip() -> void:
+	var code := RoomCode.encode("192.168.1.24", 8910)
+	var result := RoomCode.decode(code)
+	assert_true(result["ok"], "decode ok")
+	assert_eq(result["ip"], "192.168.1.24", "ip")
+	assert_eq(result["port"], 8910, "port")
+
+func test_code_shape() -> void:
+	var code := RoomCode.encode("10.0.0.5", 7777)
+	assert_eq(code.length(), 11, "length with hyphen")
+	assert_eq(code[5], "-", "grouping")
+
+func test_case_and_spacing_are_forgiven() -> void:
+	var code := RoomCode.encode("127.0.0.1", 9000)
+	var messy := "  " + code.to_lower().replace("-", " ") + " "
+	assert_true(RoomCode.decode(messy)["ok"], "messy code accepted")
+
+func test_lookalikes_are_mapped() -> void:
+	var code := RoomCode.encode("127.0.0.1", 9000)
+	var swapped := code.replace("0", "O").replace("1", "I")
+	assert_true(RoomCode.decode(swapped)["ok"], "lookalike decode")
+
+func test_bad_inputs_fail_cleanly() -> void:
+	for bad in ["", "ABC", "ABCDE-1234", "ABCDE-12345X", "!!!!!-12345"]:
+		var result := RoomCode.decode(bad)
+		assert_eq(result["ok"], false, "rejected " + bad)
+		assert_true(result["error"] != "", "error text for " + bad)
+
+func test_out_of_range_port_is_refused_at_encode() -> void:
+	assert_eq(RoomCode.encode("127.0.0.1", 70000), "", "port too large")
+	assert_eq(RoomCode.encode("999.0.0.1", 9000), "", "bad octet")
+```
+
+- [ ] **Step 2: Run and confirm failure**
+
+Expected: FAIL — `RoomCode` is not defined.
+
+- [ ] **Step 3: Implement `game/net/room_code.gd`**
+
+```gdscript
+extends RefCounted
+class_name RoomCode
+
+const ALPHABET := "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+static func encode(ip: String, port: int) -> String:
+	if port < 1 or port > 65535:
+		return ""
+	var octets := ip.split(".")
+	if octets.size() != 4:
+		return ""
+	var value := 0
+	for octet in octets:
+		var number := int(octet)
+		if number < 0 or number > 255:
+			return ""
+		value = (value << 8) | number
+	value = (value << 16) | port
+	var chars := ""
+	for i in 10:
+		chars = ALPHABET[value & 31] + chars
+		value >>= 5
+	return chars.substr(0, 5) + "-" + chars.substr(5, 5)
+
+static func decode(code: String) -> Dictionary:
+	var cleaned := code.strip_edges().to_upper().replace(" ", "").replace("-", "")
+	cleaned = cleaned.replace("O", "0").replace("I", "1").replace("L", "1")
+	if cleaned.length() != 10:
+		return {"ok": false, "ip": "", "port": 0, "error": "Code must be 10 characters."}
+	var value := 0
+	for i in 10:
+		var index := ALPHABET.find(cleaned[i])
+		if index < 0:
+			return {"ok": false, "ip": "", "port": 0, "error": "Code contains an invalid character."}
+		value = (value << 5) | index
+	var port := value & 0xFFFF
+	value >>= 16
+	if port == 0:
+		return {"ok": false, "ip": "", "port": 0, "error": "Code has no port."}
+	var ip := "%d.%d.%d.%d" % [(value >> 24) & 255, (value >> 16) & 255, (value >> 8) & 255, value & 255]
+	return {"ok": true, "ip": ip, "port": port, "error": ""}
+```
+
+- [ ] **Step 4: Run and confirm pass**
+
+Expected: `TESTS 11 passed 0 failed`.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add game/net/room_code.gd game/tests/test_room_code.gd
+git commit -m "feat: add human-readable room codes for host and join"
+```
+
+---
+
+### Task 4: The element table
+
+**Files:**
+- Create: `game/ability/data/elements.json`, `game/ability/element_table.gd`
+- Test: `game/tests/test_element_table.gd`
+
+**Interfaces:**
+- Produces: `ElementTable.load_default() -> ElementTable`, `func offered_elements(event_kinds: Array[String]) -> Array[String]`, `func effect(element: String, event_kind: String) -> Dictionary`.
+
+The schema is `element → {event_kind: effect}` over `hit`, `heal`, `summon`, `aura_tick`, `barrier_break` — 40 rules written once, and an ability's imbue offer is *derived* from the events it produces (spec §14 Q1). A heal-only ability never offers Fire.
+
+- [ ] **Step 1: Write the failing tests**
+
+```gdscript
+extends TestCase
+
+func test_damage_ability_offers_all_eight() -> void:
+	var table := ElementTable.load_default()
+	assert_eq(table.offered_elements(["hit"]).size(), 8, "all elements for hit")
+
+func test_heal_ability_never_offers_fire() -> void:
+	var table := ElementTable.load_default()
+	var offered := table.offered_elements(["heal"])
+	assert_eq(offered.has("Fire"), false, "no fire on a heal")
+	assert_eq(offered.has("Water"), true, "water on a heal")
+	assert_eq(offered.has("Death"), true, "death on a heal")
+
+func test_summon_ability_offers_four() -> void:
+	var table := ElementTable.load_default()
+	assert_eq(table.offered_elements(["summon"]).size(), 4, "summon elements")
+
+func test_effect_lookup_is_exact() -> void:
+	var table := ElementTable.load_default()
+	assert_eq(table.effect("Fire", "hit")["status"], "burn", "fire burn")
+	assert_eq(table.effect("Fire", "heal"), {}, "no fire heal rule")
+
+func test_unknown_element_is_empty() -> void:
+	assert_eq(ElementTable.load_default().effect("Nope", "hit"), {}, "unknown element")
+```
+
+- [ ] **Step 2: Run and confirm failure**
+
+Expected: FAIL — `ElementTable` is not defined.
+
+- [ ] **Step 3: Write the data and the loader**
+
+`game/ability/data/elements.json`:
+
+```json
+{
+  "Fire":     {"hit": {"status": "burn", "duration": 3.0, "damage": 4.0, "spreads": true}},
+  "Water":    {"hit": {"status": "soaked", "duration": 4.0}, "heal": {"amount": 8.0, "over_time": true}, "barrier_break": {"heal": 0.2}},
+  "Lightning":{"hit": {"chains": 2, "damage": 0.6}},
+  "Poison":   {"hit": {"status": "poison", "duration": 8.0, "damage": 2.0, "stacks": 5}},
+  "Acid":     {"hit": {"status": "corroded", "armour_reduction": 5, "duration": 6.0}},
+  "Ice":      {"hit": {"status": "chilled", "move_slow": 0.35, "attack_slow": 0.25, "duration": 3.0}},
+  "Light":    {"hit": {"bonus_vs_family": {"undead": 1.5}}, "heal": {"amount": 12.0, "burst": true}, "aura_tick": {"heal": 2.0}},
+  "Death":    {"hit": {"execute_threshold": 0.10, "drain": 0.05}, "heal": {"targets": "undead"}, "summon": {"tag": "undead"}, "aura_tick": {"drain": 0.02}}
+}
+```
+
+`game/ability/element_table.gd`:
+
+```gdscript
+extends RefCounted
+class_name ElementTable
+
+const EVENT_KINDS := ["hit", "heal", "summon", "aura_tick", "barrier_break"]
+
+var rules: Dictionary = {}
+
+static func load_default() -> ElementTable:
+	return load_from("res://ability/data/elements.json")
+
+static func load_from(path: String) -> ElementTable:
+	var table := ElementTable.new()
+	var file := FileAccess.open(path, FileAccess.READ)
+	table.rules = JSON.parse_string(file.get_as_text())
+	return table
+
+func offered_elements(event_kinds: Array[String]) -> Array[String]:
+	var offered: Array[String] = []
+	for element in rules:
+		for kind in event_kinds:
+			if rules[element].has(kind):
+				offered.append(element)
+				break
+	offered.sort()
+	return offered
+
+func effect(element: String, event_kind: String) -> Dictionary:
+	if not rules.has(element):
+		return {}
+	return rules[element].get(event_kind, {})
+```
+
+- [ ] **Step 4: Run and confirm pass**
+
+Expected: `TESTS 16 passed 0 failed`.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add game/ability/data/elements.json game/ability/element_table.gd game/tests/test_element_table.gd
+git commit -m "feat: add event-derived element table for imbue offers"
+```
+
+---
+
+### Task 5: The damage model
+
+**Files:**
+- Create: `game/combat/damage_model.gd`
+- Test: `game/tests/test_damage_model.gd`
+
+**Interfaces:**
+- Produces static functions on `DamageModel`: `char_dps(class_damage: float) -> float`, `ability_base(base_1: float, level: int, kill_stacks := 0, stack_rate := 0.0) -> float`, `hit(char_dps_value: float, cadence: float, base: float, g: float, s: float) -> float`, `crit_multiplier(crit_chance: float, crit_damage: float) -> float`, `expected_hit(char_dps_value, cadence, base, g, s, crit_chance, crit_damage) -> float`.
+
+Values pinned from the spec and the workbook's verified calculator: wizard class damage 105 → 5.25; Arcane Bolt `base_1` 18 at level 10 → 30.96; `hit(5.25, 1.20, 30.96, 0.825, 0.45)` → 98.599; crit 1.42 at cc 0.30 / cd 0.40 → expected 140.011.
+
+- [ ] **Step 1: Write the failing tests**
+
+```gdscript
+extends TestCase
+
+func test_char_dps_from_class_damage() -> void:
+	assert_almost_eq(DamageModel.char_dps(105.0), 5.25, 0.001, "wizard")
+	assert_almost_eq(DamageModel.char_dps(80.0), 4.00, 0.001, "cleric")
+
+func test_ability_base_grows_8_percent_per_level() -> void:
+	assert_almost_eq(DamageModel.ability_base(18.0, 1), 18.0, 0.001, "L1")
+	assert_almost_eq(DamageModel.ability_base(18.0, 10), 30.96, 0.001, "L10")
+	assert_almost_eq(DamageModel.ability_base(18.0, 15), 38.16, 0.001, "L15")
+
+func test_kill_stacks_add_to_base() -> void:
+	assert_almost_eq(DamageModel.ability_base(18.0, 10, 100, 0.005), 39.96, 0.001, "100 stacks")
+
+func test_hit_multiplies_the_two_pools() -> void:
+	var base := DamageModel.ability_base(18.0, 10)
+	assert_almost_eq(DamageModel.hit(5.25, 1.20, base, 0.825, 0.45), 98.599, 0.01, "hit")
+
+func test_crit_multiplier_is_capped() -> void:
+	assert_almost_eq(DamageModel.crit_multiplier(0.05, 0.50), 1.075, 0.001, "base")
+	assert_almost_eq(DamageModel.crit_multiplier(0.30, 0.40), 1.42, 0.001, "built")
+	assert_almost_eq(DamageModel.crit_multiplier(0.80, 1.40), 2.20, 0.001, "clamped to 0.50")
+
+func test_expected_hit_applies_crit_once() -> void:
+	var base := DamageModel.ability_base(18.0, 10)
+	var expected := DamageModel.expected_hit(5.25, 1.20, base, 0.825, 0.45, 0.30, 0.40)
+	assert_almost_eq(expected, 140.011, 0.05, "expected hit")
+```
+
+- [ ] **Step 2: Run and confirm failure**
+
+Expected: FAIL — `DamageModel` is not defined.
+
+- [ ] **Step 3: Implement `game/combat/damage_model.gd`**
+
+```gdscript
+extends RefCounted
+class_name DamageModel
+
+const CRIT_CAP := 0.50
+
+static func char_dps(class_damage: float) -> float:
+	return 5.0 * class_damage / 100.0
+
+static func ability_base(base_1: float, level: int, kill_stacks: int = 0, stack_rate: float = 0.0) -> float:
+	return base_1 * (1.0 + 0.08 * float(level - 1) + stack_rate * float(kill_stacks))
+
+static func hit(char_dps_value: float, cadence: float, base: float, g: float, s: float) -> float:
+	return (char_dps_value * cadence + base) * (1.0 + g) * (1.0 + s)
+
+static func crit_multiplier(crit_chance: float, crit_damage: float) -> float:
+	var chance: float = clampf(crit_chance, 0.0, CRIT_CAP)
+	return 1.0 + chance * (1.0 + crit_damage)
+
+static func expected_hit(char_dps_value: float, cadence: float, base: float, g: float, s: float, crit_chance: float, crit_damage: float) -> float:
+	return hit(char_dps_value, cadence, base, g, s) * crit_multiplier(crit_chance, crit_damage)
+```
+
+- [ ] **Step 4: Run and confirm pass**
+
+Expected: `TESTS 22 passed 0 failed`.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add game/combat/damage_model.gd game/tests/test_damage_model.gd
+git commit -m "feat: add multiplicative damage model with capped crit"
+```
+
+---
+
+### Task 6: Rarity, magnitudes, and card text
+
+**Files:**
+- Create: `game/cards/rarity.gd`, `game/cards/card_text.gd`, `game/cards/card_deck.gd`
+- Test: `game/tests/test_rarity.gd`, `game/tests/test_card_text.gd`
+
+**Interfaces:**
+- Produces: `Rarity.weights(luck: int) -> Array[float]`, `Rarity.roll(rng, luck) -> int`, `Rarity.magnitude(rarity) -> float`, `Rarity.discrete(rarity) -> int`, `Rarity.ability_levels(rarity) -> int`, `Rarity.value_for(card: Dictionary) -> float`.
+- Produces: `CardText.face(card) -> String`, `CardText.detail(card, context) -> String`, `CardText.fmt(value) -> String`.
+- Produces: `CardDeck.offers(state: Dictionary, rng: RandomNumberGenerator) -> Array[Dictionary]`.
+
+Card schema used everywhere:
+
+```gdscript
+{
+	"id": "stat_Damage",        # unique within one screen
+	"kind": "stat",             # "stat" | "ability" | "imbue"
+	"stat": "Damage",           # stat kind only
+	"ability_id": "arcane_bolt",# ability kind only
+	"element": "Fire",          # imbue kind only
+	"rarity": 2,                # 0..4
+	"base": 6.0,                # un-bonused percent for damage-typed stats
+	"damage_typed": true,       # applies the x1.25 bonus
+	"scope": "self"             # "self" | "party"
+}
+```
+
+- [ ] **Step 1: Write the failing rarity tests**
+
+```gdscript
+extends TestCase
+
+func test_zero_luck_matches_base_weights() -> void:
+	var weights := Rarity.weights(0)
+	assert_almost_eq(weights[0], 0.60, 0.001, "common")
+	assert_almost_eq(weights[4], 0.01, 0.001, "mythic")
+
+func test_ten_luck_matches_the_spec_table() -> void:
+	var weights := Rarity.weights(10)
+	assert_almost_eq(weights[0], 0.4570, 0.001, "common")
+	assert_almost_eq(weights[2], 0.1523, 0.001, "rare")
+	assert_almost_eq(weights[4], 0.0259, 0.001, "mythic")
+
+func test_weights_always_sum_to_one() -> void:
+	for luck in [0, 5, 10, 20, 30]:
+		var total := 0.0
+		for weight in Rarity.weights(luck):
+			total += weight
+		assert_almost_eq(total, 1.0, 0.0001, "sum at luck " + str(luck))
+
+func test_magnitude_ladder_is_linear() -> void:
+	assert_eq(Rarity.magnitude(0), 1.0, "common")
+	assert_eq(Rarity.magnitude(2), 3.0, "rare")
+	assert_eq(Rarity.magnitude(4), 5.0, "mythic")
+
+func test_discrete_and_level_ladders() -> void:
+	assert_eq(Rarity.discrete(0), 1, "C reroll")
+	assert_eq(Rarity.discrete(2), 2, "R reroll")
+	assert_eq(Rarity.discrete(4), 3, "M reroll")
+	assert_eq(Rarity.ability_levels(0), 1, "C levels")
+	assert_eq(Rarity.ability_levels(4), 5, "M levels")
+
+func test_damage_typed_value_carries_the_125_bonus() -> void:
+	var card := {"kind": "stat", "stat": "Damage", "rarity": 2, "base": 6.0, "damage_typed": true}
+	assert_almost_eq(Rarity.value_for(card), 22.5, 0.001, "rare damage")
+
+func test_damage_typed_bonus_is_not_compounded_per_rarity() -> void:
+	var card := {"kind": "stat", "stat": "Damage", "rarity": 4, "base": 6.0, "damage_typed": true}
+	assert_almost_eq(Rarity.value_for(card), 37.5, 0.001, "mythic damage")
+
+func test_roll_is_deterministic_for_a_seeded_rng() -> void:
+	var a := RandomNumberGenerator.new()
+	var b := RandomNumberGenerator.new()
+	a.seed = 1234
+	b.seed = 1234
+	for i in 20:
+		assert_eq(Rarity.roll(a, 0), Rarity.roll(b, 0), "same seed")
+```
+
+- [ ] **Step 2: Write the failing card-text tests**
+
+```gdscript
+extends TestCase
+
+func test_face_uses_the_coarse_unit() -> void:
+	var card := {"kind": "stat", "stat": "Damage", "rarity": 2, "base": 6.0, "damage_typed": true}
+	assert_eq(CardText.face(card), "Damage +22.5%")
+
+func test_face_for_ability_uses_levels() -> void:
+	assert_eq(CardText.face({"kind": "ability", "ability_id": "arcane_bolt", "rarity": 2}), "Arcane Bolt +3 levels")
+
+func test_face_for_imbue_names_the_element() -> void:
+	assert_eq(CardText.face({"kind": "imbue", "element": "Fire"}), "Imbue: Fire")
+
+func test_discrete_stat_face_is_whole_points() -> void:
+	var card := {"kind": "stat", "stat": "Reroll", "rarity": 4, "base": 1.0, "damage_typed": false}
+	assert_eq(CardText.face(card), "Reroll +3")
+
+func test_detail_prints_before_and_after() -> void:
+	var card := {"kind": "stat", "stat": "Damage", "rarity": 2, "base": 6.0, "damage_typed": true, "scope": "self"}
+	assert_eq(CardText.detail(card, {"stat_total": 118.0}), "Damage +22.5% · 118% → 140.5% · applies to you")
+
+func test_detail_marks_party_scope() -> void:
+	var card := {"kind": "stat", "stat": "Exp Gain", "rarity": 1, "base": 5.0, "damage_typed": false, "scope": "party"}
+	assert_eq(CardText.detail(card, {"stat_total": 0.0}), "Exp Gain +10% · 0% → 10% · party-wide")
+
+func test_fmt_strips_trailing_zeroes() -> void:
+	assert_eq(CardText.fmt(22.0), "22")
+	assert_eq(CardText.fmt(22.5), "22.5")
+	assert_eq(CardText.fmt(0.0), "0")
+```
+
+- [ ] **Step 3: Run and confirm failure**
+
+Expected: FAIL — `Rarity` / `CardText` not defined.
+
+- [ ] **Step 4: Implement `game/cards/rarity.gd`**
+
+```gdscript
+extends RefCounted
+class_name Rarity
+
+const BASE_WEIGHTS := [60.0, 25.0, 10.0, 4.0, 1.0]
+const LUCK_K := [0.0, 0.05, 0.10, 0.16, 0.24]
+const MAGNITUDE := [1.0, 2.0, 3.0, 4.0, 5.0]
+const DISCRETE := [1, 1, 2, 2, 3]
+const LEVELS := [1, 2, 3, 4, 5]
+const DAMAGE_CARD_BONUS := 1.25
+const DISCRETE_STATS := ["Reroll", "Banish", "Lock", "Revive Charges", "Luck"]
+
+static func weights(luck: int) -> Array[float]:
+	var raw: Array[float] = []
+	var total := 0.0
+	for i in 5:
+		var weight: float = BASE_WEIGHTS[i] * (1.0 + float(luck) * LUCK_K[i])
+		raw.append(weight)
+		total += weight
+	for i in 5:
+		raw[i] = raw[i] / total
+	return raw
+
+static func roll(rng: RandomNumberGenerator, luck: int) -> int:
+	var unit := rng.randf()
+	var cumulative := 0.0
+	var table := weights(luck)
+	for i in 5:
+		cumulative += table[i]
+		if unit < cumulative:
+			return i
+	return 4
+
+static func magnitude(rarity: int) -> float:
+	return MAGNITUDE[clampi(rarity, 0, 4)]
+
+static func discrete(rarity: int) -> int:
+	return DISCRETE[clampi(rarity, 0, 4)]
+
+static func ability_levels(rarity: int) -> int:
+	return LEVELS[clampi(rarity, 0, 4)]
+
+static func value_for(card: Dictionary) -> float:
+	var rolled: int = card.get("rarity", 0)
+	if card.get("kind") == "ability":
+		return float(ability_levels(rolled))
+	if card.get("stat", "") in DISCRETE_STATS:
+		return float(discrete(rolled))
+	var base: float = card.get("base", 0.0)
+	var value := base * magnitude(rolled)
+	if card.get("damage_typed", false):
+		value *= DAMAGE_CARD_BONUS
+	return value
+```
+
+- [ ] **Step 5: Implement `game/cards/card_text.gd`**
+
+```gdscript
+extends RefCounted
+class_name CardText
+
+static func fmt(value: float) -> String:
+	if is_equal_approx(value, roundf(value)):
+		return str(int(roundf(value)))
+	return String.num(value, 1)
+
+static func face(card: Dictionary) -> String:
+	match card.get("kind", "stat"):
+		"ability":
+			return "%s +%d levels" % [_ability_name(card), Rarity.ability_levels(card.get("rarity", 0))]
+		"imbue":
+			return "Imbue: " + str(card.get("element", ""))
+		_:
+			var amount := Rarity.value_for(card)
+			if card.get("stat", "") in Rarity.DISCRETE_STATS:
+				return "%s +%d" % [card.get("stat", ""), int(amount)]
+			return "%s +%s%%" % [card.get("stat", ""), fmt(amount)]
+
+static func detail(card: Dictionary, context: Dictionary) -> String:
+	var scope := "party-wide" if card.get("scope", "self") == "party" else "applies to you"
+	if card.get("kind") != "stat":
+		return "%s · %s" % [face(card), scope]
+	var before: float = context.get("stat_total", 0.0)
+	var after := before + Rarity.value_for(card)
+	return "%s · %s%% → %s%% · %s" % [face(card), fmt(before), fmt(after), scope]
+
+static func _ability_name(card: Dictionary) -> String:
+	return {"arcane_bolt": "Arcane Bolt"}.get(card.get("ability_id"), str(card.get("ability_id", "Ability")))
+```
+
+- [ ] **Step 6: Implement `game/cards/card_deck.gd`**
+
+```gdscript
+extends RefCounted
+class_name CardDeck
+
+const STAT_POOL := ["Damage", "Cast Speed", "Critical Damage", "Critical Chance", "Max HP", "Move Speed"]
+const STAT_BASE := {"Damage": 6.0, "Cast Speed": 5.0, "Critical Damage": 12.0, "Critical Chance": 1.0, "Max HP": 6.0, "Move Speed": 2.5}
+const DAMAGE_TYPED := ["Damage", "Critical Damage", "Critical Chance"]
+
+static func offers(state: Dictionary, rng: RandomNumberGenerator) -> Array[Dictionary]:
+	var offers: Array[Dictionary] = []
+	var used_ids: Array[String] = []
+	var luck: int = state.get("luck", 0)
+	var level: int = state.get("ability_level", 1)
+	if level < 15:
+		var ability_card := _roll({"id": "ability_arcane_bolt", "kind": "ability", "ability_id": "arcane_bolt"}, luck, rng)
+		offers.append(ability_card)
+		used_ids.append(ability_card["id"])
+	if level >= 10 and str(state.get("imbue", "")) == "":
+		var imbue_card := _roll({"id": "imbue_fire", "kind": "imbue", "element": "Fire"}, luck, rng)
+		offers.append(imbue_card)
+		used_ids.append(imbue_card["id"])
+	while offers.size() < 3:
+		var stat: String = STAT_POOL[rng.randi_range(0, STAT_POOL.size() - 1)]
+		var id := "stat_" + stat
+		if used_ids.has(id):
+			continue
+		var card := _roll({"id": id, "kind": "stat", "stat": stat, "base": STAT_BASE[stat], "damage_typed": stat in DAMAGE_TYPED}, luck, rng)
+		offers.append(card)
+		used_ids.append(id)
+	return offers
+
+static func _roll(card: Dictionary, luck: int, rng: RandomNumberGenerator) -> Dictionary:
+	var rolled := card.duplicate()
+	rolled["rarity"] = Rarity.roll(rng, luck)
+	rolled["scope"] = "party" if rolled.get("stat", "") == "Exp Gain" else "self"
+	return rolled
+```
+
+The `while` loop terminates because the stat pool has six entries and only three offers are drawn.
+
+- [ ] **Step 7: Run and confirm pass**
+
+Expected: `TESTS 37 passed 0 failed`.
+
+- [ ] **Step 8: Commit**
+
+```bash
+git add game/cards/ game/tests/test_rarity.gd game/tests/test_card_text.gd
+git commit -m "feat: add rarity ladder, card values and face/detail text"
+```
+
+---
+
+### Task 7: Safe auto-pick
+
+**Files:**
+- Create: `game/cards/auto_pick.gd`
+- Test: `game/tests/test_auto_pick.gd`
+
+**Interfaces:**
+- Produces: `AutoPick.choose(offers: Array[Dictionary], state: Dictionary) -> Dictionary` — the chosen card, or `{}` when nothing safe exists.
+
+Rules (spec m00686): never a replacement; prefer an upgrade of an owned ability, then a new ability when a slot is free, then a stat card. Among equals, highest rarity, then offer order. Imbue cards are **never** auto-picked.
+
+- [ ] **Step 1: Write the failing tests**
+
+```gdscript
+extends TestCase
+
+func _state() -> Dictionary:
+	return {"ability_level": 3, "ability_count": 1, "slots": 4}
+
+func test_prefers_ability_upgrade_over_stat() -> void:
+	var offers := [
+		{"id": "s1", "kind": "stat", "stat": "Damage", "rarity": 4},
+		{"id": "a1", "kind": "ability", "ability_id": "arcane_bolt", "rarity": 0, "replaces": "arcane_bolt", "new_level": 5, "current_level": 3},
+	]
+	assert_eq(AutoPick.choose(offers, _state())["id"], "a1", "upgrade wins")
+
+func test_never_returns_a_downgrade() -> void:
+	var offers := [{"id": "a1", "kind": "ability", "ability_id": "arcane_bolt", "rarity": 0, "replaces": "arcane_bolt", "new_level": 2, "current_level": 3}]
+	assert_eq(AutoPick.choose(offers, _state())["id"], "", "no pick")
+
+func test_never_returns_a_replacement() -> void:
+	var offers := [{"id": "r1", "kind": "ability", "ability_id": "other", "rarity": 4, "replaces": "arcane_bolt", "new_level": 1, "current_level": 3}]
+	var state := {"ability_level": 3, "ability_count": 1, "slots": 1}
+	assert_eq(AutoPick.choose(offers, state)["id"], "", "replacement refused")
+
+func test_takes_new_ability_when_a_slot_is_free() -> void:
+	var offers := [
+		{"id": "s1", "kind": "stat", "stat": "Damage", "rarity": 4},
+		{"id": "n1", "kind": "ability", "ability_id": "ward", "rarity": 1, "new_level": 1},
+	]
+	assert_eq(AutoPick.choose(offers, _state())["id"], "n1", "new ability")
+
+func test_falls_back_to_the_highest_rarity_stat() -> void:
+	var offers := [
+		{"id": "s1", "kind": "stat", "stat": "Damage", "rarity": 1},
+		{"id": "s2", "kind": "stat", "stat": "Max HP", "rarity": 3},
+	]
+	assert_eq(AutoPick.choose(offers, _state())["id"], "s2", "rarest stat")
+
+func test_imbue_is_ignored_by_auto_pick() -> void:
+	var offers := [{"id": "i1", "kind": "imbue", "element": "Fire", "rarity": 4}]
+	assert_eq(AutoPick.choose(offers, _state())["id"], "", "imbue skipped")
+```
+
+- [ ] **Step 2: Run and confirm failure**
+
+Expected: FAIL — `AutoPick` is not defined.
+
+- [ ] **Step 3: Implement `game/cards/auto_pick.gd`**
+
+```gdscript
+extends RefCounted
+class_name AutoPick
+
+static func choose(offers: Array[Dictionary], state: Dictionary) -> Dictionary:
+	var upgrades: Array[Dictionary] = []
+	var new_abilities: Array[Dictionary] = []
+	var stats: Array[Dictionary] = []
+	var current_level: int = state.get("ability_level", 1)
+	var slots: int = state.get("slots", 4)
+	var count: int = state.get("ability_count", 1)
+
+	for offer in offers:
+		match offer.get("kind", "stat"):
+			"ability":
+				var replaces := str(offer.get("replaces", ""))
+				if replaces != "":
+					if int(offer.get("new_level", 1)) > int(offer.get("current_level", current_level)):
+						upgrades.append(offer)
+				elif count < slots:
+					new_abilities.append(offer)
+			"stat":
+				stats.append(offer)
+
+	for bucket in [upgrades, new_abilities, stats]:
+		if not bucket.is_empty():
+			return _rarest_then_first(bucket)
+	return {}
+
+static func _rarest_then_first(cards: Array[Dictionary]) -> Dictionary:
+	var best: Dictionary = {}
+	for card in cards:
+		if best.is_empty() or int(card.get("rarity", 0)) > int(best.get("rarity", 0)):
+			best = card
+	return best
+```
+
+The imbue card lands in no bucket on purpose: the player may take one, the 30-second fallback may not. The comment in the file says so.
+
+- [ ] **Step 4: Run and confirm pass**
+
+Expected: `TESTS 43 passed 0 failed`.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add game/cards/auto_pick.gd game/tests/test_auto_pick.gd
+git commit -m "feat: add safe auto-pick that never replaces or downgrades"
+```
+
+---
+
+### Task 8: Wizard, camera, and the outline look
+
+**Files:**
+- Create: `game/player/wizard.tscn`, `game/player/wizard.gd`, `game/player/camera_rig.gd`, `game/player/camera_rig.tscn`
+- Create: `game/shaders/outline.gdshader`, `game/shaders/toon.gdshader`
+- Test: `game/tests/test_movement.gd`
+
+**Interfaces:**
+- Produces: `Wizard` (CharacterBody3D): `const SPEED := 5.0`, `var health := 100.0`, `func move(direction: Vector2, delta: float) -> void`, `func take_damage(amount: float) -> void`.
+- Produces: `CameraRig` (Node3D): `static func offset_for(pitch_deg: float, distance: float) -> Vector3`, `func attach_to(target: Node3D) -> void`.
+
+- [ ] **Step 1: Write the failing tests**
+
+```gdscript
+extends TestCase
+
+func _wizard() -> CharacterBody3D:
+	var scene: PackedScene = load("res://player/wizard.tscn")
+	var wizard: CharacterBody3D = scene.instantiate()
+	Engine.get_main_loop().root.add_child(wizard)
+	return wizard
+
+func test_wizard_moves_at_five_metres_per_second() -> void:
+	var wizard := _wizard()
+	for i in 30:
+		wizard.move(Vector2(1, 0), 1.0 / 60.0)
+		await Engine.get_main_loop().process_frame
+	await Engine.get_main_loop().physics_frame
+	assert_almost_eq(wizard.global_position.x, 2.5, 0.4, "5 m/s for 0.5 s")
+	wizard.queue_free()
+
+func test_diagonal_input_is_not_faster() -> void:
+	var wizard := _wizard()
+	for i in 60:
+		wizard.move(Vector2(1, 1).normalized(), 1.0 / 60.0)
+		await Engine.get_main_loop().process_frame
+	await Engine.get_main_loop().physics_frame
+	assert_almost_eq(Vector2(wizard.global_position.x, wizard.global_position.z).length(), 5.0, 0.6, "no diagonal boost")
+	wizard.queue_free()
+
+func test_camera_offset_is_isometric() -> void:
+	var offset := CameraRig.offset_for(35.0, 22.0)
+	assert_almost_eq(offset.y, 12.62, 0.05, "height")
+	assert_almost_eq(offset.z, 18.02, 0.05, "distance")
+```
+
+- [ ] **Step 2: Run and confirm failure**
+
+Expected: FAIL — `res://player/wizard.tscn` cannot be loaded.
+
+- [ ] **Step 3: Implement `game/player/wizard.gd`**
+
+```gdscript
+extends CharacterBody3D
+class_name Wizard
+
+const SPEED := 5.0
+
+var health := 100.0
+
+func move(direction: Vector2, _delta: float) -> void:
+	velocity = Vector3(direction.x, 0.0, direction.y) * SPEED
+	move_and_slide()
+
+func take_damage(amount: float) -> void:
+	health = maxf(0.0, health - amount)
+```
+
+`move_and_slide()` reads the physics delta itself, which is why the tests walk physics frames; the `_delta` parameter keeps the call site frame-independent for its own timers.
+
+- [ ] **Step 4: Build the scene and the shaders**
+
+`wizard.tscn`: `CharacterBody3D` → `MeshInstance3D` (CapsuleMesh, radius 0.4, height 1.8, `toon.gdshader`), child `MeshInstance3D` (same mesh, scale 1.03, `outline.gdshader` with `cull_front`), `CollisionShape3D` (CapsuleShape3D 0.4 × 1.8). Script `wizard.gd`.
+
+`toon.gdshader`:
+
+```glsl
+shader_type spatial;
+render_mode diffuse_toon, specular_disabled;
+
+uniform vec3 albedo = vec3(0.35, 0.55, 0.85);
+
+void fragment() {
+	ALBEDO = albedo;
+}
+```
+
+`outline.gdshader`:
+
+```glsl
+shader_type spatial;
+render_mode unshaded, cull_front;
+
+uniform float thickness = 0.03;
+
+void vertex() {
+	VERTEX += NORMAL * thickness;
+}
+
+void fragment() {
+	ALBEDO = vec3(0.0);
+}
+```
+
+- [ ] **Step 5: Implement `game/player/camera_rig.gd`**
+
+```gdscript
+extends Node3D
+class_name CameraRig
+
+const PITCH_DEG := 35.0
+const DISTANCE := 22.0
+
+static func offset_for(pitch_deg: float, distance: float) -> Vector3:
+	var pitch := deg_to_rad(pitch_deg)
+	return Vector3(0.0, sin(pitch) * distance, cos(pitch) * distance)
+
+func attach_to(target: Node3D) -> void:
+	var camera: Camera3D = get_node_or_null("Camera3D")
+	if camera == null or target == null:
+		return
+	camera.position = offset_for(PITCH_DEG, DISTANCE)
+	camera.look_at(target.global_position, Vector3.UP)
+```
+
+`camera_rig.tscn` is a `Node3D` with a `Camera3D` child named `Camera3D`.
+
+- [ ] **Step 6: Run and confirm pass**
+
+Expected: `TESTS 46 passed 0 failed`. If `--headless` refuses to load meshes, add `--rendering-driver opengl3` and record it in `README.md`.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add game/player/ game/shaders/ game/tests/test_movement.gd
+git commit -m "feat: add wizard body, isometric camera rig and outline shaders"
+```
+
+---
+
+### Task 9: Arcane Bolt
+
+**Files:**
+- Create: `game/ability/ability_def.gd`, `game/ability/arcane_bolt.tres`, `game/ability/ability.gd`, `game/combat/projectile.gd`, `game/combat/projectile.tscn`
+- Test: `game/tests/test_ability.gd`
+
+**Interfaces:**
+- Produces: `AbilityDef` (Resource): `id`, `display_name`, `base_1`, `cadence`, `range_m`, `event_kinds: Array[String]`, `max_level`.
+- Produces: `Ability` (Node): `var definition`, `var level := 1`, `var imbue := ""`, `var origin := Vector3.ZERO`, `var casts := 0`, `var last_target := Vector3.ZERO`, `var last_damage := 0.0`, `signal cast_fired(origin, target, damage)`, `func tick(delta: float, enemies: Array) -> void`.
+- Produces: `Projectile` (Node3D): `func launch(origin: Vector3, target: Vector3, hit_damage: float, speed := 24.0) -> void`.
+
+- [ ] **Step 1: Write the failing tests**
+
+```gdscript
+extends TestCase
+
+func _ability() -> Ability:
+	var node := Ability.new()
+	node.definition = load("res://ability/arcane_bolt.tres")
+	return node
+
+func test_cadence_gates_casts() -> void:
+	var ability := _ability()
+	ability.tick(1.19, [])
+	assert_eq(ability.casts, 0, "not yet")
+	ability.tick(0.02, [])
+	assert_eq(ability.casts, 1, "fired")
+
+func test_long_frame_fires_once_not_ten_times() -> void:
+	var ability := _ability()
+	ability.tick(5.0, [])
+	assert_eq(ability.casts, 1, "one cast per tick")
+
+func test_no_target_no_cast() -> void:
+	var ability := _ability()
+	ability.tick(2.0, [])
+	assert_eq(ability.casts, 0, "no enemies")
+
+func test_targets_nearest_enemy_in_range() -> void:
+	var ability := _ability()
+	var near := Node3D.new()
+	near.position = Vector3(3, 0, 0)
+	var far := Node3D.new()
+	far.position = Vector3(20, 0, 0)
+	ability.tick(2.0, [far, near])
+	assert_eq(ability.last_target, Vector3(3, 0, 0), "nearest")
+
+func test_damage_matches_the_model() -> void:
+	var ability := _ability()
+	var target := Node3D.new()
+	target.position = Vector3(1, 0, 0)
+	ability.level = 1
+	ability.tick(2.0, [target])
+	assert_almost_eq(ability.last_damage, 18.0, 0.001, "L1 base")
+```
+
+The node built in `test_targets_nearest_enemy_in_range` is not added to the tree; `global_position` resolves to its local position for an unparented node, which is what the test asserts.
+
+- [ ] **Step 2: Run and confirm failure**
+
+Expected: FAIL — `Ability` is not defined.
+
+- [ ] **Step 3: Implement the resource, the ability and the projectile**
+
+`game/ability/ability_def.gd`:
+
+```gdscript
+extends Resource
+class_name AbilityDef
+
+@export var id := ""
+@export var display_name := ""
+@export var base_1 := 18.0
+@export var cadence := 1.20
+@export var range_m := 14.0
+@export var event_kinds: Array[String] = ["hit"]
+@export var max_level := 15
+```
+
+`game/ability/arcane_bolt.tres`:
+
+```
+[gd_resource type="Resource" script_class="AbilityDef" load_steps=2 format=3]
+[ext_resource type="Script" path="res://ability/ability_def.gd" id="1"]
+[resource]
+script = ExtResource("1")
+id = "arcane_bolt"
+display_name = "Arcane Bolt"
+base_1 = 18.0
+cadence = 1.2
+range_m = 14.0
+event_kinds = ["hit"]
+max_level = 15
+```
+
+`game/ability/ability.gd`:
+
+```gdscript
+extends Node
+class_name Ability
+
+signal cast_fired(origin: Vector3, target: Vector3, damage: float)
+
+var definition: AbilityDef
+var level := 1
+var imbue := ""
+var origin := Vector3.ZERO
+var casts := 0
+var last_target := Vector3.ZERO
+var last_damage := 0.0
+var _cooldown := 0.0
+
+func tick(delta: float, enemies: Array) -> void:
+	_cooldown = maxf(0.0, _cooldown - minf(delta, 0.10))
+	var target := _nearest(enemies)
+	if target == null or _cooldown > 0.0:
+		return
+	_cooldown = definition.cadence
+	casts += 1
+	last_target = target.global_position
+	last_damage = DamageModel.ability_base(definition.base_1, level)
+	cast_fired.emit(origin, last_target, last_damage)
+
+func _nearest(enemies: Array) -> Node3D:
+	var best: Node3D = null
+	var best_distance := definition.range_m * definition.range_m
+	for enemy in enemies:
+		if not (enemy is Node3D):
+			continue
+		var distance: float = enemy.global_position.distance_squared_to(origin)
+		if distance <= best_distance:
+			best_distance = distance
+			best = enemy
+	return best
+```
+
+`game/combat/projectile.gd`:
+
+```gdscript
+extends Node3D
+class_name Projectile
+
+const SPEED := 24.0
+
+var damage := 0.0
+var direction := Vector3.FORWARD
+var lifetime := 2.0
+var travelling := false
+
+func launch(origin: Vector3, target: Vector3, hit_damage: float, speed: float = SPEED) -> void:
+	global_position = origin
+	damage = hit_damage
+	direction = (target - origin).normalized()
+	lifetime = origin.distance_to(target) / speed + 0.2
+	travelling = true
+
+func _physics_process(delta: float) -> void:
+	if not travelling:
+		return
+	global_position += direction * SPEED * delta
+	lifetime -= minf(delta, 0.10)
+	if lifetime <= 0.0:
+		travelling = false
+		queue_free()
+```
+
+- [ ] **Step 4: Run and confirm pass**
+
+Expected: `TESTS 51 passed 0 failed`.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add game/ability/ability_def.gd game/ability/arcane_bolt.tres game/ability/ability.gd game/combat/projectile.gd game/combat/projectile.tscn game/tests/test_ability.gd
+git commit -m "feat: add Arcane Bolt with cadence gate and nearest-target cast"
+```
+
+---
+
+### Task 10: Imbue effects on hit
+
+**Files:**
+- Create: `game/ability/imbue_effects.gd`
+- Modify: `game/combat/enemy.gd` (statuses and DoT ticks)
+- Test: `game/tests/test_imbue_effects.gd`
+
+**Interfaces:**
+- Produces: `ImbueEffects.statuses(element: String, event_kind: String) -> Array[String]`, `ImbueEffects.damage_multiplier(element: String, event_kind: String, family: String) -> float`.
+- Produces on `Enemy`: `var family := "undead"`, `var statuses: Array[String]`, `func apply_status(name: String, duration: float, damage_per_second: float) -> void`, `func tick_statuses(delta: float) -> void`.
+
+This is the task that makes an imbue *do* something. Without it the slice can offer eight elements and prove none of them.
+
+- [ ] **Step 1: Write the failing tests**
+
+```gdscript
+extends TestCase
+
+func test_fire_marks_a_burn() -> void:
+	assert_eq(ImbueEffects.statuses("Fire", "hit"), ["burn"], "burn")
+
+func test_ice_and_acid_and_poison_mark_statuses() -> void:
+	assert_eq(ImbueEffects.statuses("Ice", "hit"), ["chilled"], "chilled")
+	assert_eq(ImbueEffects.statuses("Acid", "hit"), ["corroded"], "corroded")
+	assert_eq(ImbueEffects.statuses("Poison", "hit"), ["poison"], "poison")
+
+func test_light_doubles_down_on_undead() -> void:
+	assert_almost_eq(ImbueEffects.damage_multiplier("Light", "hit", "undead"), 1.5, 0.001, "undead")
+	assert_almost_eq(ImbueEffects.damage_multiplier("Light", "hit", "construct"), 1.0, 0.001, "construct")
+
+func test_dot_ticks_damage_the_enemy() -> void:
+	var at := Enemy.new()
+	at.max_health = 100.0
+	at.health = 100.0
+	at.apply_status("burn", 3.0, 10.0)
+	at.tick_statuses(1.0)
+	assert_almost_eq(at.health, 90.0, 0.001, "burn ticked")
+	at.tick_statuses(3.0)
+	assert_almost_eq(at.health, 90.0, 0.001, "expired without ticking again")
+```
+
+- [ ] **Step 2: Run and confirm failure**
+
+Expected: FAIL — `ImbueEffects` is not defined.
+
+- [ ] **Step 3: Implement `game/ability/imbue_effects.gd`**
+
+```gdscript
+extends RefCounted
+class_name ImbueEffects
+
+static func statuses(element: String, event_kind: String) -> Array[String]:
+	var effect := ElementTable.load_default().effect(element, event_kind)
+	if effect.has("status"):
+		return [str(effect["status"])]
+	return []
+
+static func damage_multiplier(element: String, event_kind: String, family: String) -> float:
+	var effect := ElementTable.load_default().effect(element, event_kind)
+	var bonuses: Dictionary = effect.get("bonus_vs_family", {})
+	return float(bonuses.get(family, 1.0))
+```
+
+`load_default()` re-reads the JSON on every call; for the slice that is one small file per hit. Note it in a comment next to a follow-up: cache the table when profiling shows it.
+
+- [ ] **Step 4: Extend `Enemy` with statuses**
+
+Add to `game/combat/enemy.gd`:
+
+```gdscript
+var family := "undead"
+var statuses: Array[String] = []
+
+var _dots: Array[Dictionary] = []
+
+func apply_status(name: String, duration: float, damage_per_second: float) -> void:
+	if not statuses.has(name):
+		statuses.append(name)
+	_dots.append({"name": name, "time_left": duration, "dps": damage_per_second})
+
+func tick_statuses(delta: float) -> void:
+	var expired: Array[int] = []
+	for i in _dots.size():
+		var dot: Dictionary = _dots[i]
+		dot["time_left"] = float(dot["time_left"]) - delta
+		var tick: float = float(dot["dps"]) * delta
+		if tick > 0.0:
+			health -= tick
+		if float(dot["time_left"]) <= 0.0:
+			expired.append(i)
+	for index in expired:
+		var dead: Dictionary = _dots[index]
+		_dots.erase(_dots[index])
+		statuses.erase(dead["name"])
+```
+
+Mutating `_dots` while iterating is why the expiry pass is collected first. Do not gate the tick on `_alive`; a corpse owes no damage, but `queue_free()` removes it anyway.
+
+- [ ] **Step 5: Run and confirm pass**
+
+Expected: `TESTS 55 passed 0 failed`.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add game/ability/imbue_effects.gd game/combat/enemy.gd game/tests/test_imbue_effects.gd
+git commit -m "feat: apply imbue statuses and family bonuses to enemy hits"
+```
+
+---
+
+### Task 11: Enemy, HP ramp and XP
+
+**Files:**
+- Create: `game/combat/hp_ramp.gd`, `game/combat/enemy.gd` (scene base), `game/combat/enemy.tscn`, `game/progress/xp_pool.gd`
+- Test: `game/tests/test_hp_ramp.gd`, `game/tests/test_enemy.gd`, `game/tests/test_xp_pool.gd`
+
+**Interfaces:**
+- Produces: `HpRamp.at(seconds: float) -> float`.
+- Produces: `Enemy` (CharacterBody3D): `max_health`, `health`, `target: Node3D`, `signal died(position: Vector3)`, `func take_damage(amount: float) -> void`.
+- Produces: `XpPool`: `var level := 1`, `var experience := 0.0`, `func add(amount: float) -> int` (levels earned), `static func xp_to_next(current_level: int) -> float`.
+
+- [ ] **Step 1: Write the failing tests**
+
+```gdscript
+extends TestCase
+
+func test_ramp_endpoints_and_interpolation() -> void:
+	assert_almost_eq(HpRamp.at(0.0), 1.0, 0.001, "start")
+	assert_almost_eq(HpRamp.at(300.0), 2.2, 0.001, "5 min")
+	assert_almost_eq(HpRamp.at(240.0), 2.45, 0.01, "4 min interpolates 2.2→2.7")
+	assert_almost_eq(HpRamp.at(900.0), 11.0, 0.001, "15 min")
+	assert_almost_eq(HpRamp.at(1200.0), 11.0, 0.001, "clamped past the end")
+
+func test_enemy_dies_at_zero() -> void:
+	var enemy: CharacterBody3D = load("res://combat/enemy.tscn").instantiate()
+	Engine.get_main_loop().root.add_child(enemy)
+	enemy.max_health = 30.0
+	enemy.health = 30.0
+	var died := [false]
+	enemy.died.connect(func(_position): died[0] = true)
+	enemy.take_damage(40.0)
+	await Engine.get_main_loop().process_frame
+	assert_true(died[0], "died emitted")
+	enemy.queue_free()
+
+func test_xp_curve() -> void:
+	assert_almost_eq(XpPool.xp_to_next(1), 10.0, 0.001, "L1")
+	assert_almost_eq(XpPool.xp_to_next(2), 18.0, 0.001, "L2")
+
+func test_pool_returns_earned_levels() -> void:
+	var pool := XpPool.new()
+	assert_eq(pool.add(28.0), 2, "two levels")
+	assert_eq(pool.level, 3, "level 3")
+	assert_almost_eq(pool.experience, 0.0, 0.001, "carried zero")
+
+func test_multiple_levels_queue() -> void:
+	var pool := XpPool.new()
+	assert_true(pool.add(1000.0) >= 6, "batched levels")
+	assert_true(pool.level >= 7, "level rose")
+```
+
+`xp_to_next(L) = 10 + 8 (L−1)`; 28 = 10 + 18 → level 3 exactly. The big-batch test asserts a floor rather than an exact level so tuning the curve later does not break it.
+
+- [ ] **Step 2: Run and confirm failure**
+
+Expected: FAIL — `HpRamp` / `Enemy` / `XpPool` not defined.
+
+- [ ] **Step 3: Implement**
+
+`game/combat/hp_ramp.gd`:
+
+```gdscript
+extends RefCounted
+class_name HpRamp
+
+const KEYS := [0.0, 180.0, 300.0, 360.0, 540.0, 600.0, 720.0, 900.0]
+const VALUES := [1.0, 1.6, 2.2, 2.7, 4.2, 5.0, 7.0, 11.0]
+
+static func at(seconds: float) -> float:
+	if seconds <= KEYS[0]:
+		return VALUES[0]
+	for i in range(1, KEYS.size()):
+		if seconds <= KEYS[i]:
+			var t: float = (seconds - KEYS[i - 1]) / (KEYS[i] - KEYS[i - 1])
+			return lerpf(VALUES[i - 1], VALUES[i], t)
+	return VALUES[VALUES.size() - 1]
+```
+
+`game/progress/xp_pool.gd`:
+
+```gdscript
+extends RefCounted
+class_name XpPool
+
+var level := 1
+var experience := 0.0
+
+static func xp_to_next(current_level: int) -> float:
+	return 10.0 + 8.0 * float(current_level - 1)
+
+func add(amount: float) -> int:
+	experience += amount
+	var earned := 0
+	while experience >= xp_to_next(level):
+		experience -= xp_to_next(level)
+		level += 1
+		earned += 1
+	return earned
+```
+
+`game/combat/enemy.gd` — signals, movement, contact damage, death, plus the statuses added in Task 10:
+
+```gdscript
+extends CharacterBody3D
+class_name Enemy
+
+signal died(position: Vector3)
+
+const SPEED := 3.2
+const BASE_HEALTH := 30.0
+const CONTACT_DAMAGE := 8.0
+const CONTACT_INTERVAL := 0.8
+
+var max_health := BASE_HEALTH
+var health := BASE_HEALTH
+var target: Node3D = null
+var family := "undead"
+var statuses: Array[String] = []
+var _dots: Array[Dictionary] = []
+var _contact_cooldown := 0.0
+var _alive := true
+
+func _physics_process(delta: float) -> void:
+	if not _alive:
+		return
+	var step := minf(delta, 0.10)
+	tick_statuses(step)
+	if health <= 0.0:
+		_die()
+		return
+	if target == null:
+		return
+	velocity = (target.global_position - global_position).normalized() * SPEED
+	move_and_slide()
+	_contact_cooldown = maxf(0.0, _contact_cooldown - step)
+	if _contact_cooldown == 0.0 and global_position.distance_to(target.global_position) < 1.0:
+		_contact_cooldown = CONTACT_INTERVAL
+		if target.has_method("take_damage"):
+			target.take_damage(CONTACT_DAMAGE)
+
+func take_damage(amount: float) -> void:
+	if not _alive:
+		return
+	health -= amount
+	if health <= 0.0:
+		_die()
+
+func _die() -> void:
+	if not _alive:
+		return
+	_alive = false
+	died.emit(global_position)
+	queue_free()
+
+func apply_status(name: String, duration: float, damage_per_second: float) -> void:
+	if not statuses.has(name):
+		statuses.append(name)
+	_dots.append({"name": name, "time_left": duration, "dps": damage_per_second})
+
+func tick_statuses(delta: float) -> void:
+	var expired: Array[int] = []
+	for i in _dots.size():
+		var dot: Dictionary = _dots[i]
+		dot["time_left"] = float(dot["time_left"]) - delta
+		health -= float(dot["dps"]) * delta
+		if float(dot["time_left"]) <= 0.0:
+			expired.append(i)
+	for i in range(expired.size() - 1, -1, -1):
+		var dead: Dictionary = _dots[expired[i]]
+		_dots.remove_at(expired[i])
+		statuses.erase(dead["name"])
+```
+
+`enemy.tscn`: CharacterBody3D + CapsuleMesh (0.5 × 1.6, toon material) + outline child + CapsuleShape3D.
+
+- [ ] **Step 4: Run and confirm pass**
+
+Expected: `TESTS 59 passed 0 failed` (the batched-levels test now asserts a floor, not an exact count).
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add game/combat/hp_ramp.gd game/combat/enemy.gd game/combat/enemy.tscn game/progress/xp_pool.gd game/tests/
+git commit -m "feat: add enemy, authored HP ramp and shared XP pool"
+```
+
+---
+
+### Task 12: Spawner
+
+**Files:**
+- Create: `game/combat/spawner.gd`
+- Test: `game/tests/test_spawner.gd`
+
+**Interfaces:**
+- Produces: `Spawner` (Node): `var alive_cap := 60`, `var enemy_scene: PackedScene`, `var arena_center := Vector3.ZERO`, `func spawn_count(kill_rate: float, delta: float) -> int`, `func should_spawn(kill_rate: float, alive: int, delta: float) -> bool`, `func tick(delta: float, kill_rate: float, paused: bool, hp_multiplier: float, target: Node3D) -> int`.
+
+- [ ] **Step 1: Write the failing tests**
+
+```gdscript
+extends TestCase
+
+func test_idle_floor_keeps_a_trickle() -> void:
+	assert_eq(Spawner.new().spawn_count(0.0, 1.0), 4, "four per second idle floor")
+
+func test_kill_rate_raises_pressure() -> void:
+	assert_eq(Spawner.new().spawn_count(10.0, 1.0), 12, "1.2x kill rate")
+
+func test_burst_is_bounded_per_frame() -> void:
+	assert_eq(Spawner.new().spawn_count(100.0, 1.0), 30, "clamped to 30 per call")
+
+func test_cap_and_pause_block_spawning() -> void:
+	var spawner := Spawner.new()
+	spawner.alive_cap = 60
+	assert_eq(spawner.should_spawn(100.0, 60, 1.0), false, "at cap")
+	assert_eq(spawner.should_spawn(100.0, 59, 1.0), true, "below cap")
+	assert_eq(spawner.tick(1.0, 10.0, true, 1.0, null), 0, "paused")
+	assert_eq(spawner.tick(1.0, 10.0, false, 1.0, null), 0, "no scene, no spawn")
+```
+
+- [ ] **Step 2: Run and confirm failure**
+
+Expected: FAIL — `Spawner` is not defined.
+
+- [ ] **Step 3: Implement `game/combat/spawner.gd`**
+
+```gdscript
+extends Node
+class_name Spawner
+
+const IDLE_RATE := 4.0
+const KILL_WEIGHT := 1.2
+const MAX_PER_CALL := 30
+const SPAWN_RADIUS := 22.0
+const SPAWN_INTERVAL := 0.25
+
+var alive_cap := 60
+var enemy_scene: PackedScene
+var arena_center := Vector3.ZERO
+var _spawn_cooldown := 0.0
+
+func spawn_count(kill_rate: float, delta: float) -> int:
+	var rate := maxf(IDLE_RATE, KILL_WEIGHT * kill_rate)
+	return clampi(int(ceil(rate * delta)), 0, MAX_PER_CALL)
+
+func should_spawn(kill_rate: float, alive: int, delta: float) -> bool:
+	return alive < alive_cap and spawn_count(kill_rate, delta) > 0
+
+func tick(delta: float, kill_rate: float, paused: bool, hp_multiplier: float, target: Node3D) -> int:
+	if paused or enemy_scene == null or target == null:
+		return 0
+	_spawn_cooldown = maxf(0.0, _spawn_cooldown - minf(delta, 0.10))
+	if _spawn_cooldown > 0.0:
+		return 0
+	var alive := get_child_count()
+	if not should_spawn(kill_rate, alive, 1.0):
+		return 0
+	_spawn_cooldown = SPAWN_INTERVAL
+	var count: int = mini(spawn_count(kill_rate, 1.0), alive_cap - alive)
+	for i in count:
+		var angle := randf() * TAU
+		var enemy: CharacterBody3D = enemy_scene.instantiate()
+		enemy.global_position = arena_center + Vector3(cos(angle), 0.0, sin(angle)) * SPAWN_RADIUS
+		enemy.max_health = Enemy.BASE_HEALTH * hp_multiplier
+		enemy.health = enemy.max_health
+		enemy.target = target
+		add_child(enemy)
+		enemy.died.connect(func(position): get_parent().on_enemy_died.call_deferred(position))
+	return count
+```
+
+- [ ] **Step 4: Run and confirm pass**
+
+Expected: `TESTS 63 passed 0 failed`.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add game/combat/spawner.gd game/tests/test_spawner.gd
+git commit -m "feat: add kill-rate driven spawner with a hard alive cap"
+```
+
+---
+
+### Task 13: The card screen, paused
+
+**Files:**
+- Create: `game/ui/card_screen_model.gd`, `game/ui/card_screen.tscn`, `game/ui/card_screen.gd`, `game/ui/card_view.tscn`, `game/ui/card_view.gd`
+- Test: `game/tests/test_card_screen_model.gd`
+
+**Interfaces:**
+- Produces: `CardScreenModel`: `signal picked(card)`, `signal timed_out(card)`, `var offers`, `var state`, `var seconds_left`, `var resolved`, `func open(offers: Array[Dictionary], state: Dictionary, seconds := 30.0) -> void`, `func tick(delta: float) -> void`, `func choose(index: int) -> bool`.
+
+- [ ] **Step 1: Write the failing tests**
+
+```gdscript
+extends TestCase
+
+func _model() -> CardScreenModel:
+	var model := CardScreenModel.new()
+	model.open([{"id": "a"}, {"id": "b"}, {"id": "c"}], {"ability_level": 3, "ability_count": 1, "slots": 4})
+	return model
+
+func test_choose_resolves_once() -> void:
+	var model := _model()
+	var picked := []
+	model.picked.connect(func(card): picked.append(card))
+	assert_eq(model.choose(1), true, "first pick")
+	assert_eq(model.choose(2), false, "second pick ignored")
+	assert_eq(picked.size(), 1, "one signal")
+	assert_eq(picked[0]["id"], "b", "correct card")
+
+func test_timer_autopicks_at_thirty_seconds() -> void:
+	var model := _model()
+	var auto := []
+	model.timed_out.connect(func(card): auto.append(card))
+	model.tick(29.9)
+	assert_eq(auto.size(), 0, "not yet")
+	model.tick(0.2)
+	assert_eq(auto.size(), 1, "auto-picked")
+	assert_true(model.resolved, "resolved")
+
+func test_autopick_uses_the_safe_chooser() -> void:
+	var model := CardScreenModel.new()
+	var offers := [
+		{"id": "s1", "kind": "stat", "stat": "Damage", "rarity": 0},
+		{"id": "i1", "kind": "imbue", "element": "Fire", "rarity": 4},
+	]
+	model.open(offers, {"ability_level": 3, "ability_count": 1, "slots": 4}, 1.0)
+	var auto := []
+	model.timed_out.connect(func(card): auto.append(card))
+	model.tick(2.0)
+	assert_eq(auto.size(), 1, "picked something")
+	assert_eq(auto[0]["id"], "s1", "never the imbue")
+
+func test_empty_pool_times_out_without_a_card() -> void:
+	var model := CardScreenModel.new()
+	model.open([], {"ability_level": 15, "ability_count": 4, "slots": 4}, 1.0)
+	var auto := []
+	model.timed_out.connect(func(card): auto.append(card))
+	model.tick(2.0)
+	assert_eq(auto.size(), 1, "signal still fires")
+	assert_eq(auto[0], {}, "with an empty card")
+```
+
+- [ ] **Step 2: Run and confirm failure**
+
+Expected: FAIL — `CardScreenModel` is not defined.
+
+- [ ] **Step 3: Implement `game/ui/card_screen_model.gd`**
+
+```gdscript
+extends RefCounted
+class_name CardScreenModel
+
+signal picked(card: Dictionary)
+signal timed_out(card: Dictionary)
+
+var offers: Array[Dictionary] = []
+var state: Dictionary = {}
+var seconds_left := 30.0
+var resolved := false
+
+func open(new_offers: Array[Dictionary], new_state: Dictionary, seconds: float = 30.0) -> void:
+	offers = new_offers
+	state = new_state
+	seconds_left = seconds
+	resolved = false
+
+func tick(delta: float) -> void:
+	if resolved:
+		return
+	seconds_left -= delta
+	if seconds_left <= 0.0:
+		resolved = true
+		timed_out.emit(AutoPick.choose(offers, state))
+
+func choose(index: int) -> bool:
+	if resolved or index < 0 or index >= offers.size():
+		return false
+	resolved = true
+	picked.emit(offers[index])
+	return true
+```
+
+- [ ] **Step 4: Build the thin scene binding**
+
+`card_view.gd`:
+
+```gdscript
+extends Control
+class_name CardView
+
+@onready var name_label: Label = $Name
+@onready var rarity_label: Label = $Rarity
+@onready var detail_label: Label = $Detail
+
+var card: Dictionary = {}
+
+func bind(new_card: Dictionary, context: Dictionary) -> void:
+	card = new_card
+	name_label.text = CardText.face(new_card)
+	rarity_label.text = ["Common", "Uncommon", "Rare", "Legendary", "Mythic"][int(new_card.get("rarity", 0))]
+	detail_label.text = CardText.detail(new_card, context)
+	detail_label.visible = false
+
+func show_detail(visible_now: bool) -> void:
+	detail_label.visible = visible_now
+```
+
+`card_view.tscn` wires `mouse_entered`/`mouse_exited` and `focus_entered`/`focus_exited` to `show_detail`. `card_screen.tscn` holds three `CardView`s; `card_screen.gd` takes a `CardScreenModel` by `bind(model)`, sets `process_mode = Node.PROCESS_MODE_ALWAYS`, drives `model.tick(delta)`, forwards clicks to `model.choose(index)`, and `queue_free()`s itself on `model.picked`/`model.timed_out`. It **does not** apply cards and **does not** unpause: `Main` owns both (Task 19), so authority lives in exactly one place and the scene stays a view.
+
+- [ ] **Step 5: Run and confirm pass**
+
+Expected: `TESTS 67 passed 0 failed`.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add game/ui/ game/tests/test_card_screen_model.gd
+git commit -m "feat: add paused card screen with 30s safe auto-pick"
+```
+
+---
+
+### Task 14: Build state
+
+**Files:**
+- Create: `game/progress/build_state.gd`
+- Test: `game/tests/test_build_state.gd`
+
+**Interfaces:**
+- Produces: `BuildState`: `var stats: Dictionary`, `var ability_level := 1`, `var imbue := ""`, `var slots := 4`, `var ability_count := 1`, `var luck := 0`, `func stat_total(name: String) -> float`, `func apply(card: Dictionary) -> void`, `func as_context() -> Dictionary`.
+
+This is the piece that makes the card real. It applies exactly the number `CardText` printed, which is Review Focus #5.
+
+- [ ] **Step 1: Write the failing tests**
+
+```gdscript
+extends TestCase
+
+func test_damage_card_moves_the_total_by_the_printed_value() -> void:
+	var build := BuildState.new()
+	var card := {"kind": "stat", "stat": "Damage", "rarity": 2, "base": 6.0, "damage_typed": true, "scope": "self"}
+	var printed := Rarity.value_for(card)
+	build.apply(card)
+	assert_almost_eq(build.stat_total("Damage"), printed, 0.001, "printed == applied")
+
+func test_ability_card_raises_level_and_clamps_at_fifteen() -> void:
+	var build := BuildState.new()
+	build.ability_level = 13
+	build.apply({"kind": "ability", "ability_id": "arcane_bolt", "rarity": 3})
+	assert_eq(build.ability_level, 15, "clamped")
+	build.apply({"kind": "ability", "ability_id": "arcane_bolt", "rarity": 4})
+	assert_eq(build.ability_level, 15, "still 15")
+
+func test_imbue_card_sets_the_element() -> void:
+	var build := BuildState.new()
+	build.apply({"kind": "imbue", "element": "Death"})
+	assert_eq(build.imbue, "Death", "imbue set")
+
+func test_context_reports_current_totals() -> void:
+	var build := BuildState.new()
+	build.apply({"kind": "stat", "stat": "Damage", "rarity": 0, "base": 6.0, "damage_typed": true})
+	assert_almost_eq(build.as_context()["stat_total"], 7.5, 0.001, "common damage in context")
+```
+
+`test_context_reports_current_totals` asserts the context `CardText.detail` reads: a Common damage card is 7.5, because `6 × 1.25 × 1`.
+
+- [ ] **Step 2: Run and confirm failure**
+
+Expected: FAIL — `BuildState` is not defined.
+
+- [ ] **Step 3: Implement `game/progress/build_state.gd`**
+
+```gdscript
+extends RefCounted
+class_name BuildState
+
+var stats: Dictionary = {}
+var ability_level := 1
+var imbue := ""
+var slots := 4
+var ability_count := 1
+var luck := 0
+
+func stat_total(name: String) -> float:
+	return float(stats.get(name, 0.0))
+
+func apply(card: Dictionary) -> void:
+	match card.get("kind", "stat"):
+		"ability":
+			if str(card.get("ability_id", "arcane_bolt")) != "arcane_bolt":
+				return
+			if card.has("new_level"):
+				ability_level = int(card["new_level"])
+			else:
+				ability_level += Rarity.ability_levels(int(card.get("rarity", 0)))
+			ability_level = mini(ability_level, 15)
+		"imbue":
+			if imbue == "":
+				imbue = str(card.get("element", ""))
+		_:
+			var name := str(card.get("stat", ""))
+			if name == "":
+				return
+			stats[name] = stat_total(name) + Rarity.value_for(card)
+			if name == "Luck":
+				luck = int(stats[name])
+
+func as_context() -> Dictionary:
+	return {"stat_total": stat_total("Damage"), "ability_level": ability_level, "imbue": imbue}
+```
+
+Two card shapes reach the ability branch: a plain upgrade carries rarity only, a replacement carries `new_level`.
+
+- [ ] **Step 4: Run and confirm pass**
+
+Expected: `TESTS 71 passed 0 failed`.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add game/progress/build_state.gd game/tests/test_build_state.gd
+git commit -m "feat: apply picked cards to build state with matching totals"
+```
+
+---
+
+### Task 15: Snapshot codec and session model
+
+**Files:**
+- Create: `game/net/snapshot.gd`, `game/net/session_model.gd`
+- Test: `game/tests/test_snapshot.gd`, `game/tests/test_session_model.gd`
+
+**Interfaces:**
+- Produces: `Snapshot.encode(state: Dictionary) -> PackedByteArray`, `Snapshot.decode(bytes: PackedByteArray) -> Dictionary` → `{"ok", "state", "error"}`.
+- Produces: `SessionModel`: `var players: Array[int]`, `var picks: Dictionary`, `func add_player(id)`, `func remove_player(id)`, `func begin(offers_by_player: Dictionary)`, `func submit(id: int, card_index: int) -> bool`, `func resolved() -> bool`, `func take_picks() -> Dictionary`.
+
+- [ ] **Step 1: Write the failing snapshot tests**
+
+```gdscript
+extends TestCase
+
+func test_roundtrip() -> void:
+	var state := {"tick": 42, "players": [{"id": 1, "x": 1.5, "z": -2.0, "hp": 90.0, "level": 4}], "enemies": [{"id": 7, "x": 3.0, "z": 3.0, "hp": 12.0}]}
+	var decoded := Snapshot.decode(Snapshot.encode(state))
+	assert_true(decoded["ok"], "ok")
+	assert_eq(decoded["state"]["tick"], 42, "tick")
+	assert_almost_eq(decoded["state"]["players"][0]["x"], 1.5, 0.001, "x")
+
+func test_garbage_is_rejected_not_crashed() -> void:
+	var decoded := Snapshot.decode(PackedByteArray([1, 2, 3]))
+	assert_eq(decoded["ok"], false, "garbage rejected")
+	assert_true(decoded["error"] != "", "error text")
+
+func test_empty_is_rejected() -> void:
+	assert_eq(Snapshot.decode(PackedByteArray())["ok"], false, "empty")
+```
+
+- [ ] **Step 2: Write the failing session tests**
+
+```gdscript
+extends TestCase
+
+func _session() -> SessionModel:
+	var model := SessionModel.new()
+	model.add_player(1)
+	model.add_player(2)
+	model.begin({})
+	return model
+
+func test_unresolved_until_both_pick() -> void:
+	var model := _session()
+	model.submit(1, 2)
+	assert_eq(model.resolved(), false, "one of two")
+
+func test_two_simultaneous_picks_resolve_once() -> void:
+	var model := _session()
+	model.submit(1, 0)
+	model.submit(2, 1)
+	assert_eq(model.resolved(), true, "resolved")
+	assert_eq(model.take_picks().size(), 2, "both picks")
+	assert_eq(model.take_picks().size(), 0, "consumed once")
+
+func test_disconnect_resolves_the_pause() -> void:
+	var model := _session()
+	model.submit(1, 0)
+	model.remove_player(2)
+	assert_eq(model.resolved(), true, "host not stranded")
+
+func test_duplicate_submit_is_ignored() -> void:
+	var model := _session()
+	model.submit(1, 0)
+	model.submit(1, 1)
+	assert_eq(model.take_picks()[1], 0, "first pick wins")
+```
+
+- [ ] **Step 3: Run and confirm failure**
+
+Expected: FAIL — `Snapshot` / `SessionModel` not defined.
+
+- [ ] **Step 4: Implement both**
+
+```gdscript
+extends RefCounted
+class_name Snapshot
+
+static func encode(state: Dictionary) -> PackedByteArray:
+	return var_to_bytes(state)
+
+static func decode(bytes: PackedByteArray) -> Dictionary:
+	if bytes.size() < 8:
+		return {"ok": false, "state": {}, "error": "Buffer too small."}
+	var state: Variant = bytes_to_var(bytes)
+	if typeof(state) != TYPE_DICTIONARY:
+		return {"ok": false, "state": {}, "error": "Not a state dictionary."}
+	if not state.has("tick"):
+		return {"ok": false, "state": {}, "error": "State has no tick."}
+	return {"ok": true, "state": state, "error": ""}
+```
+
+`var_to_bytes` is Godot's tagged binary encoding, stable within a build — all the slice needs. The file notes that a shipped build must fence it behind a protocol version once players can run different builds.
+
+```gdscript
+extends RefCounted
+class_name SessionModel
+
+var players: Array[int] = []
+var picks: Dictionary = {}
+var _pending := false
+
+func add_player(id: int) -> void:
+	if not players.has(id):
+		players.append(id)
+
+func remove_player(id: int) -> void:
+	players.erase(id)
+	picks.erase(id)
+
+func begin(_offers_by_player: Dictionary) -> void:
+	picks.clear()
+	for id in players:
+		picks[id] = -1
+	_pending = true
+
+func submit(id: int, card_index: int) -> bool:
+	if not _pending or not picks.has(id) or int(picks[id]) != -1:
+		return false
+	picks[id] = card_index
+	return true
+
+func resolved() -> bool:
+	if not _pending:
+		return true
+	for id in players:
+		if int(picks.get(id, -1)) == -1:
+			return false
+	return true
+
+func take_picks() -> Dictionary:
+	if not _pending or not resolved():
+		return {}
+	var result := picks.duplicate()
+	picks.clear()
+	_pending = false
+	return result
+```
+
+- [ ] **Step 5: Run and confirm pass**
+
+Expected: `TESTS 78 passed 0 failed`.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add game/net/snapshot.gd game/net/session_model.gd game/tests/test_snapshot.gd game/tests/test_session_model.gd
+git commit -m "feat: add state codec and host session pick model"
+```
+
+---
+
+### Task 16: ENet transport and the handshake
+
+**Files:**
+- Create: `game/net/transport.gd`, `game/net/enet_transport.gd`, `game/tests/smoke_host.gd`, `game/tests/smoke_client.gd`
+- Modify: `game/README.md`
+
+**Interfaces:**
+- Produces: `Transport` (RefCounted): `signal peer_joined(id)`, `signal peer_left(id)`, `signal failed(reason)`, `func host(port: int)`, `func join(ip: String, port: int)`, `func close()`, `func is_host() -> bool`.
+- Produces: `EnetTransport.new()` implementing it.
+
+Verified by two real processes, not the unit suite: two `ENetMultiplayerPeer`s in one `SceneTree` would fight over `multiplayer.multiplayer_peer`, and a test that fights the engine is worse than a check that runs the real thing.
+
+- [ ] **Step 1: Write the smoke scripts**
+
+`game/tests/smoke_host.gd`:
+
+```gdscript
+extends SceneTree
+
+func _initialize() -> void:
+	var peer := ENetMultiplayerPeer.new()
+	if peer.create_server(9911, 3) != OK:
+		printerr("HOST FAILED")
+		quit(1)
+		return
+	multiplayer.multiplayer_peer = peer
+	multiplayer.peer_connected.connect(func(id): print("PEER ", id, " JOINED"))
+	multiplayer.peer_disconnected.connect(func(id): print("PEER ", id, " LEFT"))
+	print("HOST READY 9911")
+	await create_timer(8.0).timeout
+	print("HOST DONE")
+	quit(0)
+```
+
+`game/tests/smoke_client.gd`:
+
+```gdscript
+extends SceneTree
+
+func _initialize() -> void:
+	var peer := ENetMultiplayerPeer.new()
+	if peer.create_client("127.0.0.1", 9911) != OK:
+		printerr("CLIENT FAILED")
+		quit(1)
+		return
+	multiplayer.multiplayer_peer = peer
+	multiplayer.connected_to_server.connect(func(): print("CLIENT CONNECTED"))
+	print("CLIENT CONNECTING")
+	await create_timer(4.0).timeout
+	quit(0)
+```
+
+- [ ] **Step 2: Run both and watch the handshake work**
+
+Start the host, then the client, in separate shells:
+
+```powershell
+& "D:\GameDev\bin\godot.cmd" --headless --path game --script res://tests/smoke_host.gd
+& "D:\GameDev\bin\godot.cmd" --headless --path game --script res://tests/smoke_client.gd
+```
+
+Expected host output: `HOST READY 9911`, then `PEER 1 JOINED`, then `HOST DONE`. Expected client output: `CLIENT CONNECTING`, then `CLIENT CONNECTED`. If the client finishes without connecting, note the firewall prompt and retry.
+
+- [ ] **Step 3: Implement the interface and the ENet body**
+
+`game/net/transport.gd`:
+
+```gdscript
+extends RefCounted
+class_name Transport
+
+signal peer_joined(id: int)
+signal peer_left(id: int)
+signal failed(reason: String)
+
+var _host := false
+
+func host(_port: int) -> void:
+	pass
+
+func join(_ip: String, _port: int) -> void:
+	pass
+
+func close() -> void:
+	pass
+
+func is_host() -> bool:
+	return _host
+```
+
+`game/net/enet_transport.gd`:
+
+```gdscript
+extends Transport
+class_name EnetTransport
+
+const MAX_PEERS := 4
+
+func host(port: int) -> void:
+	var peer := ENetMultiplayerPeer.new()
+	if peer.create_server(port, MAX_PEERS - 1) != OK:
+		failed.emit("Could not host on port %d." % port)
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	tree.multiplayer.multiplayer_peer = peer
+	tree.multiplayer.peer_connected.connect(func(id): peer_joined.emit(id))
+	tree.multiplayer.peer_disconnected.connect(func(id): peer_left.emit(id))
+	_host = true
+
+func join(ip: String, port: int) -> void:
+	var peer := ENetMultiplayerPeer.new()
+	if peer.create_client(ip, port) != OK:
+		failed.emit("Could not reach %s." % ip)
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	tree.multiplayer.multiplayer_peer = peer
+	tree.multiplayer.connected_to_server.connect(func(): peer_joined.emit(tree.multiplayer.get_unique_id()))
+	tree.multiplayer.connection_failed.connect(func(): failed.emit("No host answered."))
+	tree.multiplayer.server_disconnected.connect(func(): peer_left.emit(1))
+	_host = false
+
+func close() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree.multiplayer.multiplayer_peer != null:
+		tree.multiplayer.multiplayer_peer.close()
+	tree.multiplayer.multiplayer_peer = null
+```
+
+- [ ] **Step 4: Re-run the smoke test through the transport class**
+
+Change `smoke_host.gd` and `smoke_client.gd` to use `EnetTransport` instead of raw `ENetMultiplayerPeer`. Expected output is unchanged, which proves the seam carries the same handshake.
+
+- [ ] **Step 5: Document the two commands in `README.md`**
+
+Port 9911, two-window instructions, the firewall note, and `RoomCode.encode("127.0.0.1", 9911)` as the code the host reads aloud.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add game/net/transport.gd game/net/enet_transport.gd game/tests/smoke_host.gd game/tests/smoke_client.gd game/README.md
+git commit -m "feat: add transport seam and ENet host/join handshake"
+```
+
+---
+
+### Task 17: Host run loop and paused level-up
+
+**Files:**
+- Create: `game/net/run_host.gd`
+- Test: `game/tests/test_run_host.gd`
+
+**Interfaces:**
+- Produces: `RunHost` (Node): `signal level_up_resolved`, `func attach(world: Node3D, clock: RunClock, model: SessionModel) -> void`, `func begin_level_up(offers_by_player: Dictionary) -> void`, `func handle_pick(id: int, index: int) -> void`, `func handle_player_left(id: int) -> void`.
+
+- [ ] **Step 1: Write the failing tests**
+
+```gdscript
+extends TestCase
+
+func _host() -> Array:
+	var clock := RunClock.new()
+	var model := SessionModel.new()
+	model.add_player(1)
+	model.add_player(2)
+	var host := RunHost.new()
+	host.attach(Node3D.new(), clock, model)
+	return [host, clock]
+
+func test_pause_freezes_the_clock() -> void:
+	var pair := _host()
+	var host: RunHost = pair[0]
+	var clock: RunClock = pair[1]
+	host.begin_level_up({})
+	assert_true(clock.paused, "paused")
+	clock.advance(1.0)
+	assert_almost_eq(clock.time, 0.0, 0.001, "frozen")
+	host.handle_pick(1, 0)
+	host.handle_pick(2, 0)
+	assert_eq(clock.paused, false, "resumed after both picked")
+
+func test_resolution_happens_exactly_once() -> void:
+	var pair := _host()
+	var host: RunHost = pair[0]
+	var resumes := [0]
+	host.level_up_resolved.connect(func(): resumes[0] += 1)
+	host.begin_level_up({})
+	host.handle_pick(1, 0)
+	host.handle_pick(2, 0)
+	host.handle_pick(1, 1)
+	host.handle_pick(2, 2)
+	assert_eq(resumes[0], 1, "one resume")
+
+func test_disconnect_mid_pause_resumes_the_run() -> void:
+	var pair := _host()
+	var host: RunHost = pair[0]
+	var clock: RunClock = pair[1]
+	host.begin_level_up({})
+	host.handle_pick(1, 0)
+	host.handle_player_left(2)
+	assert_eq(clock.paused, false, "not stranded")
+```
+
+- [ ] **Step 2: Run and confirm failure**
+
+Expected: FAIL — `RunHost` is not defined.
+
+- [ ] **Step 3: Implement `game/net/run_host.gd`**
+
+```gdscript
+extends Node
+class_name RunHost
+
+signal level_up_resolved
+
+var world: Node3D
+var clock: RunClock
+var model: SessionModel
+var _paused_for_level_up := false
+
+func attach(new_world: Node3D, new_clock: RunClock, new_model: SessionModel) -> void:
+	world = new_world
+	clock = new_clock
+	model = new_model
+
+func begin_level_up(_offers_by_player: Dictionary) -> void:
+	_paused_for_level_up = true
+	model.begin(_offers_by_player)
+	clock.pause()
+
+func handle_pick(id: int, index: int) -> void:
+	if not _paused_for_level_up:
+		return
+	if model.submit(id, index):
+		_check_resolved()
+
+func handle_player_left(id: int) -> void:
+	model.remove_player(id)
+	_check_resolved()
+
+func _check_resolved() -> void:
+	if not _paused_for_level_up or not model.resolved():
+		return
+	_paused_for_level_up = false
+	model.take_picks()
+	clock.resume()
+	level_up_resolved.emit()
+```
+
+`_paused_for_level_up` is what makes the resolution happen once: without it, a late duplicate pick would call `take_picks()` again, get `{}`, and emit a second resume.
+
+- [ ] **Step 4: Run and confirm pass**
+
+Expected: `TESTS 81 passed 0 failed`.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add game/net/run_host.gd game/tests/test_run_host.gd
+git commit -m "feat: add host loop with paused level-up resolution"
+```
+
+---
+
+### Task 18: Combat wiring — the wizard kills things
+
+**Files:**
+- Create: `game/scenes/combat_wiring.gd`
+- Modify: `game/scenes/main.gd` (owns the ability, spawns the visual projectile, routes the kill)
+- Test: `game/tests/test_combat_wiring.gd`
+
+**Interfaces:**
+- Produces: `CombatWiring.resolve_hit(enemy: Node, base_damage: float, element: String, event_kind: String) -> Dictionary` → `{"damage": float, "statuses": Array[String]}`.
+- Produces on `Main`: `var ability: Ability`, `func cast_at(enemy: Node3D) -> void`.
+
+- [ ] **Step 1: Write the failing tests**
+
+```gdscript
+extends TestCase
+
+func _enemy(hp := 100.0) -> Enemy:
+	var enemy := Enemy.new()
+	enemy.max_health = hp
+	enemy.health = hp
+	return enemy
+
+func test_plain_hit_deals_raw_damage() -> void:
+	var enemy := _enemy()
+	var result := CombatWiring.resolve_hit(enemy, 10.0, "", "hit")
+	assert_almost_eq(result["damage"], 10.0, 0.001, "raw")
+	assert_almost_eq(enemy.health, 90.0, 0.001, "applied")
+
+func test_light_hits_undead_harder() -> void:
+	var enemy := _enemy()
+	enemy.family = "undead"
+	assert_almost_eq(CombatWiring.resolve_hit(enemy, 10.0, "Light", "hit")["damage"], 15.0, 0.001, "1.5x")
+
+func test_fire_applies_burn() -> void:
+	var enemy := _enemy()
+	var result := CombatWiring.resolve_hit(enemy, 10.0, "Fire", "hit")
+	assert_eq(result["statuses"], ["burn"], "burn reported")
+	assert_true(enemy.statuses.has("burn"), "burn on the enemy")
+
+func test_lethal_hit_emits_died() -> void:
+	var enemy := _enemy(5.0)
+	var died := [false]
+	enemy.died.connect(func(_position): died[0] = true)
+	CombatWiring.resolve_hit(enemy, 10.0, "", "hit")
+	assert_eq(died[0], true, "died")
+```
+
+- [ ] **Step 2: Run and confirm failure**
+
+Expected: FAIL — `CombatWiring` is not defined.
+
+- [ ] **Step 3: Implement `game/scenes/combat_wiring.gd`**
+
+```gdscript
+extends RefCounted
+class_name CombatWiring
+
+static func resolve_hit(enemy: Node, base_damage: float, element: String, event_kind: String) -> Dictionary:
+	var damage := base_damage
+	var applied: Array[String] = []
+	if element != "":
+		var family := "none"
+		if enemy is Enemy:
+			family = enemy.family
+		damage *= ImbueEffects.damage_multiplier(element, event_kind, family)
+		for status in ImbueEffects.statuses(element, event_kind):
+			applied.append(status)
+			if enemy is Enemy:
+				enemy.apply_status(status, 3.0, 4.0)
+	if enemy.has_method("take_damage"):
+		enemy.take_damage(damage)
+	return {"damage": damage, "statuses": applied}
+```
+
+- [ ] **Step 4: Wire it into `Main`**
+
+In `start_run`, create `ability = Ability.new()`, set `ability.definition = load("res://ability/arcane_bolt.tres")`, and `add_child(ability)`. In `tick`, when the screen is closed, set `ability.origin = player.global_position` and `ability.tick(delta, spawner.get_children())`. Connect `ability.cast_fired` to `cast_at`, implemented as:
+
+```gdscript
+func cast_at(enemy: Node3D) -> void:
+	var target: Node3D = enemy.get_parent() if enemy.get_parent() != null else enemy
+	var projectile: Node3D = load("res://combat/projectile.tscn").instantiate()
+	add_child(projectile)
+	projectile.launch(player.global_position + Vector3.UP, target.global_position + Vector3.UP, ability.last_damage)
+	CombatWiring.resolve_hit(target, ability.last_damage, build.imbue, "hit")
+```
+
+Damage resolves at cast time and the projectile is the *visual*; a real hit-volume is deferred until the projectile carries enemy ids over the network, which is the next plan's job. Record that in a comment — it is a deliberate slice simplification, not an accident.
+
+- [ ] **Step 5: Run and confirm pass**
+
+Expected: `TESTS 85 passed 0 failed`.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add game/scenes/combat_wiring.gd game/scenes/main.gd game/tests/test_combat_wiring.gd
+git commit -m "feat: wire ability casts through imbue-aware damage"
+```
+
+---
+
+### Task 19: The level-up flow
+
+**Files:**
+- Modify: `game/scenes/main.gd`
+- Test: `game/tests/test_level_up_flow.gd`
+
+**Interfaces:**
+- Produces on `Main`: `var screen: CardScreenModel`, `var rng: RandomNumberGenerator`, `func grant_xp(amount: float) -> void`, `func open_level_up() -> void`.
+
+The screen is a model here, not a scene, so this task is testable headlessly. The visual `card_screen.tscn` binds to `Main.screen` when it exists and is a manual check.
+
+- [ ] **Step 1: Write the failing tests**
+
+```gdscript
+extends TestCase
+
+func _main() -> Node:
+	Engine.get_main_loop().paused = false
+	var main: Node = load("res://scenes/main.gd").new()
+	Engine.get_main_loop().root.add_child(main)
+	main.start_run()
+	return main
+
+func test_level_up_pauses_and_opens_a_screen() -> void:
+	var main := _main()
+	main.grant_xp(10.0)
+	assert_true(main.screen != null, "screen open")
+	assert_eq(Engine.get_main_loop().paused, true, "paused")
+	Engine.get_main_loop().paused = false
+	main.queue_free()
+
+func test_pick_applies_and_resumes_once() -> void:
+	var main := _main()
+	var before: int = main.build.ability_level
+	main.grant_xp(10.0)
+	main.screen.choose(0)
+	assert_eq(Engine.get_main_loop().paused, false, "resumed")
+	assert_true(main.build.ability_level > before, "ability upgraded")
+	assert_eq(main.screen, null, "screen cleared")
+	main.queue_free()
+```
+
+- [ ] **Step 2: Run and confirm failure**
+
+Expected: FAIL — `grant_xp` is not a function on `Main`.
+
+- [ ] **Step 3: Implement the flow in `game/scenes/main.gd`**
+
+```gdscript
+var screen: CardScreenModel = null
+var rng := RandomNumberGenerator.new()
+
+func grant_xp(amount: float) -> void:
+	if xp.add(amount) > 0 and screen == null:
+		open_level_up()
+
+func open_level_up() -> void:
+	screen = CardScreenModel.new()
+	screen.open(CardDeck.offers(build.as_context(), rng), build.as_context())
+	screen.picked.connect(_apply_and_resume)
+	screen.timed_out.connect(_apply_and_resume)
+	(Engine.get_main_loop() as SceneTree).paused = true
+
+func _apply_and_resume(card: Dictionary) -> void:
+	if not card.is_empty():
+		build.apply(card)
+	screen = null
+	(Engine.get_main_loop() as SceneTree).paused = false
+```
+
+Replace the `xp.add(1.0)` call in `on_enemy_died` with `grant_xp(1.0)`, and change the closed-screen guard in `tick` to `if screen != null or player == null: return`.
+
+- [ ] **Step 4: Run and confirm pass**
+
+Expected: `TESTS 87 passed 0 failed`.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add game/scenes/main.gd game/tests/test_level_up_flow.gd
+git commit -m "feat: add paused level-up flow that applies the picked card"
+```
+
+---
+
+### Task 20: Arena, HUD and the 5:00 slice end
+
+**Files:**
+- Create: `game/scenes/arena.tscn`, `game/scenes/main.gd`, `game/ui/hud.tscn`, `game/ui/hud.gd`
+- Test: `game/tests/test_slice_flow.gd`
+
+**Interfaces:**
+- Produces: `Main` (Node): `signal run_finished`, `var clock: RunClock`, `var spawner: Spawner`, `var xp: XpPool`, `var build: BuildState`, `var player: CharacterBody3D`, `func start_run() -> void`, `func tick(delta: float) -> void`, `func on_enemy_died(position: Vector3) -> void`.
+- Produces: `Hud`: `func bind(clock: RunClock, xp: XpPool, player: Node3D) -> void`.
+
+- [ ] **Step 1: Write the failing tests**
+
+```gdscript
+extends TestCase
+
+func test_run_finishes_at_five_minutes() -> void:
+	var main: Node = load("res://scenes/main.gd").new()
+	Engine.get_main_loop().root.add_child(main)
+	main.start_run()
+	var finished := [false]
+	main.run_finished.connect(func(): finished[0] = true)
+	main.clock.time = RunClock.SLICE_END - 0.05
+	main.clock.advance(0.2)
+	main.tick(0.2)
+	await Engine.get_main_loop().process_frame
+	assert_true(finished[0], "run finished")
+	main.queue_free()
+
+func test_kill_grants_xp() -> void:
+	var main: Node = load("res://scenes/main.gd").new()
+	Engine.get_main_loop().root.add_child(main)
+	main.start_run()
+	main.on_enemy_died(Vector3.ZERO)
+	assert_almost_eq(main.xp.experience, 1.0, 0.001, "one xp")
+	main.queue_free()
+```
+
+- [ ] **Step 2: Run and confirm failure**
+
+Expected: FAIL — `main.gd` cannot load.
+
+- [ ] **Step 3: Implement `game/scenes/main.gd`**
+
+```gdscript
+extends Node
+class_name Main
+
+signal run_finished
+
+var clock := RunClock.new()
+var spawner: Spawner
+var xp := XpPool.new()
+var build := BuildState.new()
+var player: CharacterBody3D
+var kill_times: Array[float] = []
+var _finished := false
+var ability: Ability
+var screen: CardScreenModel = null
+var rng := RandomNumberGenerator.new()
+
+func start_run() -> void:
+	clock = RunClock.new()
+	xp = XpPool.new()
+	build = BuildState.new()
+	spawner = Spawner.new()
+	spawner.enemy_scene = load("res://combat/enemy.tscn")
+	add_child(spawner)
+	player = load("res://player/wizard.tscn").instantiate()
+	add_child(player)
+	var rig: Node3D = load("res://player/camera_rig.tscn").instantiate()
+	add_child(rig)
+	rig.attach_to(player)
+	var hud: Node = load("res://ui/hud.tscn").instantiate()
+	add_child(hud)
+	hud.bind(clock, xp, player)
+
+func _process(delta: float) -> void:
+	tick(delta)
+
+func tick(delta: float) -> void:
+	clock.advance(delta)
+	if clock.time >= RunClock.SLICE_END and not _finished:
+		_finished = true
+		run_finished.emit()
+		return
+	if screen != null or player == null:
+		return
+	spawner.tick(delta, kill_rate(), clock.paused, HpRamp.at(clock.time), player)
+	player.move(Vector2(cos(clock.time * 0.4), sin(clock.time * 0.4)), delta)
+
+func kill_rate() -> float:
+	var window := 5.0
+	var recent := 0
+	for stamp in kill_times:
+		if clock.time - stamp <= window:
+			recent += 1
+	return float(recent) / window
+
+func on_enemy_died(position: Vector3) -> void:
+	kill_times.append(clock.time)
+	grant_xp(1.0)
+	kill_times = kill_times.filter(func(stamp): return clock.time - stamp <= 5.0)
+```
+
+`grant_xp`, `open_level_up` and `_apply_and_resume` come from Task 19 and are unchanged here; `cast_at` comes from Task 18. This listing is the file as it stands after Task 20, so the arena task can be read without jumping back.
+
+- [ ] **Step 4: Add the HUD**
+
+`hud.gd` shows the clock as `m:ss` (`"%d:%02d" % [int(clock.time) / 60, int(clock.time) % 60]`), the player level, an XP bar, and a frame-time label hidden when `OS.is_debug_build() == false`.
+The level-up trigger is **not** here — Task 19 owns `grant_xp` and the paused screen. Task 20 only adds the HUD and the 300 s stop.
+
+- [ ] **Step 5: Run and confirm pass**
+
+Expected: `TESTS 89 passed 0 failed`.
+
+- [ ] **Step 6: Boot the game headlessly**
+
+Run: `D:\GameDev\bin\godot.cmd --headless --path game --quit-after 120`
+Expected: exit 0 with no `ERROR` or `SCRIPT ERROR` lines. This is the only check that the scene tree assembles.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add game/scenes/ game/ui/ game/tests/test_slice_flow.gd
+git commit -m "feat: assemble arena, HUD and the 5:00 slice end"
+```
+
+---
+
+## Out of scope for this plan (deliberately)
+
+The meta shop, quests, class unlocks, the other nine classes, the 44 recipes' content, scrolls, maps 2–3, bosses, the three-ability card draft and the 4-player path. Each has a home in the spec and `HANDOFF.md`; none can be validated before the feel and the co-op loop are.
+
+## Manual checks before calling the slice done
+
+1. Two clients, one host, both at 60 fps with 60 enemies, on the dev machine.
+2. Ability reaches level 10; all eight imbues forced with the debug key and watched once each.
+3. Card screen: face reads at a glance, detail reads on hover and on pad focus; the 30 s auto-pick never hands out a downgrade.
+4. Host Alt-F4 mid level-up: the client returns to the menu with no hang.
+5. Clock reaches 5:00 and the run ends exactly once.
