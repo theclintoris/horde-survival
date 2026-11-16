@@ -393,7 +393,7 @@ func test_lookalikes_are_mapped() -> void:
 	assert_eq(RoomCode.decode("01234-5678L"), canonical, "L reads as one")
 
 func test_bad_inputs_fail_cleanly() -> void:
-	for bad in ["", "ABC", "ABCDE-1234", "ABCDE-12345X", "!!!!!-12345", "ZZZZZ-ZZZZZ"]:
+	for bad in ["", "ABC", "ABCDE-1234", "ABCDE-12345X", "!!!!!-12345", "00000-00000", "ZZZZZ-ZZZZZ"]:
 		var result := RoomCode.decode(bad)
 		assert_eq(result["ok"], false, "rejected " + bad)
 		assert_true(result["error"] != "", "error text for " + bad)
@@ -522,12 +522,12 @@ Expected: FAIL — `ElementTable` is not defined.
 
 ```json
 {
-  "Fire":     {"hit": {"status": "burn", "duration": 3.0, "damage": 4.0, "spreads": true}},
+  "Fire":     {"hit": {"status": "burn", "duration": 3.0, "damage": 4.0, "spreads": true}, "summon": {"status": "burn", "duration": 3.0, "damage": 2.0}},
   "Water":    {"hit": {"status": "soaked", "duration": 4.0}, "heal": {"amount": 8.0, "over_time": true}, "barrier_break": {"heal": 0.2}},
   "Lightning":{"hit": {"chains": 2, "damage": 0.6}},
-  "Poison":   {"hit": {"status": "poison", "duration": 8.0, "damage": 2.0, "stacks": 5}},
+  "Poison":   {"hit": {"status": "poison", "duration": 8.0, "damage": 2.0, "stacks": 5}, "summon": {"status": "poison", "duration": 6.0, "damage": 1.0, "stacks": 3}},
   "Acid":     {"hit": {"status": "corroded", "armour_reduction": 5, "duration": 6.0}},
-  "Ice":      {"hit": {"status": "chilled", "move_slow": 0.35, "attack_slow": 0.25, "duration": 3.0}},
+  "Ice":      {"hit": {"status": "chilled", "move_slow": 0.35, "attack_slow": 0.25, "duration": 3.0}, "summon": {"status": "chilled", "move_slow": 0.20, "duration": 2.0}},
   "Light":    {"hit": {"bonus_vs_family": {"undead": 1.5}}, "heal": {"amount": 12.0, "burst": true}, "aura_tick": {"heal": 2.0}},
   "Death":    {"hit": {"execute_threshold": 0.10, "drain": 0.05}, "heal": {"targets": "undead"}, "summon": {"tag": "undead"}, "aura_tick": {"drain": 0.02}}
 }
@@ -949,38 +949,38 @@ func _state() -> Dictionary:
 	return {"ability_level": 3, "ability_count": 1, "slots": 4}
 
 func test_prefers_ability_upgrade_over_stat() -> void:
-	var offers := [
+	var offers: Array[Dictionary] = [
 		{"id": "s1", "kind": "stat", "stat": "Damage", "rarity": 4},
 		{"id": "a1", "kind": "ability", "ability_id": "arcane_bolt", "rarity": 0, "replaces": "arcane_bolt", "new_level": 5, "current_level": 3},
 	]
 	assert_eq(AutoPick.choose(offers, _state())["id"], "a1", "upgrade wins")
 
 func test_never_returns_a_downgrade() -> void:
-	var offers := [{"id": "a1", "kind": "ability", "ability_id": "arcane_bolt", "rarity": 0, "replaces": "arcane_bolt", "new_level": 2, "current_level": 3}]
-	assert_eq(AutoPick.choose(offers, _state())["id"], "", "no pick")
+	var offers: Array[Dictionary] = [{"id": "a1", "kind": "ability", "ability_id": "arcane_bolt", "rarity": 0, "replaces": "arcane_bolt", "new_level": 2, "current_level": 3}]
+	assert_eq(str(AutoPick.choose(offers, _state()).get("id", "")), "", "no pick")
 
 func test_never_returns_a_replacement() -> void:
-	var offers := [{"id": "r1", "kind": "ability", "ability_id": "other", "rarity": 4, "replaces": "arcane_bolt", "new_level": 1, "current_level": 3}]
+	var offers: Array[Dictionary] = [{"id": "r1", "kind": "ability", "ability_id": "other", "rarity": 4, "replaces": "arcane_bolt", "new_level": 1, "current_level": 3}]
 	var state := {"ability_level": 3, "ability_count": 1, "slots": 1}
-	assert_eq(AutoPick.choose(offers, state)["id"], "", "replacement refused")
+	assert_eq(str(AutoPick.choose(offers, state).get("id", "")), "", "replacement refused")
 
 func test_takes_new_ability_when_a_slot_is_free() -> void:
-	var offers := [
+	var offers: Array[Dictionary] = [
 		{"id": "s1", "kind": "stat", "stat": "Damage", "rarity": 4},
 		{"id": "n1", "kind": "ability", "ability_id": "ward", "rarity": 1, "new_level": 1},
 	]
 	assert_eq(AutoPick.choose(offers, _state())["id"], "n1", "new ability")
 
 func test_falls_back_to_the_highest_rarity_stat() -> void:
-	var offers := [
+	var offers: Array[Dictionary] = [
 		{"id": "s1", "kind": "stat", "stat": "Damage", "rarity": 1},
 		{"id": "s2", "kind": "stat", "stat": "Max HP", "rarity": 3},
 	]
 	assert_eq(AutoPick.choose(offers, _state())["id"], "s2", "rarest stat")
 
 func test_imbue_is_ignored_by_auto_pick() -> void:
-	var offers := [{"id": "i1", "kind": "imbue", "element": "Fire", "rarity": 4}]
-	assert_eq(AutoPick.choose(offers, _state())["id"], "", "imbue skipped")
+	var offers: Array[Dictionary] = [{"id": "i1", "kind": "imbue", "element": "Fire", "rarity": 4}]
+	assert_eq(str(AutoPick.choose(offers, _state()).get("id", "")), "", "imbue skipped")
 ```
 
 - [ ] **Step 2: Run and confirm failure**
@@ -1204,14 +1204,20 @@ func _ability() -> Ability:
 
 func test_cadence_gates_casts() -> void:
 	var ability := _ability()
-	ability.tick(1.19, [])
-	assert_eq(ability.casts, 0, "not yet")
-	ability.tick(0.02, [])
-	assert_eq(ability.casts, 1, "fired")
+	var target := Node3D.new()
+	target.position = Vector3(1, 0, 0)
+	ability.tick(0.02, [target])
+	assert_eq(ability.casts, 1, "first cast is immediate")
+	for i in 25:
+		ability.tick(0.05, [target])
+	assert_eq(ability.casts, 2, "one cadence later")
 
 func test_long_frame_fires_once_not_ten_times() -> void:
 	var ability := _ability()
-	ability.tick(5.0, [])
+	var target := Node3D.new()
+	target.position = Vector3(1, 0, 0)
+	ability.tick(0.02, [target])
+	ability.tick(5.0, [target])
 	assert_eq(ability.casts, 1, "one cast per tick")
 
 func test_no_target_no_cast() -> void:
@@ -1237,7 +1243,7 @@ func test_damage_matches_the_model() -> void:
 	assert_almost_eq(ability.last_damage, 18.0, 0.001, "L1 base")
 ```
 
-The node built in `test_targets_nearest_enemy_in_range` is not added to the tree; `global_position` resolves to its local position for an unparented node, which is what the test asserts.
+`tick` advances the cooldown by at most 0.10 s per call, so a hitched frame cannot produce a burst of casts; the opening cast is immediate. The node built in `test_targets_nearest_enemy_in_range` is not added to the tree; `global_position` resolves to its local position for an unparented node, which is what the test asserts.
 
 - [ ] **Step 2: Run and confirm failure**
 
@@ -1379,7 +1385,7 @@ extends TestCase
 func test_ramp_endpoints_and_interpolation() -> void:
 	assert_almost_eq(HpRamp.at(0.0), 1.0, 0.001, "start")
 	assert_almost_eq(HpRamp.at(300.0), 2.2, 0.001, "5 min")
-	assert_almost_eq(HpRamp.at(240.0), 2.45, 0.01, "4 min interpolates 2.2→2.7")
+	assert_almost_eq(HpRamp.at(240.0), 1.9, 0.01, "4 min interpolates 2.2→2.7")
 	assert_almost_eq(HpRamp.at(900.0), 11.0, 0.001, "15 min")
 	assert_almost_eq(HpRamp.at(1200.0), 11.0, 0.001, "clamped past the end")
 
@@ -1523,8 +1529,9 @@ func tick_statuses(delta: float) -> void:
 	var expired: Array[int] = []
 	for i in _dots.size():
 		var dot: Dictionary = _dots[i]
+		var step: float = minf(delta, float(dot["time_left"]))
 		dot["time_left"] = float(dot["time_left"]) - delta
-		health -= float(dot["dps"]) * delta
+		health -= float(dot["dps"]) * step
 		if float(dot["time_left"]) <= 0.0:
 			expired.append(i)
 	for i in range(expired.size() - 1, -1, -1):
@@ -1537,7 +1544,7 @@ func tick_statuses(delta: float) -> void:
 
 - [ ] **Step 4: Run and confirm pass**
 
-Expected: `TESTS 55 passed 0 failed` (the batched-levels test now asserts a floor, not an exact count).
+Expected: `TESTS 56 passed 0 failed` (the batched-levels test now asserts a floor, not an exact count).
 
 - [ ] **Step 5: Commit**
 
@@ -1552,12 +1559,11 @@ git commit -m "feat: add enemy, authored HP ramp and shared XP pool"
 
 **Files:**
 - Create: `game/ability/imbue_effects.gd`
-- Modify: `game/combat/enemy.gd` (statuses and DoT ticks)
 - Test: `game/tests/test_imbue_effects.gd`
 
 **Interfaces:**
 - Produces: `ImbueEffects.statuses(element: String, event_kind: String) -> Array[String]`, `ImbueEffects.damage_multiplier(element: String, event_kind: String, family: String) -> float`.
-- Produces on `Enemy`: `var family := "undead"`, `var statuses: Array[String]`, `func apply_status(name: String, duration: float, damage_per_second: float) -> void`, `func tick_statuses(delta: float) -> void`.
+- Provided by Task 10: `Enemy.family`, `Enemy.statuses`, `apply_status(name, duration, damage_per_second)`, `tick_statuses(delta)`.
 
 This is the task that makes an imbue *do* something. Without it the slice can offer eight elements and prove none of them.
 
@@ -1586,7 +1592,7 @@ func test_dot_ticks_damage_the_enemy() -> void:
 	at.tick_statuses(1.0)
 	assert_almost_eq(at.health, 90.0, 0.001, "burn ticked")
 	at.tick_statuses(3.0)
-	assert_almost_eq(at.health, 90.0, 0.001, "expired without ticking again")
+	assert_almost_eq(at.health, 70.0, 0.001, "only the 2 s it had left")
 ```
 
 - [ ] **Step 2: Run and confirm failure**
@@ -1613,44 +1619,11 @@ static func damage_multiplier(element: String, event_kind: String, family: Strin
 
 `load_default()` re-reads the JSON on every call; for the slice that is one small file per hit. Note it in a comment next to a follow-up: cache the table when profiling shows it.
 
-- [ ] **Step 4: Extend `Enemy` with statuses**
+- [ ] **Step 4: Run and confirm pass**
 
-Add to `game/combat/enemy.gd`:
+Expected: `TESTS 60 passed 0 failed`.
 
-```gdscript
-var family := "undead"
-var statuses: Array[String] = []
-
-var _dots: Array[Dictionary] = []
-
-func apply_status(name: String, duration: float, damage_per_second: float) -> void:
-	if not statuses.has(name):
-		statuses.append(name)
-	_dots.append({"name": name, "time_left": duration, "dps": damage_per_second})
-
-func tick_statuses(delta: float) -> void:
-	var expired: Array[int] = []
-	for i in _dots.size():
-		var dot: Dictionary = _dots[i]
-		dot["time_left"] = float(dot["time_left"]) - delta
-		var tick: float = float(dot["dps"]) * delta
-		if tick > 0.0:
-			health -= tick
-		if float(dot["time_left"]) <= 0.0:
-			expired.append(i)
-	for index in expired:
-		var dead: Dictionary = _dots[index]
-		_dots.erase(_dots[index])
-		statuses.erase(dead["name"])
-```
-
-Mutating `_dots` while iterating is why the expiry pass is collected first. Do not gate the tick on `_alive`; a corpse owes no damage, but `queue_free()` removes it anyway.
-
-- [ ] **Step 5: Run and confirm pass**
-
-Expected: `TESTS 59 passed 0 failed`.
-
-- [ ] **Step 6: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
 git add game/ability/imbue_effects.gd game/combat/enemy.gd game/tests/test_imbue_effects.gd
@@ -1744,7 +1717,7 @@ func tick(delta: float, kill_rate: float, paused: bool, hp_multiplier: float, ta
 
 - [ ] **Step 4: Run and confirm pass**
 
-Expected: `TESTS 63 passed 0 failed`.
+Expected: `TESTS 64 passed 0 failed`.
 
 - [ ] **Step 5: Commit**
 
@@ -1771,7 +1744,8 @@ extends TestCase
 
 func _model() -> CardScreenModel:
 	var model := CardScreenModel.new()
-	model.open([{"id": "a"}, {"id": "b"}, {"id": "c"}], {"ability_level": 3, "ability_count": 1, "slots": 4})
+	var offers: Array[Dictionary] = [{"id": "a"}, {"id": "b"}, {"id": "c"}]
+	model.open(offers, {"ability_level": 3, "ability_count": 1, "slots": 4})
 	return model
 
 func test_choose_resolves_once() -> void:
@@ -1795,7 +1769,7 @@ func test_timer_autopicks_at_thirty_seconds() -> void:
 
 func test_autopick_uses_the_safe_chooser() -> void:
 	var model := CardScreenModel.new()
-	var offers := [
+	var offers: Array[Dictionary] = [
 		{"id": "s1", "kind": "stat", "stat": "Damage", "rarity": 0},
 		{"id": "i1", "kind": "imbue", "element": "Fire", "rarity": 4},
 	]
@@ -1808,7 +1782,8 @@ func test_autopick_uses_the_safe_chooser() -> void:
 
 func test_empty_pool_times_out_without_a_card() -> void:
 	var model := CardScreenModel.new()
-	model.open([], {"ability_level": 15, "ability_count": 4, "slots": 4}, 1.0)
+	var none: Array[Dictionary] = []
+	model.open(none, {"ability_level": 15, "ability_count": 4, "slots": 4}, 1.0)
 	var auto := []
 	model.timed_out.connect(func(card): auto.append(card))
 	model.tick(2.0)
@@ -1885,7 +1860,7 @@ func show_detail(visible_now: bool) -> void:
 
 - [ ] **Step 5: Run and confirm pass**
 
-Expected: `TESTS 67 passed 0 failed`.
+Expected: `TESTS 68 passed 0 failed`.
 
 - [ ] **Step 6: Commit**
 
@@ -1989,7 +1964,7 @@ Two card shapes reach the ability branch: a plain upgrade carries rarity only, a
 
 - [ ] **Step 4: Run and confirm pass**
 
-Expected: `TESTS 71 passed 0 failed`.
+Expected: `TESTS 72 passed 0 failed`.
 
 - [ ] **Step 5: Commit**
 
@@ -2142,7 +2117,7 @@ func take_picks() -> Dictionary:
 
 - [ ] **Step 5: Run and confirm pass**
 
-Expected: `TESTS 78 passed 0 failed`.
+Expected: `TESTS 79 passed 0 failed`.
 
 - [ ] **Step 6: Commit**
 
@@ -2405,7 +2380,7 @@ func _check_resolved() -> void:
 
 - [ ] **Step 4: Run and confirm pass**
 
-Expected: `TESTS 81 passed 0 failed`.
+Expected: `TESTS 82 passed 0 failed`.
 
 - [ ] **Step 5: Commit**
 
@@ -2522,7 +2497,7 @@ The hit is resolved against the enemy nearest the position `Ability` already cho
 
 - [ ] **Step 5: Run and confirm pass**
 
-Expected: `TESTS 85 passed 0 failed`.
+Expected: `TESTS 86 passed 0 failed`.
 
 - [ ] **Step 6: Commit**
 
@@ -2607,7 +2582,7 @@ Replace the `xp.add(1.0)` call in `on_enemy_died` with `grant_xp(1.0)`, and chan
 
 - [ ] **Step 4: Run and confirm pass**
 
-Expected: `TESTS 87 passed 0 failed`.
+Expected: `TESTS 88 passed 0 failed`.
 
 - [ ] **Step 5: Commit**
 
@@ -2694,6 +2669,10 @@ func start_run() -> void:
 	var hud: Node = load("res://ui/hud.tscn").instantiate()
 	add_child(hud)
 	hud.bind(clock, xp, player)
+	ability = Ability.new()
+	ability.definition = load("res://ability/arcane_bolt.tres")
+	ability.cast_fired.connect(cast_at)
+	add_child(ability)
 
 func _process(delta: float) -> void:
 	tick(delta)
@@ -2708,6 +2687,8 @@ func tick(delta: float) -> void:
 		return
 	spawner.tick(delta, kill_rate(), clock.paused, HpRamp.at(clock.time), player)
 	player.move(Vector2(cos(clock.time * 0.4), sin(clock.time * 0.4)), delta)
+	ability.origin = player.global_position
+	ability.tick(delta, spawner.get_children())
 
 func kill_rate() -> float:
 	var window := 5.0
@@ -2732,7 +2713,7 @@ The level-up trigger is **not** here — Task 19 owns `grant_xp` and the paused 
 
 - [ ] **Step 5: Run and confirm pass**
 
-Expected: `TESTS 89 passed 0 failed`.
+Expected: `TESTS 90 passed 0 failed`.
 
 - [ ] **Step 6: Boot the game headlessly**
 
