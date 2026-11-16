@@ -625,6 +625,7 @@ func test_crit_multiplier_is_capped() -> void:
 	assert_almost_eq(DamageModel.crit_multiplier(0.05, 0.50), 1.075, 0.001, "base")
 	assert_almost_eq(DamageModel.crit_multiplier(0.30, 0.40), 1.42, 0.001, "built")
 	assert_almost_eq(DamageModel.crit_multiplier(0.80, 1.40), 2.20, 0.001, "clamped to 0.50")
+	assert_almost_eq(DamageModel.crit_multiplier(0.80, 0.0), 1.50, 0.001, "the cap is on the chance")
 
 func test_expected_hit_applies_crit_once() -> void:
 	var base := DamageModel.ability_base(18.0, 10)
