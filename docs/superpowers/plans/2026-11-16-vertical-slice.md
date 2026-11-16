@@ -1285,9 +1285,17 @@ func test_damage_matches_the_model() -> void:
 	ability.level = 1
 	ability.tick(2.0, [target])
 	assert_almost_eq(ability.last_damage, 18.0, 0.001, "L1 base")
+
+	var bolt := Projectile.new()
+	bolt.launch(Vector3.ZERO, Vector3(10, 0, 0), 18.0, 10.0)
+	bolt._physics_process(0.5)
+	assert_almost_eq(bolt.position.x, 5.0, 0.5, "projectile travels at the speed it was given")
+	assert_almost_eq(bolt.damage, 18.0, 0.001, "projectile carries the hit damage")
+	bolt.free()
+	target.free()
 ```
 
-`tick` advances the cooldown by at most 0.10 s per call, so a hitched frame cannot produce a burst of casts; the opening cast is immediate. The node built in `test_targets_nearest_enemy_in_range` is not added to the tree; `global_position` resolves to its local position for an unparented node, which is what the test asserts.
+`tick` advances the cooldown by at most 0.10 s per call, so a hitched frame cannot produce a burst of casts; the opening cast is immediate. The nodes built in these tests are never added to the tree, and on Godot 4.7.2 an **unparented `Node3D` returns `global_position == (0,0,0)`** and logs `Condition "!is_inside_tree()" is true` — it does not fall back to the local position. So `Ability` reads positions through `_position_of()`, which uses `global_position` when the node is in the tree and `position` when it is not. Free every node a test creates (`node.free()`) so the exit log stays clean.
 
 - [ ] **Step 2: Run and confirm failure**
 
@@ -1350,9 +1358,12 @@ func tick(delta: float, enemies: Array) -> void:
 		return
 	_cooldown = definition.cadence
 	casts += 1
-	last_target = target.global_position
+	last_target = _position_of(target)
 	last_damage = DamageModel.ability_base(definition.base_1, level)
 	cast_fired.emit(origin, last_target, last_damage)
+
+func _position_of(node: Node3D) -> Vector3:
+	return node.global_position if node.is_inside_tree() else node.position
 
 func _nearest(enemies: Array) -> Node3D:
 	var best: Node3D = null
@@ -1360,7 +1371,7 @@ func _nearest(enemies: Array) -> Node3D:
 	for enemy in enemies:
 		if not (enemy is Node3D):
 			continue
-		var distance: float = enemy.global_position.distance_squared_to(origin)
+		var distance: float = _position_of(enemy).distance_squared_to(origin)
 		if distance <= best_distance:
 			best_distance = distance
 			best = enemy
@@ -1379,10 +1390,15 @@ var damage := 0.0
 var direction := Vector3.FORWARD
 var lifetime := 2.0
 var travelling := false
+var speed := SPEED
 
-func launch(origin: Vector3, target: Vector3, hit_damage: float, speed: float = SPEED) -> void:
-	global_position = origin
+func launch(origin: Vector3, target: Vector3, hit_damage: float, launch_speed: float = SPEED) -> void:
+	if is_inside_tree():
+		global_position = origin
+	else:
+		position = origin
 	damage = hit_damage
+	speed = launch_speed
 	direction = (target - origin).normalized()
 	lifetime = origin.distance_to(target) / speed + 0.2
 	travelling = true
@@ -1390,12 +1406,14 @@ func launch(origin: Vector3, target: Vector3, hit_damage: float, speed: float = 
 func _physics_process(delta: float) -> void:
 	if not travelling:
 		return
-	global_position += direction * SPEED * delta
+	position += direction * speed * delta
 	lifetime -= minf(delta, 0.10)
 	if lifetime <= 0.0:
 		travelling = false
 		queue_free()
 ```
+
+`projectile.tscn` is a `Node3D` root with this script and one `MeshInstance3D` child holding a `SphereMesh` (radius 0.15, height 0.3) so the bolt is visible; Task 20 restyles it with the toon/outline materials. `Projectile` moves its **local** `position` at the `speed` it was given — the local frame is the world once it is a child of the arena, and the earlier version's constant `SPEED` made a slow projectile expire early while travelling fast.
 
 - [ ] **Step 4: Run and confirm pass**
 
