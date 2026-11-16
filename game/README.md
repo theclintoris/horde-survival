@@ -21,6 +21,14 @@ Headless test harness; prints `TESTS <n> passed <m> failed` and exits non-zero w
 D:\GameDev\bin\godot.cmd --headless --path "D:\Deepseek Workspaces\horde survival\game" --script res://tests/run_all.gd
 ```
 
+After a fresh clone, run `D:\GameDev\bin\godot.cmd --headless --path game --import` once first: `class_name`
+registration lives in `.godot/global_script_class_cache.cfg`, which is gitignored, so without the import the
+runner fails with `Could not find base class "TestCase"`.
+
+A `SCRIPT ERROR` or `Parse Error` line in the output means the run failed even if the summary line is green:
+the harness counts an unloadable file and a test that executed zero assertions as failures, but a runtime
+error after the first assertion still aborts the body silently.
+
 ## Boot check
 
 The boot check loads the project, runs 120 frames and quits; it must exit 0.

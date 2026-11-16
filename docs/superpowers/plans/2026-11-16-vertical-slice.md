@@ -26,6 +26,7 @@
 - **Commits:** one per task, conventional commits, `feat:` / `test:` / `chore:`.
 - **Fresh checkout (importer step):** `class_name` registration lives in `.godot/global_script_class_cache.cfg`, which is gitignored. On a never-imported project the runner therefore fails with `Could not find base class "TestCase"` and then hangs, because the `SceneTree` never reaches `quit()`. Run `D:\GameDev\bin\godot.cmd --headless --path game --import` **once** after a fresh clone (and in CI) before the test command. This workspace already has the cache, so the plain test command works here.
 - **Boot check is red until Task 20:** `run/main_scene` points at `res://scenes/arena.tscn`, which Task 20 creates. Until then `--headless --quit-after 120` logs `Cannot open file 'res://scenes/arena.tscn'`; that is expected, not a regression.
+- **A `SCRIPT ERROR` is a failed run.** GDScript has no exceptions: a runtime error inside a test aborts that body and returns to the runner normally, and a parse error can leave the process hanging. The harness guards both (a file that cannot load is a failure, and a test that executed zero assertions is a failure), but the printed summary is only trustworthy when the output contains **no** `SCRIPT ERROR` or `Parse Error` line. If one appears, the task is red no matter what the counts say — fix the error before reporting.
 
 ## Review Focus
 
@@ -140,16 +141,20 @@ extends RefCounted
 class_name TestCase
 
 var failures: Array[String] = []
+var assert_count := 0
 
 func assert_eq(actual: Variant, expected: Variant, msg: String = "") -> void:
+	assert_count += 1
 	if actual != expected:
 		failures.append("%s expected %s got %s" % [msg, str(expected), str(actual)])
 
 func assert_true(condition: bool, msg: String = "") -> void:
+	assert_count += 1
 	if not condition:
 		failures.append("%s expected true" % msg)
 
 func assert_almost_eq(actual: float, expected: float, eps: float = 0.001, msg: String = "") -> void:
+	assert_count += 1
 	if absf(actual - expected) > eps:
 		failures.append("%s expected %.4f got %.4f" % [msg, expected, actual])
 ```
@@ -182,19 +187,34 @@ func _run_all() -> void:
 		if not file.begins_with("test_") or not file.ends_with(".gd") or file == "test_case.gd":
 			continue
 		var script: Script = load("res://tests/" + file)
+		# A parse error or a missing base class makes load() return null or an
+		# uninstantiable script. Without this guard script.new() errors and
+		# quit() is never reached, so the headless process hangs instead of
+		# reporting a failure.
+		if script == null or not script.can_instantiate():
+			failed += 1
+			report.append("%s failed to load" % file)
+			continue
 		var instance: Object = script.new()
 		for method in instance.get_method_list():
 			var name: String = method["name"]
 			if not name.begins_with("test_"):
 				continue
 			await instance.call(name)
-			if instance.failures.is_empty():
+			# A runtime error aborts the test body but returns here normally
+			# with an empty failure list. A test that executed no assertion
+			# therefore proves nothing and must not count as passed.
+			if instance.failures.is_empty() and instance.assert_count == 0:
+				failed += 1
+				report.append("%s::%s ran no assertions" % [file, name])
+			elif instance.failures.is_empty():
 				passed += 1
 			else:
 				failed += 1
 				for failure in instance.failures:
 					report.append("%s::%s %s" % [file, name, failure])
 			instance.failures.clear()
+			instance.assert_count = 0
 	for line in report:
 		printerr("FAIL ", line)
 	print("TESTS %d passed %d failed" % [passed, failed])
@@ -213,6 +233,8 @@ Delete `game/tests/test_harness.gd`. The failing run is the proof; every later t
 - [ ] **Step 4: Verify the harness passes empty**
 
 Run the same command. Expected: `TESTS 0 passed 0 failed`, exit code 0.
+
+**Review follow-up (already applied in `game/`):** the harness also fails a test file that cannot load (`failed to load`) and a test that executed zero assertions (`ran no assertions`), and every assertion increments `assert_count`. Verified against three cases: a file with a parse error → `TESTS 0 passed 1 failed`, exit 1, no hang; a test that errors on a nonexistent method before asserting → `ran no assertions`, exit 1; a real assertion → `TESTS 1 passed 0 failed`, exit 0. The counts this plan pins are unchanged.
 
 - [ ] **Step 5: Init the repo and commit**
 
