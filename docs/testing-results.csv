@@ -1,11 +1,12 @@
 task,date,commit,tests,red_passed,red_failed,defects,note
-1,2026-11-16,f4da33b,5,0,1,0,"harness boot; parity check"
-2,2026-11-16,4f4ccf0,5,,,2,"D1 clamp contradicts tests; D2 RUN_LENGTH clamp unpinned"
-3,2026-11-16,44b54e9,11,9,2,2,"D3 non-numeric octets; D5 zero-port decode untested"
-4,2026-11-16,8b8eb2f,16,5,0,2,"audit D4 summon rules; D6 identity comparisons"
-5,2026-11-16,8b6e817,22,0,5,1,"D7 chance cap vs result cap"
-6,2026-11-16,527b504,37,34,3,2,"D8 context totals/luck; D9 ladder indices"
-7,2026-11-16,928142c,43,40,3,2,"D10 replaces/new_level contract; D11 regression guards"
-8,2026-11-16,3d37c80,46,45,1,1,"D12 delta and normalisation"
+1,2026-11-16,f4da33b,5,0,1,0,harness boot; parity check
+2,2026-11-16,4f4ccf0,5,,,2,D1 clamp contradicts tests; D2 RUN_LENGTH clamp unpinned
+3,2026-11-16,44b54e9,11,9,2,2,D3 non-numeric octets; D5 zero-port decode untested
+4,2026-11-16,8b8eb2f,16,5,0,2,audit D4 summon rules; D6 identity comparisons
+5,2026-11-16,8b6e817,22,0,5,1,D7 chance cap vs result cap
+6,2026-11-16,527b504,37,34,3,2,D8 context totals/luck; D9 ladder indices
+7,2026-11-16,928142c,43,40,3,2,D10 replaces/new_level contract; D11 regression guards
+8,2026-11-16,3d37c80,46,45,1,1,D12 delta and normalisation
 9,2026-11-16,33ee977,51,49,2,1,"D13 range gate, cadence window, zero launch speed"
-10,2026-11-16,415a1ba,56,51,3,2,"D14 double free; D15 death guards"
+10,2026-11-16,415a1ba,56,51,3,2,D14 double free; D15 death guards
+11,2026-11-16,117fd76,60,60,0,1,imbue statuses and family bonus read elements.json; heal-kind pinned after review
