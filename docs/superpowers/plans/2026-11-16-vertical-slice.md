@@ -901,7 +901,7 @@ static func offers(state: Dictionary, rng: RandomNumberGenerator) -> Array[Dicti
 	var luck: int = state.get("luck", 0)
 	var level: int = state.get("ability_level", 1)
 	if level < 15:
-		var ability_card := _roll({"id": "ability_arcane_bolt", "kind": "ability", "ability_id": "arcane_bolt"}, luck, rng)
+		var ability_card := _roll({"id": "ability_arcane_bolt", "kind": "ability", "ability_id": "arcane_bolt", "replaces": "arcane_bolt", "new_level": level + 1}, luck, rng)
 		offers.append(ability_card)
 		used_ids.append(ability_card["id"])
 	if level >= 10 and str(state.get("imbue", "")) == "":
@@ -963,8 +963,9 @@ func test_prefers_ability_upgrade_over_stat() -> void:
 	var offers: Array[Dictionary] = [
 		{"id": "s1", "kind": "stat", "stat": "Damage", "rarity": 4},
 		{"id": "a1", "kind": "ability", "ability_id": "arcane_bolt", "rarity": 0, "replaces": "arcane_bolt", "new_level": 5, "current_level": 3},
+		{"id": "n1", "kind": "ability", "ability_id": "ward", "rarity": 4, "new_level": 1},
 	]
-	assert_eq(AutoPick.choose(offers, _state())["id"], "a1", "upgrade wins")
+	assert_eq(AutoPick.choose(offers, _state())["id"], "a1", "upgrade wins even with a free slot")
 
 func test_never_returns_a_downgrade() -> void:
 	var offers: Array[Dictionary] = [{"id": "a1", "kind": "ability", "ability_id": "arcane_bolt", "rarity": 0, "replaces": "arcane_bolt", "new_level": 2, "current_level": 3}]
@@ -981,6 +982,12 @@ func test_takes_new_ability_when_a_slot_is_free() -> void:
 		{"id": "n1", "kind": "ability", "ability_id": "ward", "rarity": 1, "new_level": 1},
 	]
 	assert_eq(AutoPick.choose(offers, _state())["id"], "n1", "new ability")
+	var full := {"ability_level": 3, "ability_count": 4, "slots": 4}
+	var at_full: Array[Dictionary] = [
+		{"id": "n2", "kind": "ability", "ability_id": "blink", "rarity": 4, "new_level": 1},
+		{"id": "s3", "kind": "stat", "stat": "Max HP", "rarity": 1},
+	]
+	assert_eq(AutoPick.choose(at_full, full)["id"], "s3", "no new ability at 4/4")
 
 func test_falls_back_to_the_highest_rarity_stat() -> void:
 	var offers: Array[Dictionary] = [
@@ -1016,10 +1023,10 @@ static func choose(offers: Array[Dictionary], state: Dictionary) -> Dictionary:
 		match offer.get("kind", "stat"):
 			"ability":
 				var replaces := str(offer.get("replaces", ""))
-				if replaces != "":
-					if int(offer.get("new_level", 1)) > int(offer.get("current_level", current_level)):
+				if replaces != "" and replaces == str(state.get("ability_id", "arcane_bolt")):
+					if int(offer.get("new_level", 1)) > current_level:
 						upgrades.append(offer)
-				elif count < slots:
+				elif replaces == "" and count < slots:
 					new_abilities.append(offer)
 			"stat":
 				stats.append(offer)
@@ -1977,10 +1984,11 @@ func as_context() -> Dictionary:
 	for key in stats:
 		totals[key] = stat_total(key)
 	return {"stat_total": stat_total("Damage"), "totals": totals, "luck": luck,
-		"ability_level": ability_level, "imbue": imbue}
+		"ability_id": "arcane_bolt", "ability_level": ability_level,
+		"ability_count": ability_count, "slots": slots, "imbue": imbue}
 ```
 
-Two card shapes reach the ability branch: a plain upgrade carries rarity only, a replacement carries `new_level`.
+Every ability card carries `replaces` and `new_level`: an upgrade names the ability it levels (`"replaces": "arcane_bolt"`), a brand-new ability leaves `replaces` empty. `AutoPick` treats a card as a safe upgrade only when `replaces` matches the build's `ability_id` **and** `new_level` beats the build's `ability_level`; anything else that names an ability is a replacement and is never auto-picked.
 
 - [ ] **Step 4: Run and confirm pass**
 
