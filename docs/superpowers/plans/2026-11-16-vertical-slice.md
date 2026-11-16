@@ -1959,10 +1959,13 @@ func test_timer_autopicks_at_thirty_seconds() -> void:
 	var model := _model()
 	var again := []
 	model.timed_out.connect(func(card): again.append(card))
-	model.tick(29.9)
+	model.tick(29.0)
 	assert_eq(again.size(), 0, "not yet")
-	model.tick(0.1)
-	assert_eq(again.size(), 1, "fires exactly at the boundary")
+	# 29.0 and 1.0 are binary-exact, so the countdown lands on exactly 0.0 and
+	# pins `<=` against `<`. Do NOT use 29.9 + 0.1: that leaves +1.4e-15 and
+	# neither comparison fires, which failed the plan's own test on 4.7.2.
+	model.tick(1.0)
+	assert_eq(again.size(), 1, "fires at the boundary")
 	model.tick(1.0)
 	assert_eq(again.size(), 1, "and only once")
 	assert_true(model.resolved, "resolved")
