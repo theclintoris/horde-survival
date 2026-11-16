@@ -1921,8 +1921,9 @@ func test_choose_resolves_once() -> void:
 	var three: Array[Dictionary] = [{"id": "a"}, {"id": "b"}, {"id": "c"}]
 	rendered.open(three, {"ability_level": 3, "ability_count": 1, "slots": 4})
 	screen.bind(rendered)
-	assert_eq(screen.offers_box.get_child_count(), 3, "one view per offer")
-	var first: CardView = screen.offers_box.get_child(0)
+	var offers: HBoxContainer = screen.get_node("Offers")
+	assert_eq(offers.get_child_count(), 3, "one view per offer")
+	var first: CardView = offers.get_child(0)
 	assert_true(first.pressed.get_connections().size() > 0, "a view press is wired")
 	screen.free()
 
@@ -2010,14 +2011,13 @@ class_name CardView
 
 signal pressed
 
-@onready var name_label: Label = $Name
-@onready var rarity_label: Label = $Rarity
-@onready var detail_label: Label = $Detail
-
 var card: Dictionary = {}
 
 func bind(new_card: Dictionary, context: Dictionary) -> void:
 	card = new_card
+	var name_label: Label = get_node("Name")
+	var rarity_label: Label = get_node("Rarity")
+	var detail_label: Label = get_node("Detail")
 	name_label.text = CardText.face(new_card)
 	rarity_label.text = ["Common", "Uncommon", "Rare", "Legendary", "Mythic"][int(new_card.get("rarity", 0))]
 	detail_label.text = CardText.detail(new_card, context)
@@ -2043,13 +2043,13 @@ The two scenes must be built with exact node names, because the scripts reach th
 - `card_view.tscn`: root `Control` named `CardView` (`custom_minimum_size = Vector2(220, 120)`, `focus_mode = FOCUS_ALL`, `mouse_filter = STOP`) with three `Label` children named exactly `Name`, `Rarity`, `Detail` (the last one anchored below the first two and initially hidden). Connect `mouse_entered` and `focus_entered` to `show_detail`, and `mouse_exited` and `focus_exited` to `hide_detail` — all four now zero-argument, so each connection is valid. A callable that requires an argument cannot be connected to a signal that supplies none: Godot rejects the connection when the scene loads and the hover/focus path silently never binds.
 - `card_screen.tscn`: root `Control` named `CardScreen` (full rect, `process_mode = PROCESS_MODE_ALWAYS`, `mouse_filter = STOP`, a dark `ColorRect` child for the dim) with an `HBoxContainer` child named exactly `Offers`.
 
+**Neither script may use `@onready`.** The harness runs inside `SceneTree._initialize()`, where a node added to `root` reports `is_inside_tree() == false` (probed on 4.7.2), so `_ready` never fires and every `@onready` variable stays `null` — `bind` would then fail with a null access. `get_node("…")` works in that state (probed), so both scripts look their children up inside the method that uses them. At real runtime this costs three name lookups per card, which is irrelevant.
+
 ```gdscript
 extends Control
 class_name CardScreen
 
 const CARD_VIEW := preload("res://ui/card_view.tscn")
-
-@onready var offers_box: HBoxContainer = $Offers
 
 var model: CardScreenModel = null
 
@@ -2060,11 +2060,12 @@ func bind(new_model: CardScreenModel) -> void:
 	_build_offers()
 
 func _build_offers() -> void:
-	for child in offers_box.get_children():
+	var box: HBoxContainer = get_node("Offers")
+	for child in box.get_children():
 		child.queue_free()
 	for i in model.offers.size():
 		var view: CardView = CARD_VIEW.instantiate()
-		offers_box.add_child(view)
+		box.add_child(view)
 		view.bind(model.offers[i], model.state)
 		view.pressed.connect(choose.bind(i))
 
