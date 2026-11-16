@@ -1252,7 +1252,10 @@ func test_cadence_gates_casts() -> void:
 	target.position = Vector3(1, 0, 0)
 	ability.tick(0.02, [target])
 	assert_eq(ability.casts, 1, "first cast is immediate")
-	for i in 25:
+	for i in 23:
+		ability.tick(0.05, [target])
+	assert_eq(ability.casts, 1, "not yet one cadence later")
+	for i in 2:
 		ability.tick(0.05, [target])
 	assert_eq(ability.casts, 2, "one cadence later")
 
@@ -1277,6 +1280,16 @@ func test_targets_nearest_enemy_in_range() -> void:
 	far.position = Vector3(20, 0, 0)
 	ability.tick(2.0, [far, near])
 	assert_eq(ability.last_target, Vector3(3, 0, 0), "nearest")
+
+	var gated := _ability()
+	var outside := Node3D.new()
+	outside.position = Vector3(15, 0, 0)
+	gated.tick(2.0, [outside])
+	assert_eq(gated.casts, 0, "out of range")
+
+	near.free()
+	far.free()
+	outside.free()
 
 func test_damage_matches_the_model() -> void:
 	var ability := _ability()
@@ -1398,7 +1411,7 @@ func launch(origin: Vector3, target: Vector3, hit_damage: float, launch_speed: f
 	else:
 		position = origin
 	damage = hit_damage
-	speed = launch_speed
+	speed = launch_speed if launch_speed > 0.0 else SPEED
 	direction = (target - origin).normalized()
 	lifetime = origin.distance_to(target) / speed + 0.2
 	travelling = true
