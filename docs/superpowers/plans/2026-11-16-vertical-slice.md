@@ -278,6 +278,9 @@ func test_time_frozen_while_paused() -> void:
 	clock.advance(0.10)
 	clock.advance(5.0)
 	assert_almost_eq(clock.time, 0.20, 0.001, "paused time")
+	clock.resume()
+	clock.advance(0.10)
+	assert_almost_eq(clock.time, 0.30, 0.001, "resumed time")
 
 func test_long_frame_is_clamped() -> void:
 	var clock := RunClock.new()
@@ -286,7 +289,7 @@ func test_long_frame_is_clamped() -> void:
 
 func test_time_never_passes_run_length() -> void:
 	var clock := RunClock.new()
-	for i in 9000:
+	for i in 9001:
 		clock.advance(0.1)
 	assert_almost_eq(clock.time, RunClock.RUN_LENGTH, 0.001, "run cap")
 
@@ -332,7 +335,7 @@ func target_ttk() -> float:
 	return 1.80 - 0.90 * (time / RUN_LENGTH)
 ```
 
-The clamp is per frame, not on the total: a single 2 s freeze advances the clock by 0.10 s, while 9000 frames of 0.1 s reach the 900 s cap exactly. Every test above therefore advances in steps no larger than `MAX_STEP` — a test that calls `advance(1.5)` and expects `+1.5` is testing a clock with no clamp.
+The clamp is per frame, not on the total: a single 2 s freeze advances the clock by 0.10 s, while 9001 frames of 0.1 s would reach 900.1 s without the cap and stop at exactly 900 s with it. Every test above therefore advances in steps no larger than `MAX_STEP` — a test that calls `advance(1.5)` and expects `+1.5` is testing a clock with no clamp. The pause test also covers `resume()`, so a regression that leaves `paused` stuck true cannot pass.
 
 **Class-name registration.** A newly created `class_name` script is not visible to the runner until the project's gitignored `.godot` cache sees it. After creating `run_clock.gd`, run `D:\GameDev\bin\godot.cmd --headless --path game --import` once before the GREEN run; without it the runner reports `Identifier "RunClock" not declared`. That is the same importer step the global constraints require, not a code defect.
 
