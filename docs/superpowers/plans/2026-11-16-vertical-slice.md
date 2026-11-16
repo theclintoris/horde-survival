@@ -481,7 +481,7 @@ git commit -m "feat: add human-readable room codes for host and join"
 **Interfaces:**
 - Produces: `ElementTable.load_default() -> ElementTable`, `func offered_elements(event_kinds: Array[String]) -> Array[String]`, `func effect(element: String, event_kind: String) -> Dictionary`.
 
-The schema is `element → {event_kind: effect}` over `hit`, `heal`, `summon`, `aura_tick`, `barrier_break` — 40 rules written once, and an ability's imbue offer is *derived* from the events it produces (spec §14 Q1). A heal-only ability never offers Fire.
+The schema is `element → {event_kind: effect}` over `hit`, `heal`, `summon`, `aura_tick`, `barrier_break` — 40 possible slots of which 18 are populated in the slice, and an ability's imbue offer is *derived* from the events it produces (spec §14 Q1). A heal-only ability never offers Fire.
 
 - [ ] **Step 1: Write the failing tests**
 
