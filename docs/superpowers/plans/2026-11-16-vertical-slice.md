@@ -1726,7 +1726,7 @@ git commit -m "feat: apply imbue statuses and family bonuses to enemy hits"
 - Test: `game/tests/test_spawner.gd`
 
 **Interfaces:**
-- Produces: `Spawner` (Node): `var alive_cap := 60`, `var enemy_scene: PackedScene`, `var arena_center := Vector3.ZERO`, `func spawn_count(kill_rate: float, delta: float) -> int`, `func should_spawn(kill_rate: float, alive: int, delta: float) -> bool`, `func tick(delta: float, kill_rate: float, paused: bool, hp_multiplier: float, target: Node3D) -> int`.
+- Produces: `Spawner` (Node): `signal enemy_died(position: Vector3)`, `var alive_cap := 60`, `var enemy_scene: PackedScene`, `var arena_center := Vector3.ZERO`, `func spawn_count(kill_rate: float, delta: float) -> int`, `func should_spawn(kill_rate: float, alive: int, delta: float) -> bool`, `func tick(delta: float, kill_rate: float, paused: bool, hp_multiplier: float, target: Node3D) -> int`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -1749,6 +1749,21 @@ func test_cap_and_pause_block_spawning() -> void:
 	assert_eq(spawner.should_spawn(100.0, 59, 1.0), true, "below cap")
 	assert_eq(spawner.tick(1.0, 10.0, true, 1.0, null), 0, "paused")
 	assert_eq(spawner.tick(1.0, 10.0, false, 1.0, null), 0, "no scene, no spawn")
+
+	# The spawn loop itself: a real scene, a real target, no tree.
+	spawner.enemy_scene = load("res://combat/enemy.tscn")
+	var target := Node3D.new()
+	var spawned: int = spawner.tick(1.0, 0.0, false, 1.5, target)
+	assert_eq(spawned, 4, "idle trickle spawns")
+	assert_eq(spawner.get_child_count(), 4, "children added")
+	var first: CharacterBody3D = spawner.get_child(0)
+	assert_almost_eq(first.max_health, 45.0, 0.001, "hp multiplier applied")
+	assert_almost_eq(Vector2(first.position.x, first.position.z).length(), 22.0, 0.5, "spawned on the ring")
+	assert_eq(spawner.tick(0.1, 0.0, false, 1.0, target), 0, "interval gates the next batch")
+	for child in spawner.get_children():
+		child.free()
+	target.free()
+	spawner.free()
 ```
 
 - [ ] **Step 2: Run and confirm failure**
@@ -1761,6 +1776,8 @@ Expected: FAIL — `Spawner` is not defined.
 extends Node
 class_name Spawner
 
+signal enemy_died(position: Vector3)
+
 const IDLE_RATE := 4.0
 const KILL_WEIGHT := 1.2
 const MAX_PER_CALL := 30
@@ -1770,7 +1787,7 @@ const SPAWN_INTERVAL := 0.25
 var alive_cap := 60
 var enemy_scene: PackedScene
 var arena_center := Vector3.ZERO
-var _spawn_cooldown := 0.0
+var _interval_left := 0.0
 
 func spawn_count(kill_rate: float, delta: float) -> int:
 	var rate := maxf(IDLE_RATE, KILL_WEIGHT * kill_rate)
@@ -1782,25 +1799,32 @@ func should_spawn(kill_rate: float, alive: int, delta: float) -> bool:
 func tick(delta: float, kill_rate: float, paused: bool, hp_multiplier: float, target: Node3D) -> int:
 	if paused or enemy_scene == null or target == null:
 		return 0
-	_spawn_cooldown = maxf(0.0, _spawn_cooldown - minf(delta, 0.10))
-	if _spawn_cooldown > 0.0:
+	_interval_left = maxf(0.0, _interval_left - minf(delta, 0.10))
+	if _interval_left > 0.0:
 		return 0
 	var alive := get_child_count()
 	if not should_spawn(kill_rate, alive, 1.0):
 		return 0
-	_spawn_cooldown = SPAWN_INTERVAL
+	_interval_left = SPAWN_INTERVAL
 	var count: int = mini(spawn_count(kill_rate, 1.0), alive_cap - alive)
 	for i in count:
 		var angle := randf() * TAU
 		var enemy: CharacterBody3D = enemy_scene.instantiate()
-		enemy.global_position = arena_center + Vector3(cos(angle), 0.0, sin(angle)) * SPAWN_RADIUS
+		add_child(enemy)
+		enemy.position = arena_center + Vector3(cos(angle), 0.0, sin(angle)) * SPAWN_RADIUS
 		enemy.max_health = Enemy.BASE_HEALTH * hp_multiplier
 		enemy.health = enemy.max_health
 		enemy.target = target
-		add_child(enemy)
-		enemy.died.connect(func(position): get_parent().on_enemy_died.call_deferred(position))
+		enemy.died.connect(_on_enemy_died)
 	return count
+
+func _on_enemy_died(position: Vector3) -> void:
+	enemy_died.emit(position)
 ```
+
+The enemy is **added to the tree before its position is set**, and its position is set in the spawner's local space. On Godot 4.7.2 an unparented `Node3D` reports `global_position` as the origin and logs `!is_inside_tree()`, so assigning the ring position before `add_child` would put every enemy at the world origin. The contract is that the spawner sits at the arena origin with no rotation or scale (Task 20 does exactly that), which makes local and world positions identical; a spawner under a transformed node would have to convert the ring direction into its own frame.
+
+Deaths are re-emitted as `Spawner.enemy_died` rather than reaching for `get_parent().on_enemy_died`. That keeps the spawner testable without a parent and stops a rename in `Main` from silently orphaning every kill — but it means **Task 20 must connect `spawner.enemy_died` to its XP handler**.
 
 - [ ] **Step 4: Run and confirm pass**
 
@@ -2762,6 +2786,7 @@ func start_run() -> void:
 	build = BuildState.new()
 	spawner = Spawner.new()
 	spawner.enemy_scene = load("res://combat/enemy.tscn")
+	spawner.enemy_died.connect(on_enemy_died)
 	add_child(spawner)
 	player = load("res://player/wizard.tscn").instantiate()
 	add_child(player)
