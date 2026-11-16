@@ -28,10 +28,10 @@ func tick(delta: float, kill_rate: float, paused: bool, hp_multiplier: float, ta
 	if _interval_left > 0.0:
 		return 0
 	var alive := get_child_count()
-	if not should_spawn(kill_rate, alive, 1.0):
+	if not should_spawn(kill_rate, alive, SPAWN_INTERVAL):
 		return 0
 	_interval_left = SPAWN_INTERVAL
-	var count: int = mini(spawn_count(kill_rate, 1.0), alive_cap - alive)
+	var count: int = mini(spawn_count(kill_rate, SPAWN_INTERVAL), alive_cap - alive)
 	for i in count:
 		var angle := randf() * TAU
 		var enemy: CharacterBody3D = enemy_scene.instantiate()

@@ -3,36 +3,68 @@ extends TestCase
 func test_idle_floor_keeps_a_trickle() -> void:
 	var spawner := Spawner.new()
 	assert_eq(spawner.spawn_count(0.0, 1.0), 4, "four per second idle floor")
+	assert_eq(spawner.spawn_count(0.0, 0.5), 2, "half a second, half the trickle")
+	assert_eq(spawner.spawn_count(0.0, 0.1), 1, "a tenth of a second still spawns one")
+	assert_almost_eq(Spawner.SPAWN_INTERVAL, 0.25, 0.0001, "quarter-second batch interval")
 	spawner.free()
 
 func test_kill_rate_raises_pressure() -> void:
 	var spawner := Spawner.new()
 	assert_eq(spawner.spawn_count(10.0, 1.0), 12, "1.2x kill rate")
+	assert_eq(spawner.spawn_count(5.0, 1.0), 6, "weighted, not added: 1.2+5 would be 7")
 	spawner.free()
 
-func test_burst_is_bounded_per_frame() -> void:
+func test_burst_is_bounded_per_call() -> void:
 	var spawner := Spawner.new()
 	assert_eq(spawner.spawn_count(100.0, 1.0), 30, "clamped to 30 per call")
 	spawner.free()
 
 func test_cap_and_pause_block_spawning() -> void:
 	var spawner := Spawner.new()
-	spawner.alive_cap = 60
 	assert_eq(spawner.should_spawn(100.0, 60, 1.0), false, "at cap")
 	assert_eq(spawner.should_spawn(100.0, 59, 1.0), true, "below cap")
-	assert_eq(spawner.tick(1.0, 10.0, true, 1.0, null), 0, "paused")
-	assert_eq(spawner.tick(1.0, 10.0, false, 1.0, null), 0, "no scene, no spawn")
 
-	# The spawn loop itself: a real scene, a real target, no tree.
-	spawner.enemy_scene = load("res://combat/enemy.tscn")
 	var target := Node3D.new()
+	assert_eq(spawner.tick(1.0, 10.0, true, 1.0, null), 0, "paused, no target")
+	assert_eq(spawner.tick(1.0, 10.0, false, 1.0, target), 0, "no scene, no spawn")
+
+	# The spawn loop itself: a real scene and target, no tree. The spawner is
+	# placed away from the origin so a hard-coded Vector3.ZERO centre fails.
+	spawner.arena_center = Vector3(5.0, 0.0, 0.0)
+	spawner.enemy_scene = load("res://combat/enemy.tscn")
+	assert_eq(spawner.tick(1.0, 10.0, true, 1.0, target), 0, "paused with a live scene")
+	assert_eq(spawner.get_child_count(), 0, "paused spawned nothing")
 	var spawned: int = spawner.tick(1.0, 0.0, false, 1.5, target)
-	assert_eq(spawned, 4, "idle trickle spawns")
-	assert_eq(spawner.get_child_count(), 4, "children added")
+	assert_eq(spawned, 1, "one enemy per interval at the idle floor")
+	assert_eq(spawner.get_child_count(), 1, "child added")
 	var first: CharacterBody3D = spawner.get_child(0)
 	assert_almost_eq(first.max_health, 45.0, 0.001, "hp multiplier applied")
-	assert_almost_eq(Vector2(first.position.x, first.position.z).length(), 22.0, 0.5, "spawned on the ring")
+	assert_almost_eq(first.health, 45.0, 0.001, "health filled to max")
+	assert_eq(first.target, target, "target assigned, or the enemy never moves")
+	assert_almost_eq(Vector2(first.position.x - 5.0, first.position.z).length(), 22.0, 0.5, "ring around arena_center")
+	assert_almost_eq(first.position.y, 0.0, 0.001, "on the ground plane")
+
+	var relayed: Array = []
+	spawner.enemy_died.connect(func(at: Vector3): relayed.append(at))
+	first.died.emit(Vector3(1.0, 2.0, 3.0))
+	assert_eq(relayed.size(), 1, "death relayed once")
+	assert_eq(relayed[0], Vector3(1.0, 2.0, 3.0), "position forwarded")
+
 	assert_eq(spawner.tick(0.1, 0.0, false, 1.0, target), 0, "interval gates the next batch")
+	assert_eq(spawner.tick(0.2, 0.0, false, 1.0, target), 0, "a long frame is clamped, not banked")
+	assert_eq(spawner.tick(0.05, 0.0, false, 1.0, target), 1, "the next interval fires")
+
+	# The batch is clamped by the room left under the cap, not just by the cap
+	# predicate: at 59 alive a 30-strong batch would overshoot.
+	var capped := Spawner.new()
+	capped.alive_cap = 3
+	capped.enemy_scene = spawner.enemy_scene
+	assert_eq(capped.tick(1.0, 100.0, false, 1.0, target), 3, "batch clamped to the room left")
+	assert_eq(capped.get_child_count(), 3, "never over the cap")
+
+	for child in capped.get_children():
+		child.free()
+	capped.free()
 	for child in spawner.get_children():
 		child.free()
 	target.free()
