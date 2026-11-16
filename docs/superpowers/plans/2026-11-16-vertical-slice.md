@@ -24,7 +24,7 @@
 - **Damage:** `hit = (C + B) × (1 + G) × (1 + S)`, `C = char_dps × cadence`, `char_dps = 5.0 × class_damage / 100`, `B = base_1 × (1 + 0.08 (level − 1))`. Percentages inside a pool add; the pools multiply.
 - **Damage-typed cards** carry the ×1.25 card-type bonus: `6 × 1.25 × rarity_multiplier`.
 - **Commits:** one per task, conventional commits, `feat:` / `test:` / `chore:`.
-- **Fresh checkout (importer step):** `class_name` registration lives in `.godot/global_script_class_cache.cfg`, which is gitignored. On a never-imported project the runner therefore fails with `Could not find base class "TestCase"` and then hangs, because the `SceneTree` never reaches `quit()`. Run `D:\GameDev\bin\godot.cmd --headless --path game --import` **once** after a fresh clone (and in CI) before the test command. This workspace already has the cache, so the plain test command works here.
+- **Fresh checkout (importer step):** `class_name` registration lives in `.godot/global_script_class_cache.cfg`, which is gitignored. On a never-imported project the runner therefore fails with `Could not find base class "TestCase"` and then hangs, because the `SceneTree` never reaches `quit()`. Run `D:\GameDev\bin\godot.cmd --headless --path game --import` **once** after a fresh clone (and in CI) **and once after any task creates a new `class_name` script** before running the tests. This workspace already has the cache, so the plain test command works here.
 - **Boot check is red until Task 20:** `run/main_scene` points at `res://scenes/arena.tscn`, which Task 20 creates. Until then `--headless --quit-after 120` logs `Cannot open file 'res://scenes/arena.tscn'`; that is expected, not a regression.
 - **A `SCRIPT ERROR` is a failed run.** GDScript has no exceptions: a runtime error inside a test aborts that body and returns to the runner normally, and a parse error can leave the process hanging. The harness guards both (a file that cannot load is a failure, and a test that executed zero assertions is a failure), but the printed summary is only trustworthy when the output contains **no** `SCRIPT ERROR` or `Parse Error` line. If one appears, the task is red no matter what the counts say — fix the error before reporting.
 
@@ -266,15 +266,18 @@ extends TestCase
 
 func test_time_advances_when_running() -> void:
 	var clock := RunClock.new()
-	clock.advance(1.5)
-	assert_almost_eq(clock.time, 1.5, 0.001, "time")
+	clock.advance(0.05)
+	clock.advance(0.05)
+	assert_almost_eq(clock.time, 0.10, 0.001, "time")
 
 func test_time_frozen_while_paused() -> void:
 	var clock := RunClock.new()
-	clock.advance(2.0)
+	clock.advance(0.10)
+	clock.advance(0.10)
 	clock.pause()
-	clock.advance(3.0)
-	assert_almost_eq(clock.time, 2.0, 0.001, "paused time")
+	clock.advance(0.10)
+	clock.advance(5.0)
+	assert_almost_eq(clock.time, 0.20, 0.001, "paused time")
 
 func test_long_frame_is_clamped() -> void:
 	var clock := RunClock.new()
@@ -283,14 +286,13 @@ func test_long_frame_is_clamped() -> void:
 
 func test_time_never_passes_run_length() -> void:
 	var clock := RunClock.new()
-	for i in 1000:
+	for i in 9000:
 		clock.advance(0.1)
 	assert_almost_eq(clock.time, RunClock.RUN_LENGTH, 0.001, "run cap")
 
 func test_target_ttk_drifts_down() -> void:
 	var clock := RunClock.new()
 	assert_almost_eq(clock.target_ttk(), 1.80, 0.001, "t=0")
-	clock.pause()
 	clock.time = 300.0
 	assert_almost_eq(clock.target_ttk(), 1.50, 0.001, "t=5min")
 	clock.time = 900.0
@@ -330,7 +332,9 @@ func target_ttk() -> float:
 	return 1.80 - 0.90 * (time / RUN_LENGTH)
 ```
 
-The clamp is per frame, not on the total: ten one-second hitches give one second each (correct), while a single two-second freeze gives 0.10 s.
+The clamp is per frame, not on the total: a single 2 s freeze advances the clock by 0.10 s, while 9000 frames of 0.1 s reach the 900 s cap exactly. Every test above therefore advances in steps no larger than `MAX_STEP` — a test that calls `advance(1.5)` and expects `+1.5` is testing a clock with no clamp.
+
+**Class-name registration.** A newly created `class_name` script is not visible to the runner until the project's gitignored `.godot` cache sees it. After creating `run_clock.gd`, run `D:\GameDev\bin\godot.cmd --headless --path game --import` once before the GREEN run; without it the runner reports `Identifier "RunClock" not declared`. That is the same importer step the global constraints require, not a code defect.
 
 - [ ] **Step 4: Run and confirm pass**
 
