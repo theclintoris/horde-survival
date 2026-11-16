@@ -2111,11 +2111,23 @@ The owner's `~/.dsh/AGENTS.md` mandates the Superpowers skill collection. The ac
 **`subagent-driven-development`** (chosen by the owner at m02050: "lets do it via 1").
 
 - **WHERE THE WORK IS:** the plan is being executed task by task on branch `slice/vertical-slice` in the
-  repo at `D:\Deepseek Workspaces\horde survival`. Tasks 1–10 are complete and the suite is at
-  **`TESTS 56 passed 0 failed`**; Tasks 11–20 remain. Each task: brief → implementer subagent → verify the
+  repo at `D:\Deepseek Workspaces\horde survival`. Tasks 1–12 are complete and the suite is at
+  **`TESTS 64 passed 0 failed`**; Tasks 13–20 remain. Each task: brief → implementer subagent → verify the
   suite yourself → review subagent → fix loop → ledger line in
   `.superpowers/sdd/2026-11-16-vertical-slice/progress.md` → append a row to `docs/testing-results.csv`
-  and re-run `tools/testing_report.py`.
+  and re-run `tools/testing_report.py` (see `docs/testing-results.md` and `docs/testing-progress.png`).
+- **Two read-only plan audits have run** (before Tasks 4 and 13). They are worth their cost: the first found
+  ten defects including a Task 20 listing that would have shipped a run that never casts; the second found
+  sixteen, including a shipped scene that never calls `start_run()`, a level-up screen that is never
+  instantiated (permanent softlock on the first level), and `ability.level` never being fed from the build.
+  Audit before dispatching a task's neighbours, not after.
+- **Standing engine facts** (each cost a blocked task): an unparented `Node3D` reports `global_position` as
+  the origin and logs `!is_inside_tree()`, and a child added inside `SceneTree._initialize` reports
+  `in_tree == false` for the first frame — use the `is_inside_tree()`-else-`position` guard; `Array.filter()`
+  returns an untyped `Array`, so assigning it to `Array[float]` is a runtime error — use `.assign(...)`.
+- **Test counts are a contract.** Every task pins a cumulative total (68/72/79/82/86/88/90 remain). New
+  assertions go inside existing `test_*` functions; adding a function re-chains every later total and the
+  plan's expected-output lines.
 - **Retired history (do not re-open):** the design gate. The design doc was approved at m01977
   ("let's build it from the plan"); the plan exists and is the authority for build order. The old rule was
   "nothing gets built until the design doc is approved" — satisfied.
