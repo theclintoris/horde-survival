@@ -37,7 +37,32 @@ The boot check loads the project, runs 120 frames and quits; it must exit 0.
 D:\GameDev\bin\godot.cmd --headless --path "D:\Deepseek Workspaces\horde survival\game" --quit-after 120
 ```
 
+## Two-process smoke test (networking)
+
+`ENetMultiplayerPeer` needs two real processes, so this is not part of the unit suite. Run one command in each of two windows: the host listens for 8 s, and the client must start inside that window. The client joins `127.0.0.1` on port 9911.
+
+Window 1 — host:
+
+```
+D:\GameDev\bin\godot.cmd --headless --path "D:\Deepseek Workspaces\horde survival\game" --script res://tests/smoke_host.gd
+```
+
+Window 2 — client (start it after the host prints `HOST READY 9911`):
+
+```
+D:\GameDev\bin\godot.cmd --headless --path "D:\Deepseek Workspaces\horde survival\game" --script res://tests/smoke_client.gd
+```
+
+The host prints `HOST READY 9911`, then `PEER <id> JOINED` (and `PEER <id> LEFT` when the client quits at 4 s), then `HOST DONE`; the client prints `CLIENT CONNECTING` then `CLIENT CONNECTED`. `<id>` is Godot's assigned unique id — the server is always `1`, client ids are random, so the smoke output is not fixed. Both processes must exit 0 with no `SCRIPT ERROR`/`ERROR:` lines.
+
+Windows may show a firewall prompt for Godot on the first run; this smoke uses the 127.0.0.1 loopback, so no rule is needed (allow the prompt if it appears). If the client prints `CLIENT CONNECTING` but never `CLIENT CONNECTED`, check that the host window is still inside its 8 s.
+
+These scripts are standalone `SceneTree` scripts, deliberately not named `test_*`, so `run_all.gd` does not discover them. The smoke is also the only integration proof for `net/enet_transport.gd` and the `Transport` seam it implements.
+
+The real host reads its room code aloud; for the smoke address and port, `RoomCode.encode("127.0.0.1", 9911)` gives the code `3Z000-029NQ`.
+
 ## Test layout
 
 - `tests/run_all.gd` — discovers `res://tests/test_*.gd`, runs every `test_*` method, reports and exits.
 - `tests/test_case.gd` — `TestCase` base class with `assert_eq`, `assert_true`, `assert_almost_eq` and a `failures` list.
+- `tests/smoke_host.gd` / `tests/smoke_client.gd` — standalone two-process networking smoke scripts (see above); the runner ignores them because they are not named `test_*` and define no `test_*` methods.
