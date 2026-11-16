@@ -1,0 +1,28 @@
+extends TestCase
+
+func test_face_uses_the_coarse_unit() -> void:
+	var card := {"kind": "stat", "stat": "Damage", "rarity": 2, "base": 6.0, "damage_typed": true}
+	assert_eq(CardText.face(card), "Damage +22.5%")
+
+func test_face_for_ability_uses_levels() -> void:
+	assert_eq(CardText.face({"kind": "ability", "ability_id": "arcane_bolt", "rarity": 2}), "Arcane Bolt +3 levels")
+
+func test_face_for_imbue_names_the_element() -> void:
+	assert_eq(CardText.face({"kind": "imbue", "element": "Fire"}), "Imbue: Fire")
+
+func test_discrete_stat_face_is_whole_points() -> void:
+	var card := {"kind": "stat", "stat": "Reroll", "rarity": 4, "base": 1.0, "damage_typed": false}
+	assert_eq(CardText.face(card), "Reroll +3")
+
+func test_detail_prints_before_and_after() -> void:
+	var card := {"kind": "stat", "stat": "Damage", "rarity": 2, "base": 6.0, "damage_typed": true, "scope": "self"}
+	assert_eq(CardText.detail(card, {"stat_total": 118.0}), "Damage +22.5% · 118% → 140.5% · applies to you")
+
+func test_detail_marks_party_scope() -> void:
+	var card := {"kind": "stat", "stat": "Exp Gain", "rarity": 1, "base": 5.0, "damage_typed": false, "scope": "party"}
+	assert_eq(CardText.detail(card, {"stat_total": 0.0}), "Exp Gain +10% · 0% → 10% · party-wide")
+
+func test_fmt_strips_trailing_zeroes() -> void:
+	assert_eq(CardText.fmt(22.0), "22")
+	assert_eq(CardText.fmt(22.5), "22.5")
+	assert_eq(CardText.fmt(0.0), "0")
