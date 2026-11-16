@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="AbilityDef" load_steps=2 format=3]
+[ext_resource type="Script" path="res://ability/ability_def.gd" id="1"]
+[resource]
+script = ExtResource("1")
+id = "arcane_bolt"
+display_name = "Arcane Bolt"
+base_1 = 18.0
+cadence = 1.2
+range_m = 14.0
+event_kinds = ["hit"]
+max_level = 15
