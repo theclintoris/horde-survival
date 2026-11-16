@@ -2127,7 +2127,9 @@ The owner's `~/.dsh/AGENTS.md` mandates the Superpowers skill collection. The ac
   - This is a **project-sized** piece of work, so the full written design + a builder-check subagent pass
     (`C:\Users\Clintoris\.dsh\skills\brainstorming\builder-check-prompt.md`) was expected before handover.
     That pass ran (m01942-m01946) and its ten questions are answered in the doc's §14.
-- The workspace is **not yet a git repository**; Task 1 of the plan runs `git init`.
+- The workspace **is** a git repo (`git init -b main` in Task 1), initial commit `98339e6`; work happens on
+  branch `slice/vertical-slice`. `.superpowers/` is gitignored — the ledger and briefs live there but do not
+  reach the product history.
 
 ## 9. House style for future agents
 
