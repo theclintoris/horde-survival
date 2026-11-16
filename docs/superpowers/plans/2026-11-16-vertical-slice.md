@@ -24,6 +24,8 @@
 - **Damage:** `hit = (C + B) × (1 + G) × (1 + S)`, `C = char_dps × cadence`, `char_dps = 5.0 × class_damage / 100`, `B = base_1 × (1 + 0.08 (level − 1))`. Percentages inside a pool add; the pools multiply.
 - **Damage-typed cards** carry the ×1.25 card-type bonus: `6 × 1.25 × rarity_multiplier`.
 - **Commits:** one per task, conventional commits, `feat:` / `test:` / `chore:`.
+- **Fresh checkout (importer step):** `class_name` registration lives in `.godot/global_script_class_cache.cfg`, which is gitignored. On a never-imported project the runner therefore fails with `Could not find base class "TestCase"` and then hangs, because the `SceneTree` never reaches `quit()`. Run `D:\GameDev\bin\godot.cmd --headless --path game --import` **once** after a fresh clone (and in CI) before the test command. This workspace already has the cache, so the plain test command works here.
+- **Boot check is red until Task 20:** `run/main_scene` points at `res://scenes/arena.tscn`, which Task 20 creates. Until then `--headless --quit-after 120` logs `Cannot open file 'res://scenes/arena.tscn'`; that is expected, not a regression.
 
 ## Review Focus
 
@@ -1321,118 +1323,7 @@ git commit -m "feat: add Arcane Bolt with cadence gate and nearest-target cast"
 
 ---
 
-### Task 10: Imbue effects on hit
-
-**Files:**
-- Create: `game/ability/imbue_effects.gd`
-- Modify: `game/combat/enemy.gd` (statuses and DoT ticks)
-- Test: `game/tests/test_imbue_effects.gd`
-
-**Interfaces:**
-- Produces: `ImbueEffects.statuses(element: String, event_kind: String) -> Array[String]`, `ImbueEffects.damage_multiplier(element: String, event_kind: String, family: String) -> float`.
-- Produces on `Enemy`: `var family := "undead"`, `var statuses: Array[String]`, `func apply_status(name: String, duration: float, damage_per_second: float) -> void`, `func tick_statuses(delta: float) -> void`.
-
-This is the task that makes an imbue *do* something. Without it the slice can offer eight elements and prove none of them.
-
-- [ ] **Step 1: Write the failing tests**
-
-```gdscript
-extends TestCase
-
-func test_fire_marks_a_burn() -> void:
-	assert_eq(ImbueEffects.statuses("Fire", "hit"), ["burn"], "burn")
-
-func test_ice_and_acid_and_poison_mark_statuses() -> void:
-	assert_eq(ImbueEffects.statuses("Ice", "hit"), ["chilled"], "chilled")
-	assert_eq(ImbueEffects.statuses("Acid", "hit"), ["corroded"], "corroded")
-	assert_eq(ImbueEffects.statuses("Poison", "hit"), ["poison"], "poison")
-
-func test_light_doubles_down_on_undead() -> void:
-	assert_almost_eq(ImbueEffects.damage_multiplier("Light", "hit", "undead"), 1.5, 0.001, "undead")
-	assert_almost_eq(ImbueEffects.damage_multiplier("Light", "hit", "construct"), 1.0, 0.001, "construct")
-
-func test_dot_ticks_damage_the_enemy() -> void:
-	var at := Enemy.new()
-	at.max_health = 100.0
-	at.health = 100.0
-	at.apply_status("burn", 3.0, 10.0)
-	at.tick_statuses(1.0)
-	assert_almost_eq(at.health, 90.0, 0.001, "burn ticked")
-	at.tick_statuses(3.0)
-	assert_almost_eq(at.health, 90.0, 0.001, "expired without ticking again")
-```
-
-- [ ] **Step 2: Run and confirm failure**
-
-Expected: FAIL — `ImbueEffects` is not defined.
-
-- [ ] **Step 3: Implement `game/ability/imbue_effects.gd`**
-
-```gdscript
-extends RefCounted
-class_name ImbueEffects
-
-static func statuses(element: String, event_kind: String) -> Array[String]:
-	var effect := ElementTable.load_default().effect(element, event_kind)
-	if effect.has("status"):
-		return [str(effect["status"])]
-	return []
-
-static func damage_multiplier(element: String, event_kind: String, family: String) -> float:
-	var effect := ElementTable.load_default().effect(element, event_kind)
-	var bonuses: Dictionary = effect.get("bonus_vs_family", {})
-	return float(bonuses.get(family, 1.0))
-```
-
-`load_default()` re-reads the JSON on every call; for the slice that is one small file per hit. Note it in a comment next to a follow-up: cache the table when profiling shows it.
-
-- [ ] **Step 4: Extend `Enemy` with statuses**
-
-Add to `game/combat/enemy.gd`:
-
-```gdscript
-var family := "undead"
-var statuses: Array[String] = []
-
-var _dots: Array[Dictionary] = []
-
-func apply_status(name: String, duration: float, damage_per_second: float) -> void:
-	if not statuses.has(name):
-		statuses.append(name)
-	_dots.append({"name": name, "time_left": duration, "dps": damage_per_second})
-
-func tick_statuses(delta: float) -> void:
-	var expired: Array[int] = []
-	for i in _dots.size():
-		var dot: Dictionary = _dots[i]
-		dot["time_left"] = float(dot["time_left"]) - delta
-		var tick: float = float(dot["dps"]) * delta
-		if tick > 0.0:
-			health -= tick
-		if float(dot["time_left"]) <= 0.0:
-			expired.append(i)
-	for index in expired:
-		var dead: Dictionary = _dots[index]
-		_dots.erase(_dots[index])
-		statuses.erase(dead["name"])
-```
-
-Mutating `_dots` while iterating is why the expiry pass is collected first. Do not gate the tick on `_alive`; a corpse owes no damage, but `queue_free()` removes it anyway.
-
-- [ ] **Step 5: Run and confirm pass**
-
-Expected: `TESTS 55 passed 0 failed`.
-
-- [ ] **Step 6: Commit**
-
-```bash
-git add game/ability/imbue_effects.gd game/combat/enemy.gd game/tests/test_imbue_effects.gd
-git commit -m "feat: apply imbue statuses and family bonuses to enemy hits"
-```
-
----
-
-### Task 11: Enemy, HP ramp and XP
+### Task 10: Enemy, HP ramp and XP
 
 **Files:**
 - Create: `game/combat/hp_ramp.gd`, `game/combat/enemy.gd` (scene base), `game/combat/enemy.tscn`, `game/progress/xp_pool.gd`
@@ -1609,13 +1500,124 @@ func tick_statuses(delta: float) -> void:
 
 - [ ] **Step 4: Run and confirm pass**
 
-Expected: `TESTS 59 passed 0 failed` (the batched-levels test now asserts a floor, not an exact count).
+Expected: `TESTS 55 passed 0 failed` (the batched-levels test now asserts a floor, not an exact count).
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add game/combat/hp_ramp.gd game/combat/enemy.gd game/combat/enemy.tscn game/progress/xp_pool.gd game/tests/
 git commit -m "feat: add enemy, authored HP ramp and shared XP pool"
+```
+
+---
+
+### Task 11: Imbue effects on hit
+
+**Files:**
+- Create: `game/ability/imbue_effects.gd`
+- Modify: `game/combat/enemy.gd` (statuses and DoT ticks)
+- Test: `game/tests/test_imbue_effects.gd`
+
+**Interfaces:**
+- Produces: `ImbueEffects.statuses(element: String, event_kind: String) -> Array[String]`, `ImbueEffects.damage_multiplier(element: String, event_kind: String, family: String) -> float`.
+- Produces on `Enemy`: `var family := "undead"`, `var statuses: Array[String]`, `func apply_status(name: String, duration: float, damage_per_second: float) -> void`, `func tick_statuses(delta: float) -> void`.
+
+This is the task that makes an imbue *do* something. Without it the slice can offer eight elements and prove none of them.
+
+- [ ] **Step 1: Write the failing tests**
+
+```gdscript
+extends TestCase
+
+func test_fire_marks_a_burn() -> void:
+	assert_eq(ImbueEffects.statuses("Fire", "hit"), ["burn"], "burn")
+
+func test_ice_and_acid_and_poison_mark_statuses() -> void:
+	assert_eq(ImbueEffects.statuses("Ice", "hit"), ["chilled"], "chilled")
+	assert_eq(ImbueEffects.statuses("Acid", "hit"), ["corroded"], "corroded")
+	assert_eq(ImbueEffects.statuses("Poison", "hit"), ["poison"], "poison")
+
+func test_light_doubles_down_on_undead() -> void:
+	assert_almost_eq(ImbueEffects.damage_multiplier("Light", "hit", "undead"), 1.5, 0.001, "undead")
+	assert_almost_eq(ImbueEffects.damage_multiplier("Light", "hit", "construct"), 1.0, 0.001, "construct")
+
+func test_dot_ticks_damage_the_enemy() -> void:
+	var at := Enemy.new()
+	at.max_health = 100.0
+	at.health = 100.0
+	at.apply_status("burn", 3.0, 10.0)
+	at.tick_statuses(1.0)
+	assert_almost_eq(at.health, 90.0, 0.001, "burn ticked")
+	at.tick_statuses(3.0)
+	assert_almost_eq(at.health, 90.0, 0.001, "expired without ticking again")
+```
+
+- [ ] **Step 2: Run and confirm failure**
+
+Expected: FAIL — `ImbueEffects` is not defined.
+
+- [ ] **Step 3: Implement `game/ability/imbue_effects.gd`**
+
+```gdscript
+extends RefCounted
+class_name ImbueEffects
+
+static func statuses(element: String, event_kind: String) -> Array[String]:
+	var effect := ElementTable.load_default().effect(element, event_kind)
+	if effect.has("status"):
+		return [str(effect["status"])]
+	return []
+
+static func damage_multiplier(element: String, event_kind: String, family: String) -> float:
+	var effect := ElementTable.load_default().effect(element, event_kind)
+	var bonuses: Dictionary = effect.get("bonus_vs_family", {})
+	return float(bonuses.get(family, 1.0))
+```
+
+`load_default()` re-reads the JSON on every call; for the slice that is one small file per hit. Note it in a comment next to a follow-up: cache the table when profiling shows it.
+
+- [ ] **Step 4: Extend `Enemy` with statuses**
+
+Add to `game/combat/enemy.gd`:
+
+```gdscript
+var family := "undead"
+var statuses: Array[String] = []
+
+var _dots: Array[Dictionary] = []
+
+func apply_status(name: String, duration: float, damage_per_second: float) -> void:
+	if not statuses.has(name):
+		statuses.append(name)
+	_dots.append({"name": name, "time_left": duration, "dps": damage_per_second})
+
+func tick_statuses(delta: float) -> void:
+	var expired: Array[int] = []
+	for i in _dots.size():
+		var dot: Dictionary = _dots[i]
+		dot["time_left"] = float(dot["time_left"]) - delta
+		var tick: float = float(dot["dps"]) * delta
+		if tick > 0.0:
+			health -= tick
+		if float(dot["time_left"]) <= 0.0:
+			expired.append(i)
+	for index in expired:
+		var dead: Dictionary = _dots[index]
+		_dots.erase(_dots[index])
+		statuses.erase(dead["name"])
+```
+
+Mutating `_dots` while iterating is why the expiry pass is collected first. Do not gate the tick on `_alive`; a corpse owes no damage, but `queue_free()` removes it anyway.
+
+- [ ] **Step 5: Run and confirm pass**
+
+Expected: `TESTS 59 passed 0 failed`.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add game/ability/imbue_effects.gd game/combat/enemy.gd game/tests/test_imbue_effects.gd
+git commit -m "feat: apply imbue statuses and family bonuses to enemy hits"
 ```
 
 ---
@@ -2380,13 +2382,16 @@ git commit -m "feat: add host loop with paused level-up resolution"
 ### Task 18: Combat wiring — the wizard kills things
 
 **Files:**
-- Create: `game/scenes/combat_wiring.gd`
-- Modify: `game/scenes/main.gd` (owns the ability, spawns the visual projectile, routes the kill)
+- Create: `game/scenes/combat_wiring.gd`, `game/scenes/main.gd`
 - Test: `game/tests/test_combat_wiring.gd`
+
+`main.gd` is created here, not in Task 20: Task 19 modifies it and Task 20 adds the HUD to it, so it must exist first. This task gives it `start_run`, `tick`, `on_enemy_died` and the ability wiring; Task 19 adds `grant_xp`; Task 20 adds the HUD and the 300 s stop.
 
 **Interfaces:**
 - Produces: `CombatWiring.resolve_hit(enemy: Node, base_damage: float, element: String, event_kind: String) -> Dictionary` → `{"damage": float, "statuses": Array[String]}`.
-- Produces on `Main`: `var ability: Ability`, `func cast_at(enemy: Node3D) -> void`.
+- Produces on `Main`: `var ability: Ability`, `func cast_at(origin: Vector3, target: Vector3, damage: float) -> void`.
+
+`Ability.cast_fired` emits **positions** (`origin, target, damage`), not a node — that is the contract from Task 9, and keeping `Ability` free of scene references is what lets it stay testable. `Main` resolves the victim itself.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -2456,15 +2461,27 @@ static func resolve_hit(enemy: Node, base_damage: float, element: String, event_
 In `start_run`, create `ability = Ability.new()`, set `ability.definition = load("res://ability/arcane_bolt.tres")`, and `add_child(ability)`. In `tick`, when the screen is closed, set `ability.origin = player.global_position` and `ability.tick(delta, spawner.get_children())`. Connect `ability.cast_fired` to `cast_at`, implemented as:
 
 ```gdscript
-func cast_at(enemy: Node3D) -> void:
-	var target: Node3D = enemy.get_parent() if enemy.get_parent() != null else enemy
+func cast_at(origin: Vector3, target: Vector3, damage: float) -> void:
 	var projectile: Node3D = load("res://combat/projectile.tscn").instantiate()
 	add_child(projectile)
-	projectile.launch(player.global_position + Vector3.UP, target.global_position + Vector3.UP, ability.last_damage)
-	CombatWiring.resolve_hit(target, ability.last_damage, build.imbue, "hit")
+	projectile.launch(origin + Vector3.UP, target + Vector3.UP, damage)
+	var victim := _nearest_enemy(target, 2.0)
+	if victim != null:
+		CombatWiring.resolve_hit(victim, damage, build.imbue, "hit")
+
+func _nearest_enemy(where: Vector3, radius: float) -> Node:
+	var best: Node = null
+	var best_distance := radius
+	for child in spawner.get_children():
+		if child is Enemy:
+			var distance: float = child.global_position.distance_to(where)
+			if distance <= best_distance:
+				best_distance = distance
+				best = child
+	return best
 ```
 
-Damage resolves at cast time and the projectile is the *visual*; a real hit-volume is deferred until the projectile carries enemy ids over the network, which is the next plan's job. Record that in a comment — it is a deliberate slice simplification, not an accident.
+The hit is resolved against the enemy nearest the position `Ability` already chose, and the projectile is the visual. That keeps `Ability` scene-free and still makes a cast kill something. A real hit volume arrives with the next plan, when enemy ids travel over the network. Record the simplification in a comment: it is deliberate, not an accident.
 
 - [ ] **Step 5: Run and confirm pass**
 
@@ -2567,7 +2584,8 @@ git commit -m "feat: add paused level-up flow that applies the picked card"
 ### Task 20: Arena, HUD and the 5:00 slice end
 
 **Files:**
-- Create: `game/scenes/arena.tscn`, `game/scenes/main.gd`, `game/ui/hud.tscn`, `game/ui/hud.gd`
+- Create: `game/scenes/arena.tscn`, `game/ui/hud.tscn`, `game/ui/hud.gd`
+- Modify: `game/scenes/main.gd` (HUD binding, 300 s stop)
 - Test: `game/tests/test_slice_flow.gd`
 
 **Interfaces:**
