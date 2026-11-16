@@ -2542,11 +2542,13 @@ static func resolve_hit(enemy: Node, base_damage: float, element: String, event_
 
 - [ ] **Step 4: Wire it into `Main`**
 
-In `start_run`, create `ability = Ability.new()`, set `ability.definition = load("res://ability/arcane_bolt.tres")`, and `add_child(ability)`. In `tick`, when the screen is closed, set `ability.origin = player.global_position` and `ability.tick(delta, spawner.get_children())`. Connect `ability.cast_fired` to `cast_at`, implemented as:
+Add `const PROJECTILE_SCENE := preload("res://combat/projectile.tscn")` to the top of `game/scenes/main.gd` (a per-hit `load()` is a file access on every cast). In `start_run`, create `ability = Ability.new()`, set `ability.definition = load("res://ability/arcane_bolt.tres")`, and `add_child(ability)`. In `tick`, when the screen is closed, set `ability.origin = player.global_position` and `ability.tick(delta, spawner.get_children())`. Connect `ability.cast_fired` to `cast_at`, implemented as:
+
+`Projectile` moves its local `position` along a world-space direction, so it is only correct while its parent sits at the identity transform. `Main` is at the origin with no rotation or scale, so parenting there is the identity — keep it that way, and if a projectile ever needs to live under a transformed node, convert the direction into that frame first.
 
 ```gdscript
 func cast_at(origin: Vector3, target: Vector3, damage: float) -> void:
-	var projectile: Node3D = load("res://combat/projectile.tscn").instantiate()
+	var projectile: Node3D = PROJECTILE_SCENE.instantiate()
 	add_child(projectile)
 	projectile.launch(origin + Vector3.UP, target + Vector3.UP, damage)
 	var victim := _nearest_enemy(target, 2.0)
