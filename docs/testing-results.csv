@@ -10,3 +10,4 @@ task,date,commit,tests,red_passed,red_failed,defects,note
 9,2026-11-16,33ee977,51,49,2,1,"D13 range gate, cadence window, zero launch speed"
 10,2026-11-16,415a1ba,56,51,3,2,D14 double free; D15 death guards
 11,2026-11-16,117fd76,60,60,0,1,imbue statuses and family bonus read elements.json; heal-kind pinned after review
+12,2026-11-16,8473929,64,63,1,3,"D17 batch rate 4x; D18-D23 spawner pins; D24 ring flake at offset 5"

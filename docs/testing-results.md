@@ -17,7 +17,8 @@ One row per completed task: the cumulative passing count at that task's green HE
 | 9 | 2026-11-16 | `33ee977` | 51 | 49 passed / 2 failed | 1 | D13 range gate, cadence window, zero launch speed |
 | 10 | 2026-11-16 | `415a1ba` | 56 | 51 passed / 3 failed | 2 | D14 double free; D15 death guards |
 | 11 | 2026-11-16 | `117fd76` | 60 | 60 passed / 0 failed | 1 | imbue statuses and family bonus read elements.json; heal-kind pinned after review |
+| 12 | 2026-11-16 | `8473929` | 64 | 63 passed / 1 failed | 3 | D17 batch rate 4x; D18-D23 spawner pins; D24 ring flake at offset 5 |
 
-**11 tasks logged, 60 passing tests at the latest HEAD, 16 defects surfaced.**
+**12 tasks logged, 64 passing tests at the latest HEAD, 19 defects surfaced.**
 
 ![Testing progress](testing-progress.png)
