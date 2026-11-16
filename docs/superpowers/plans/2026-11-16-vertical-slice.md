@@ -2322,6 +2322,15 @@ func test_garbage_is_rejected_not_crashed() -> void:
 	var decoded := Snapshot.decode(PackedByteArray([1, 2, 3]))
 	assert_eq(decoded["ok"], false, "garbage rejected")
 	assert_true(decoded["error"] != "", "error text")
+	# Eight bytes of noise is exactly the minimum length, and on 4.7.2
+	# `bytes_to_var` decodes it silently to `true` - so the type guard, not the
+	# length guard, is what rejects it. Pin that specifically.
+	assert_eq(Snapshot.decode(PackedByteArray([1, 2, 3, 4, 5, 6, 7, 8]))["ok"], false, "noise is not a state")
+	var oversized := PackedByteArray()
+	oversized.resize(70000)
+	var refused := Snapshot.decode(oversized)
+	assert_eq(refused["ok"], false, "oversized refused")
+	assert_eq(str(refused["error"]), "Buffer too large.", "the size guard speaks")
 
 func test_empty_is_rejected() -> void:
 	assert_eq(Snapshot.decode(PackedByteArray())["ok"], false, "empty")
@@ -2378,21 +2387,28 @@ Expected: FAIL — `Snapshot` / `SessionModel` not defined.
 extends RefCounted
 class_name Snapshot
 
+const MAX_BYTES := 65536
+
 static func encode(state: Dictionary) -> PackedByteArray:
 	return var_to_bytes(state)
 
 static func decode(bytes: PackedByteArray) -> Dictionary:
 	if bytes.size() < 8:
 		return {"ok": false, "state": {}, "error": "Buffer too small."}
+	if bytes.size() > MAX_BYTES:
+		return {"ok": false, "state": {}, "error": "Buffer too large."}
 	var state: Variant = bytes_to_var(bytes)
 	if typeof(state) != TYPE_DICTIONARY:
 		return {"ok": false, "state": {}, "error": "Not a state dictionary."}
 	if not state.has("tick"):
 		return {"ok": false, "state": {}, "error": "State has no tick."}
+	var tick: Variant = state["tick"]
+	if not (tick is int or tick is float):
+		return {"ok": false, "state": {}, "error": "State tick is not a number."}
 	return {"ok": true, "state": state, "error": ""}
 ```
 
-`var_to_bytes` is Godot's tagged binary encoding, stable within a build — all the slice needs. The file notes that a shipped build must fence it behind a protocol version once players can run different builds.
+`var_to_bytes` is Godot's tagged binary encoding, stable within a build — all the slice needs. Two guards exist because the decoder is fed bytes from another machine: a size ceiling (a peer must not be able to make the host allocate), and a numeric `tick` check (a Dictionary that merely *has* a `tick` key is not a snapshot). Probed fact: on 4.7.2 `bytes_to_var([1,2,3,4,5,6,7,8])` returns the boolean `true` with **no error line**, so the type check is doing real work and the length check cannot stand in for it. The file notes that a shipped build must fence the codec behind a protocol version once players can run different builds.
 
 ```gdscript
 extends RefCounted
