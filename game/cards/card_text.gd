@@ -11,7 +11,8 @@ static func face(card: Dictionary) -> String:
 		"ability":
 			return "%s +%d levels" % [_ability_name(card), Rarity.ability_levels(card.get("rarity", 0))]
 		"imbue":
-			return "Imbue: " + str(card.get("element", ""))
+			var element := str(card.get("element", ""))
+			return "Imbue: " + (element if element != "" else "Unknown")
 		_:
 			var amount := Rarity.value_for(card)
 			if card.get("stat", "") in Rarity.DISCRETE_STATS:
@@ -23,7 +24,11 @@ static func detail(card: Dictionary, context: Dictionary) -> String:
 	if card.get("kind") != "stat":
 		return "%s · %s" % [face(card), scope]
 	var before: float = context.get("stat_total", 0.0)
+	if context.has("totals"):
+		before = context["totals"].get(card.get("stat", ""), before)
 	var after := before + Rarity.value_for(card)
+	if card.get("stat", "") in Rarity.DISCRETE_STATS:
+		return "%s · %s → %s · %s" % [face(card), fmt(before), fmt(after), scope]
 	return "%s · %s%% → %s%% · %s" % [face(card), fmt(before), fmt(after), scope]
 
 static func _ability_name(card: Dictionary) -> String:

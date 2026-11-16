@@ -22,6 +22,9 @@ func test_magnitude_ladder_is_linear() -> void:
 	assert_eq(Rarity.magnitude(0), 1.0, "common")
 	assert_eq(Rarity.magnitude(2), 3.0, "rare")
 	assert_eq(Rarity.magnitude(4), 5.0, "mythic")
+	var magnitudes := [1.0, 2.0, 3.0, 4.0, 5.0]
+	for i in magnitudes.size():
+		assert_eq(Rarity.magnitude(i), magnitudes[i], "magnitude " + str(i))
 
 func test_discrete_and_level_ladders() -> void:
 	assert_eq(Rarity.discrete(0), 1, "C reroll")
@@ -29,6 +32,12 @@ func test_discrete_and_level_ladders() -> void:
 	assert_eq(Rarity.discrete(4), 3, "M reroll")
 	assert_eq(Rarity.ability_levels(0), 1, "C levels")
 	assert_eq(Rarity.ability_levels(4), 5, "M levels")
+	var discrete := [1, 1, 2, 2, 3]
+	var levels := [1, 2, 3, 4, 5]
+	for i in discrete.size():
+		assert_eq(Rarity.discrete(i), discrete[i], "discrete " + str(i))
+	for i in levels.size():
+		assert_eq(Rarity.ability_levels(i), levels[i], "level " + str(i))
 
 func test_damage_typed_value_carries_the_125_bonus() -> void:
 	var card := {"kind": "stat", "stat": "Damage", "rarity": 2, "base": 6.0, "damage_typed": true}
@@ -45,3 +54,8 @@ func test_roll_is_deterministic_for_a_seeded_rng() -> void:
 	b.seed = 1234
 	for i in 20:
 		assert_eq(Rarity.roll(a, 0), Rarity.roll(b, 0), "same seed")
+	var c := RandomNumberGenerator.new()
+	c.seed = 99
+	var state_before := c.state
+	Rarity.roll(c, 0)
+	assert_true(c.state != state_before, "roll consumes the rng")

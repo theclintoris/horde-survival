@@ -6,6 +6,7 @@ const STAT_BASE := {"Damage": 6.0, "Cast Speed": 5.0, "Critical Damage": 12.0, "
 const DAMAGE_TYPED := ["Damage", "Critical Damage", "Critical Chance"]
 
 static func offers(state: Dictionary, rng: RandomNumberGenerator) -> Array[Dictionary]:
+	assert(STAT_POOL.size() >= 3)
 	var offers: Array[Dictionary] = []
 	var used_ids: Array[String] = []
 	var luck: int = state.get("luck", 0)

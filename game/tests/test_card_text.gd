@@ -9,14 +9,20 @@ func test_face_for_ability_uses_levels() -> void:
 
 func test_face_for_imbue_names_the_element() -> void:
 	assert_eq(CardText.face({"kind": "imbue", "element": "Fire"}), "Imbue: Fire")
+	assert_eq(CardText.face({"kind": "imbue"}), "Imbue: Unknown")
 
 func test_discrete_stat_face_is_whole_points() -> void:
 	var card := {"kind": "stat", "stat": "Reroll", "rarity": 4, "base": 1.0, "damage_typed": false}
 	assert_eq(CardText.face(card), "Reroll +3")
+	assert_eq(CardText.detail(card, {"stat_total": 4.0}), "Reroll +3 · 4 → 7 · applies to you")
 
 func test_detail_prints_before_and_after() -> void:
 	var card := {"kind": "stat", "stat": "Damage", "rarity": 2, "base": 6.0, "damage_typed": true, "scope": "self"}
 	assert_eq(CardText.detail(card, {"stat_total": 118.0}), "Damage +22.5% · 118% → 140.5% · applies to you")
+	var context := {"stat_total": 118.0, "totals": {"Damage": 118.0, "Exp Gain": 3.0}}
+	assert_eq(CardText.detail(card, context), "Damage +22.5% · 118% → 140.5% · applies to you")
+	var party_card := {"kind": "stat", "stat": "Exp Gain", "rarity": 1, "base": 5.0, "damage_typed": false, "scope": "party"}
+	assert_eq(CardText.detail(party_card, context), "Exp Gain +10% · 3% → 13% · party-wide")
 
 func test_detail_marks_party_scope() -> void:
 	var card := {"kind": "stat", "stat": "Exp Gain", "rarity": 1, "base": 5.0, "damage_typed": false, "scope": "party"}
