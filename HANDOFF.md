@@ -2111,13 +2111,13 @@ The owner's `~/.dsh/AGENTS.md` mandates the Superpowers skill collection. The ac
 **`subagent-driven-development`** (chosen by the owner at m02050: "lets do it via 1").
 
 - **WHERE THE WORK IS:** the plan is being executed task by task on branch `slice/vertical-slice` in the
-  repo at `D:\Deepseek Workspaces\horde survival`. Tasks 1–12 are complete and the suite is at
-  **`TESTS 64 passed 0 failed`** at `8473929`; Task 13 (paused card screen) is dispatched, Tasks 14–20
-  remain. Each task: brief → implementer subagent → verify the suite yourself → review subagent →
-  fix loop → ledger line in `.superpowers/sdd/2026-11-16-vertical-slice/progress.md` → append a row to
-  `docs/testing-results.csv` and re-run `tools/testing_report.py` (see `docs/testing-results.md` and
-  `docs/testing-progress.png`). Defects D1–D24 are logged in the ledger; every one was caught by a review,
-  an audit or an implementer refusing to improvise, never by a red suite.
+  repo at `D:\Deepseek Workspaces\horde survival`. Tasks 1–13 are complete and the suite is at
+  **`TESTS 68 passed 0 failed`** at `0c46807`; Tasks 14–20 remain. Each task: brief → implementer subagent →
+  verify the suite yourself → review subagent → fix loop → ledger line in
+  `.superpowers/sdd/2026-11-16-vertical-slice/progress.md` → append a row to `docs/testing-results.csv`
+  and re-run `tools/testing_report.py` (see `docs/testing-results.md` and `docs/testing-progress.png`).
+  Defects D1–D32 are logged in the ledger; every one was caught by a review, an audit or an implementer
+  refusing to improvise, never by a red suite.
 - **Three read-only plan audits have run** (before Tasks 4 and 13, plus a third pass on Task 13's own
   script). They are worth their cost: the first found ten defects including a Task 20 listing that would
   have shipped a run that never casts; the second found sixteen, including a shipped scene that never calls
@@ -2133,8 +2133,11 @@ The owner's `~/.dsh/AGENTS.md` mandates the Superpowers skill collection. The ac
 - **Test-strength traps found so far** (each shipped green before being pinned): a round-off within the
   epsilon, a constant result cap that hid which operand was clamped, ladder tests that checked indices 0/2/4
   only, a `roll()` that could always return the same index, `event_kind` that was only ever `"hit"`, a death
-  test that recorded a boolean, and a ring assertion whose offset let an origin-centred mutant pass ~6% of
-  runs. Ask of every test: what single deletion makes this fail, and with what exact message?
+  test that recorded a boolean, a ring assertion whose offset let an origin-centred mutant pass ~6% of runs,
+  a card screen whose `_process` could be deleted, a chooser test whose "safe" card sat first so `offers[0]`
+  passed as the chooser, and a boundary assertion that ticked 29.9 + 0.1 — which on 4.7.2 leaves +1.4e-15,
+  so neither `<=` nor `<` fired and the test proved nothing (use binary-exact ticks: 29.0 + 1.0).
+  Ask of every test: what single deletion makes this fail, and with what exact message?
 - **External hazard:** at 19:04:39 on 2026-11-16 an unknown process rewrote `game/combat/spawner.gd` with a
   character-level corruption; the reviewer detected and restored it. Always `git status` and re-run the
   suite before dispatching, and treat unexplained worktree writes as a hazard rather than your own mistake.
