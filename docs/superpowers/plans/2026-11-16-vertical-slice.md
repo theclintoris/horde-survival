@@ -2573,8 +2573,7 @@ func host(port: int) -> void:
 		return
 	var tree := Engine.get_main_loop() as SceneTree
 	tree.multiplayer.multiplayer_peer = peer
-	tree.multiplayer.peer_connected.connect(func(id): peer_joined.emit(id))
-	tree.multiplayer.peer_disconnected.connect(func(id): peer_left.emit(id))
+	_connect(tree)
 	_host = true
 
 func join(ip: String, port: int) -> void:
@@ -2584,17 +2583,62 @@ func join(ip: String, port: int) -> void:
 		return
 	var tree := Engine.get_main_loop() as SceneTree
 	tree.multiplayer.multiplayer_peer = peer
-	tree.multiplayer.connected_to_server.connect(func(): peer_joined.emit(tree.multiplayer.get_unique_id()))
-	tree.multiplayer.connection_failed.connect(func(): failed.emit("No host answered."))
-	tree.multiplayer.server_disconnected.connect(func(): peer_left.emit(1))
+	_connect(tree)
 	_host = false
+
+# Signals are connected by name, not by lambda, so `is_connected` can guard the
+# connection. A second `host()`/`join()` on the same tree otherwise logs
+# "Signal 'peer_connected' is already connected" - a warning this project treats
+# as a failure - and would double-emit `peer_joined`. The smoke test cannot catch
+# that because it connects exactly once; Task 20's boot path may call twice.
+func _connect(tree: SceneTree) -> void:
+	if not tree.multiplayer.peer_connected.is_connected(_on_peer_connected):
+		tree.multiplayer.peer_connected.connect(_on_peer_connected)
+	if not tree.multiplayer.peer_disconnected.is_connected(_on_peer_left):
+		tree.multiplayer.peer_disconnected.connect(_on_peer_left)
+	if not tree.multiplayer.connected_to_server.is_connected(_on_connected):
+		tree.multiplayer.connected_to_server.connect(_on_connected)
+	if not tree.multiplayer.connection_failed.is_connected(_on_connection_failed):
+		tree.multiplayer.connection_failed.connect(_on_connection_failed)
+	if not tree.multiplayer.server_disconnected.is_connected(_on_server_lost):
+		tree.multiplayer.server_disconnected.connect(_on_server_lost)
+
+func _on_peer_connected(id: int) -> void:
+	peer_joined.emit(id)
+
+func _on_peer_left(id: int) -> void:
+	peer_left.emit(id)
+
+func _on_connected() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	peer_joined.emit(tree.multiplayer.get_unique_id())
+
+func _on_connection_failed() -> void:
+	failed.emit("No host answered.")
+
+func _on_server_lost() -> void:
+	peer_left.emit(1)
 
 func close() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
-	if tree.multiplayer.multiplayer_peer != null:
-		tree.multiplayer.multiplayer_peer.close()
-	tree.multiplayer.multiplayer_peer = null
+	var api := tree.multiplayer
+	if api.multiplayer_peer != null:
+		api.multiplayer_peer.close()
+	api.multiplayer_peer = null
+	for connection in [
+		[api.peer_connected, _on_peer_connected],
+		[api.peer_disconnected, _on_peer_left],
+		[api.connected_to_server, _on_connected],
+		[api.connection_failed, _on_connection_failed],
+		[api.server_disconnected, _on_server_lost],
+	]:
+		var sig: Signal = connection[0]
+		if sig.is_connected(connection[1]):
+			sig.disconnect(connection[1])
+	_host = false
 ```
+
+Two things a reader should not "simplify": the connection guard (a double `host()` would otherwise log an already-connected warning and emit `peer_joined` twice) and `close()` clearing `multiplayer_peer` before the app quits (a live peer at exit prints ENet shutdown errors). Neither is covered by the smoke test, which connects exactly once - that is exactly why they are written down.
 
 - [ ] **Step 4: Re-run the smoke test through the transport class**
 
