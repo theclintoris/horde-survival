@@ -1107,7 +1107,7 @@ func test_camera_offset_is_isometric() -> void:
 
 - [ ] **Step 2: Run and confirm failure**
 
-Expected: FAIL — `res://player/wizard.tscn` cannot be loaded.
+Expected: FAIL — `CameraRig` is not declared in the current scope, and `res://player/wizard.tscn` cannot be loaded yet.
 
 - [ ] **Step 3: Implement `game/player/wizard.gd`**
 
@@ -1119,15 +1119,20 @@ const SPEED := 5.0
 
 var health := 100.0
 
-func move(direction: Vector2, _delta: float) -> void:
-	velocity = Vector3(direction.x, 0.0, direction.y) * SPEED
-	move_and_slide()
+func move(direction: Vector2, delta: float) -> void:
+	var planar := Vector3(direction.x, 0.0, direction.y)
+	velocity = planar * SPEED
+	var motion := planar * SPEED * delta
+	if is_inside_tree():
+		move_and_collide(motion)
+	else:
+		position += motion
 
 func take_damage(amount: float) -> void:
 	health = maxf(0.0, health - amount)
 ```
 
-`move_and_slide()` reads the physics delta itself, which is why the tests walk physics frames; the `_delta` parameter keeps the call site frame-independent for its own timers.
+`move_and_slide()` is the wrong primitive here, for two reasons the implementer verified on 4.7.2: it reads the engine's physics delta instead of the `delta` argument, so a 1/60 step moves by whatever the frame actually took; and it errors out and moves nothing when the body is not yet inside the tree, which is exactly the first call in the test. `move_and_collide(motion)` takes the motion explicitly, so the same arithmetic holds inside and outside the tree, and collision still applies once the arena exists. The `else` branch exists only because the test calls `move()` before the first frame.
 
 - [ ] **Step 4: Build the scene and the shaders**
 
