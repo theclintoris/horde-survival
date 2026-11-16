@@ -1677,6 +1677,7 @@ func test_dot_ticks_damage_the_enemy() -> void:
 	assert_almost_eq(at.health, 90.0, 0.001, "burn ticked")
 	at.tick_statuses(3.0)
 	assert_almost_eq(at.health, 70.0, 0.001, "only the 2 s it had left")
+	at.free()
 ```
 
 - [ ] **Step 2: Run and confirm failure**
@@ -1710,7 +1711,7 @@ Expected: `TESTS 60 passed 0 failed`.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add game/ability/imbue_effects.gd game/combat/enemy.gd game/tests/test_imbue_effects.gd
+git add game/ability/imbue_effects.gd game/ability/imbue_effects.gd.uid game/tests/test_imbue_effects.gd game/tests/test_imbue_effects.gd.uid
 git commit -m "feat: apply imbue statuses and family bonuses to enemy hits"
 ```
 
