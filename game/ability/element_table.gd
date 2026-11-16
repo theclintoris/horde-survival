@@ -14,7 +14,9 @@ static func load_from(path: String) -> ElementTable:
 	table.rules = JSON.parse_string(file.get_as_text())
 	return table
 
-func offered_elements(event_kinds: Array[String]) -> Array[String]:
+# `Array`, not `Array[String]`: a caller holding an untyped array would otherwise
+# abort at runtime with "does not have the same element type as the expected typed array argument".
+func offered_elements(event_kinds: Array) -> Array[String]:
 	var offered: Array[String] = []
 	for element in rules:
 		for kind in event_kinds:
@@ -27,4 +29,8 @@ func offered_elements(event_kinds: Array[String]) -> Array[String]:
 func effect(element: String, event_kind: String) -> Dictionary:
 	if not rules.has(element):
 		return {}
-	return rules[element].get(event_kind, {})
+	var per_element: Dictionary = rules[element]
+	if not per_element.has(event_kind):
+		return {}
+	var rule: Dictionary = per_element[event_kind]
+	return rule.duplicate(true)
