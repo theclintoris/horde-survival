@@ -1474,7 +1474,6 @@ func test_enemy_dies_at_zero() -> void:
 	enemy.take_damage(40.0)
 	await Engine.get_main_loop().process_frame
 	assert_true(died[0], "died emitted")
-	enemy.queue_free()
 
 func test_xp_curve() -> void:
 	assert_almost_eq(XpPool.xp_to_next(1), 10.0, 0.001, "L1")
@@ -1592,7 +1591,7 @@ func _die() -> void:
 	if not _alive:
 		return
 	_alive = false
-	died.emit(global_position)
+	died.emit(global_position if is_inside_tree() else position)
 	queue_free()
 
 func apply_status(name: String, duration: float, damage_per_second: float) -> void:
