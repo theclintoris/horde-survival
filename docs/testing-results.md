@@ -20,9 +20,10 @@ One row per completed task: the cumulative passing count at that task's green HE
 | 12 | 2026-11-16 | `8473929` | 64 | 63 passed / 1 failed | 3 | D17 batch rate 4x; D18-D23 spawner pins; D24 ring flake at offset 5 |
 | 13 | 2026-11-16 | `0c46807` | 68 | 64 passed / 1 failed | 8 | D25 stretched cards; D26 _process untested; D27 chooser order; D28 view identity; D29 bind masking; D30 bounds + 29.9/0.1 float trap; D31 rarity clamp; D32 rebind guard |
 | 14 | 2026-11-16 | `219d393` | 72 | 68 passed / 1 failed | 3 | build_state applied card totals; D34 card detail inherited stat_total; D35 stat overwrite untested; D36 second imbue untested; deck clamp still open |
-| 15 | 2026-11-16 | `ff1f6bc` | 79 | 72 passed / 2 failed | 1 | D33 numeric-tick guard had no test (found by self-mutation); codec refuses hostile bytes; no caller until phase 2 |
+| 15 | 2026-11-16 | `ff1f6bc` | 79 | 72 passed / 2 failed | 6 | state codec + session model; review round pinned five unfalsifiable guards, stale disconnect pick, negative index, late-join strand |
 | 16 | 2026-11-16 | `526037d` | 79 | 79 passed / 0 failed | 1 | ENet seam; engine has no SceneTree.multiplayer (get_multiplayer only); client gets duplicate connect+peer_connected(1) - dedupe guard added |
+| 17 | 2026-11-16 | `2d58d07` | 82 | 79 passed / 1 failed | 1 | host run loop; brief test let resolve-without-all-players pass - folded assertion keeps 82 |
 
-**16 tasks logged, 79 passing tests at the latest HEAD, 32 defects surfaced.**
+**17 tasks logged, 82 passing tests at the latest HEAD, 38 defects surfaced.**
 
 ![Testing progress](testing-progress.png)

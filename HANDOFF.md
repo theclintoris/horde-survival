@@ -2111,12 +2111,13 @@ The owner's `~/.dsh/AGENTS.md` mandates the Superpowers skill collection. The ac
 **`subagent-driven-development`** (chosen by the owner at m02050: "lets do it via 1").
 
 - **WHERE THE WORK IS:** the plan is being executed task by task on branch `slice/vertical-slice` in the
-  repo at `D:\Deepseek Workspaces\horde survival`. Tasks 1–14 are complete and the suite is at
-  **`TESTS 72 passed 0 failed`** at `219d393`; Tasks 15–20 remain. Each task: brief → implementer subagent →
+  repo at `D:\Deepseek Workspaces\horde survival`. Tasks 1–15 and 17 are complete and the suite is at
+  **`TESTS 82 passed 0 failed`** at `91b044a`; Tasks 18–20 remain (Task 16's transport is complete at
+  `526037d` and under review). Each task: brief → implementer subagent →
   verify the suite yourself → review subagent → fix loop → ledger line in
   `.superpowers/sdd/2026-11-16-vertical-slice/progress.md` → append a row to `docs/testing-results.csv`
   and re-run `tools/testing_report.py` (see `docs/testing-results.md` and `docs/testing-progress.png`).
-  Defects D1–D32 are logged in the ledger; every one was caught by a review, an audit or an implementer
+  Defects D1–D40 are logged in the ledger; every one was caught by a review, an audit or an implementer
   refusing to improvise, never by a red suite.
 - **SCOPE CHANGE — the first playable is single-player; co-op is phase 2** (owner, m03682). The plan's run
   loop is written around one player, one build and one ability, and the plan audit found no join step, so
