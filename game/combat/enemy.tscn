@@ -1,0 +1,34 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Shader" path="res://shaders/toon.gdshader" id="1_toon"]
+[ext_resource type="Shader" path="res://shaders/outline.gdshader" id="2_outline"]
+[ext_resource type="Script" path="res://combat/enemy.gd" id="3_enemy"]
+
+[sub_resource type="CapsuleMesh" id="CapsuleMesh_enemy"]
+radius = 0.5
+height = 1.6
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_toon"]
+shader = ExtResource("1_toon")
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_outline"]
+shader = ExtResource("2_outline")
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_enemy"]
+radius = 0.5
+height = 1.6
+
+[node name="Enemy" type="CharacterBody3D"]
+script = ExtResource("3_enemy")
+
+[node name="Mesh" type="MeshInstance3D" parent="."]
+mesh = SubResource("CapsuleMesh_enemy")
+material_override = SubResource("ShaderMaterial_toon")
+
+[node name="Outline" type="MeshInstance3D" parent="."]
+transform = Transform3D(1.03, 0, 0, 0, 1.03, 0, 0, 0, 1.03, 0, 0, 0)
+mesh = SubResource("CapsuleMesh_enemy")
+material_override = SubResource("ShaderMaterial_outline")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+shape = SubResource("CapsuleShape3D_enemy")
