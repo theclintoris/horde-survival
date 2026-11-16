@@ -6,6 +6,12 @@ const CARD_VIEW := preload("res://ui/card_view.tscn")
 var model: CardScreenModel = null
 
 func bind(new_model: CardScreenModel) -> void:
+	# Guard the rebind: connecting `_close` to the same signal twice logs
+	# "Signal 'picked' is already connected", and leaving the old model
+	# connected would tick a dead timer behind the live screen.
+	if model != null:
+		model.picked.disconnect(_close)
+		model.timed_out.disconnect(_close)
 	model = new_model
 	model.picked.connect(_close)
 	model.timed_out.connect(_close)

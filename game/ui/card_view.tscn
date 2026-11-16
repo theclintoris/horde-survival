@@ -4,6 +4,7 @@
 
 [node name="CardView" type="Control"]
 custom_minimum_size = Vector2(220, 120)
+size_flags_vertical = 4
 offset_right = 220.0
 offset_bottom = 120.0
 focus_mode = 2
