@@ -8,6 +8,11 @@ var _pending := false
 func add_player(id: int) -> void:
 	if not players.has(id):
 		players.append(id)
+		# A player who joins while the pause is open has not picked yet. Without
+		# a sentinel entry, resolved() can never see them and the host waits
+		# forever for a pick that the submit guard would refuse.
+		if _pending:
+			picks[id] = -1
 
 func remove_player(id: int) -> void:
 	players.erase(id)
@@ -20,6 +25,10 @@ func begin(_offers_by_player: Dictionary) -> void:
 	_pending = true
 
 func submit(id: int, card_index: int) -> bool:
+	# -1 is the "has not picked yet" sentinel, not a card. Accepting it would
+	# report success while leaving the pause permanently unresolved.
+	if card_index < 0:
+		return false
 	if not _pending or not picks.has(id) or int(picks[id]) != -1:
 		return false
 	picks[id] = card_index
