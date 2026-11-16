@@ -1917,8 +1917,10 @@ func test_choose_resolves_once() -> void:
 
 	# The screen must actually render the offers and wire them. A bind that
 	# draws nothing still auto-picks after 30 s, so every model test above
-	# would stay green on a screen the player cannot use.
-	var screen := CardScreen.new()
+	# would stay green on a screen the player cannot use. The scene is
+	# instantiated, not `CardScreen.new()`: the plain class carries no
+	# children, so `bind` would find no "Offers" node.
+	var screen: CardScreen = load("res://ui/card_screen.tscn").instantiate()
 	(Engine.get_main_loop() as SceneTree).root.add_child(screen)
 	var rendered := CardScreenModel.new()
 	var three: Array[Dictionary] = [{"id": "a"}, {"id": "b"}, {"id": "c"}]
@@ -2035,11 +2037,15 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 
 func show_detail() -> void:
+	var detail_label: Label = get_node("Detail")
 	detail_label.visible = true
 
 func hide_detail() -> void:
+	var detail_label: Label = get_node("Detail")
 	detail_label.visible = false
 ```
+
+The two detail toggles look the node up themselves: `bind`'s local `detail_label` is out of scope here, and a class-level `@onready` would never fire in the harness (see the note below).
 
 The two scenes must be built with exact node names, because the scripts reach them with `$`:
 
@@ -2093,7 +2099,7 @@ Expected: `TESTS 68 passed 0 failed`.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add game/ui/ game/tests/test_card_screen_model.gd
+git add game/ui/ game/tests/    # the .gd.uid companions are committed, not ignored
 git commit -m "feat: add paused card screen with 30s safe auto-pick"
 ```
 
