@@ -1907,19 +1907,13 @@ func _model() -> CardScreenModel:
 	return model
 
 func test_choose_resolves_once() -> void:
-	var model := _model()
-	var picked := []
-	model.picked.connect(func(card): picked.append(card))
-	assert_eq(model.choose(1), true, "first pick")
-	assert_eq(model.choose(2), false, "second pick ignored")
-	assert_eq(picked.size(), 1, "one signal")
-	assert_eq(picked[0]["id"], "b", "correct card")
-
-	# The screen must actually render the offers and wire them. A bind that
-	# draws nothing still auto-picks after 30 s, so every model test above
-	# would stay green on a screen the player cannot use. The scene is
-	# instantiated, not `CardScreen.new()`: the plain class carries no
-	# children, so `bind` would find no "Offers" node.
+	# The screen must render the offers and wire them. A bind that draws
+	# nothing still auto-picks after 30 s, so every model assertion below would
+	# stay green on a screen the player cannot use. This block runs FIRST: if
+	# `bind` crashes, the failure lands before any earlier assertion has
+	# counted, so the zero-assertion guard reddens the run instead of letting
+	# four passes mask it. The scene is instantiated, not `CardScreen.new()`:
+	# the bare class carries no "Offers" child.
 	var screen: CardScreen = load("res://ui/card_screen.tscn").instantiate()
 	(Engine.get_main_loop() as SceneTree).root.add_child(screen)
 	var rendered := CardScreenModel.new()
@@ -1929,29 +1923,62 @@ func test_choose_resolves_once() -> void:
 	var offers: HBoxContainer = screen.get_node("Offers")
 	assert_eq(offers.get_child_count(), 3, "one view per offer")
 	var first: CardView = offers.get_child(0)
+	var second: CardView = offers.get_child(1)
+	assert_eq(str(first.card.get("id", "")), "a", "first view bound to the first offer")
+	assert_eq(str(second.card.get("id", "")), "b", "second view bound to the second offer")
 	assert_true(first.pressed.get_connections().size() > 0, "a view press is wired")
 	screen.free()
 
-func test_timer_autopicks_at_thirty_seconds() -> void:
 	var model := _model()
+	var picked := []
+	model.picked.connect(func(card): picked.append(card))
+	assert_eq(model.choose(1), true, "first pick")
+	assert_eq(model.choose(2), false, "second pick ignored")
+	assert_eq(picked.size(), 1, "one signal")
+	assert_eq(picked[0]["id"], "b", "correct card")
+	assert_eq(_model().choose(-1), false, "negative index refused")
+	assert_eq(_model().choose(3), false, "past the end refused")
+
+func test_timer_autopicks_at_thirty_seconds() -> void:
+	# The scene, not just the model, must drive the timer: deleting
+	# `model.tick(delta)` from `_process` otherwise leaves every test green
+	# because nothing else calls `tick` on a real screen.
+	var screen: CardScreen = load("res://ui/card_screen.tscn").instantiate()
+	(Engine.get_main_loop() as SceneTree).root.add_child(screen)
+	var driven := CardScreenModel.new()
+	var one: Array[Dictionary] = [{"id": "only"}]
+	driven.open(one, {"ability_level": 3, "ability_count": 1, "slots": 4})
 	var auto := []
-	model.timed_out.connect(func(card): auto.append(card))
+	driven.timed_out.connect(func(card): auto.append(card))
+	screen.bind(driven)
+	screen._process(30.0)
+	assert_eq(auto.size(), 1, "screen drives the timer")
+	assert_true(driven.resolved, "resolved by the screen tick")
+	screen.free()
+
+	var model := _model()
+	var again := []
+	model.timed_out.connect(func(card): again.append(card))
 	model.tick(29.9)
-	assert_eq(auto.size(), 0, "not yet")
-	model.tick(0.2)
-	assert_eq(auto.size(), 1, "auto-picked")
+	assert_eq(again.size(), 0, "not yet")
+	model.tick(0.1)
+	assert_eq(again.size(), 1, "fires exactly at the boundary")
+	model.tick(1.0)
+	assert_eq(again.size(), 1, "and only once")
 	assert_true(model.resolved, "resolved")
 
 func test_autopick_uses_the_safe_chooser() -> void:
 	var model := CardScreenModel.new()
+	# The imbue is FIRST on purpose: with the safe card first, a guarded
+	# `offers[0]` is indistinguishable from the real chooser.
 	var offers: Array[Dictionary] = [
-		{"id": "s1", "kind": "stat", "stat": "Damage", "rarity": 0},
 		{"id": "i1", "kind": "imbue", "element": "Fire", "rarity": 4},
+		{"id": "s1", "kind": "stat", "stat": "Damage", "rarity": 0},
 	]
 	model.open(offers, {"ability_level": 3, "ability_count": 1, "slots": 4}, 1.0)
 	var auto := []
 	model.timed_out.connect(func(card): auto.append(card))
-	model.tick(2.0)
+	model.tick(1.0)
 	assert_eq(auto.size(), 1, "picked something")
 	assert_eq(auto[0]["id"], "s1", "never the imbue")
 
@@ -2023,8 +2050,12 @@ func bind(new_card: Dictionary, context: Dictionary) -> void:
 	var name_label: Label = get_node("Name")
 	var rarity_label: Label = get_node("Rarity")
 	var detail_label: Label = get_node("Detail")
+	var names := ["Common", "Uncommon", "Rare", "Legendary", "Mythic"]
+	# Clamp the index: a malformed card must not index past the ladder, and a
+	# raw dictionary `rarity` is not type-checked by GDScript.
+	var index := clampi(int(new_card.get("rarity", 0)), 0, names.size() - 1)
 	name_label.text = CardText.face(new_card)
-	rarity_label.text = ["Common", "Uncommon", "Rare", "Legendary", "Mythic"][int(new_card.get("rarity", 0))]
+	rarity_label.text = names[index]
 	detail_label.text = CardText.detail(new_card, context)
 	detail_label.visible = false
 
@@ -2049,7 +2080,7 @@ The two detail toggles look the node up themselves: `bind`'s local `detail_label
 
 The two scenes must be built with exact node names, because the scripts reach them with `$`:
 
-- `card_view.tscn`: root `Control` named `CardView` (`custom_minimum_size = Vector2(220, 120)`, `focus_mode = FOCUS_ALL`, `mouse_filter = STOP`) with three `Label` children named exactly `Name`, `Rarity`, `Detail` (the last one anchored below the first two and initially hidden). Connect `mouse_entered` and `focus_entered` to `show_detail`, and `mouse_exited` and `focus_exited` to `hide_detail` — all four now zero-argument, so each connection is valid. A callable that requires an argument cannot be connected to a signal that supplies none: Godot rejects the connection when the scene loads and the hover/focus path silently never binds.
+- `card_view.tscn`: root `Control` named `CardView` (`custom_minimum_size = Vector2(220, 120)`, `size_flags_vertical = 4` (SHRINK_CENTER — without it a Control in a full-rect `HBoxContainer` stretches to viewport height, measured at 220×1080), `focus_mode = FOCUS_ALL`, `mouse_filter = STOP`) with three `Label` children named exactly `Name`, `Rarity`, `Detail` (the last one anchored below the first two and initially hidden; all three use `mouse_filter = IGNORE` so clicks reach the card root). Connect `mouse_entered` and `focus_entered` to `show_detail`, and `mouse_exited` and `focus_exited` to `hide_detail` — all four now zero-argument, so each connection is valid. A callable that requires an argument cannot be connected to a signal that supplies none: Godot rejects the connection when the scene loads and the hover/focus path silently never binds.
 - `card_screen.tscn`: root `Control` named `CardScreen` (full rect, `process_mode = PROCESS_MODE_ALWAYS`, `mouse_filter = STOP`, a dark `ColorRect` child for the dim) with an `HBoxContainer` child named exactly `Offers`.
 
 **Neither script may use `@onready`.** The harness runs inside `SceneTree._initialize()`, where a node added to `root` reports `is_inside_tree() == false` (probed on 4.7.2), so `_ready` never fires and every `@onready` variable stays `null` — `bind` would then fail with a null access. `get_node("…")` works in that state (probed), so both scripts look their children up inside the method that uses them. At real runtime this costs three name lookups per card, which is irrelevant.
@@ -2063,6 +2094,12 @@ const CARD_VIEW := preload("res://ui/card_view.tscn")
 var model: CardScreenModel = null
 
 func bind(new_model: CardScreenModel) -> void:
+	# Guard the rebind: connecting `_close` to the same signal twice logs
+	# "Signal 'picked' is already connected", and leaving the old model
+	# connected would tick a dead timer behind the live screen.
+	if model != null:
+		model.picked.disconnect(_close)
+		model.timed_out.disconnect(_close)
 	model = new_model
 	model.picked.connect(_close)
 	model.timed_out.connect(_close)
