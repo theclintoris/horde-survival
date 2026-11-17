@@ -16,3 +16,6 @@ task,date,commit,tests,red_passed,red_failed,defects,note
 15,2026-11-16,ff1f6bc,79,72,2,6,"state codec + session model; review round pinned five unfalsifiable guards, stale disconnect pick, negative index, late-join strand"
 16,2026-11-16,526037d,79,79,0,1,"ENet seam; engine has no SceneTree.multiplayer (get_multiplayer only); client gets duplicate connect+peer_connected(1) - dedupe guard added"
 17,2026-11-16,2d58d07,82,79,1,1,"host run loop; brief test let resolve-without-all-players pass - folded assertion keeps 82"
+18,2026-11-18,9e269df,86,82,1,2,"D41-D42 combat integration: instance element rules, Lightning cap, distinct DoTs and Death threshold"
+19,2026-11-18,eaecf74,88,86,2,2,"D43-D44 queued XP drafts, pause and resume, all eight eligible imbues"
+20,2026-11-18,6909fbd,90,88,2,6,"D45-D50 playable solo arena; cap 60, 5:00 completion, boot probe and rendered performance checks"
