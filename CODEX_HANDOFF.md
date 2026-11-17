@@ -25,6 +25,17 @@ Expected test output is `TESTS 90 passed 0 failed` and `BOOT OK player=true abil
 
 Move with WASD, arrows or the left stick. Use the mouse or focus and confirm to choose a card. The 30-second timer picks a safe upgrade automatically. **F6** cycles eligible imbues in debug builds, including before Arcane Bolt level 10.
 
+## Windows executable
+
+Double-click `D:\Deepseek Workspaces\horde survival\builds\windows\HordeSurvival.exe`. This local Windows x64 release embeds its game data and excludes test scripts. The release uses the standard Godot 4.7.2 Windows export template. F6 is available when running a debug build from Godot.
+
+The executable booted and exited cleanly in a standalone headless smoke check. The binary is gitignored. To recreate it from the repo root with the matching Godot export templates installed, run the following.
+
+```powershell
+New-Item -ItemType Directory -Path builds/windows -Force | Out-Null
+godot --headless --path game --export-release "Windows Desktop"
+```
+
 ## Changes saved on the branch
 
 | Task | Implementation commit | Verification |

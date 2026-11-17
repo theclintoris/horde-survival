@@ -11,6 +11,10 @@ See [the current project handoff](../CODEX_HANDOFF.md) for verification and the 
 
 ## Run the game
 
+Double-click `builds/windows/HordeSurvival.exe` from the repository root. The Windows x64 release embeds the game data in the executable.
+
+To play directly from the Godot project, run:
+
 ```
 D:\GameDev\bin\godot.cmd --path "D:\Deepseek Workspaces\horde survival\game"
 ```
