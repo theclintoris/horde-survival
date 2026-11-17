@@ -26,10 +26,18 @@ func _build_offers() -> void:
 		box.add_child(view)
 		view.bind(model.offers[i], model.state)
 		view.pressed.connect(choose.bind(i))
+		if i == 0 and view.is_inside_tree():
+			view.grab_focus()
+	_update_countdown()
+
+func _update_countdown() -> void:
+	var countdown: Label = $Countdown
+	countdown.text = "Auto-pick in %d s" % ceili(maxf(0.0, model.seconds_left))
 
 func _process(delta: float) -> void:
 	if model != null:
 		model.tick(delta)
+		_update_countdown()
 
 func choose(index: int) -> void:
 	if model != null:

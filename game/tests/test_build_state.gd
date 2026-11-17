@@ -39,6 +39,10 @@ func test_ability_card_raises_level_and_clamps_at_fifteen() -> void:
 	assert_eq(int(ability_offer.get("new_level", 0)), 3 + Rarity.ability_levels(int(ability_offer["rarity"])), "new level is the current level plus the rolled rarity step")
 	fresh.apply(ability_offer)
 	assert_true(fresh.ability_level > 3, "applying the real offer raises the level")
+	fresh.ability_level = 14
+	var last_upgrade := CardDeck.offers(fresh.as_context(), rng)[0]
+	assert_eq(last_upgrade["new_level"], 15, "the deck also caps upgrades")
+	assert_eq(CardText.face(last_upgrade), "Arcane Bolt +1 level", "the card prints the actual increase")
 
 func test_imbue_card_sets_the_element() -> void:
 	var build := BuildState.new()

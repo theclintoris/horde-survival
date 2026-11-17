@@ -12,5 +12,6 @@ func attach_to(target: Node3D) -> void:
 	var camera: Camera3D = get_node_or_null("Camera3D")
 	if camera == null or target == null:
 		return
+	global_position = target.global_position
 	camera.position = offset_for(PITCH_DEG, DISTANCE)
 	camera.look_at(target.global_position, Vector3.UP)

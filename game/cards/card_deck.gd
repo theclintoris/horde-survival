@@ -15,6 +15,7 @@ static func offers(state: Dictionary, rng: RandomNumberGenerator, event_kinds: A
 		var ability_card := _roll({"id": "ability_arcane_bolt", "kind": "ability", "ability_id": "arcane_bolt"}, luck, rng)
 		ability_card["replaces"] = "arcane_bolt"
 		ability_card["new_level"] = mini(level + Rarity.ability_levels(int(ability_card["rarity"])), 15)
+		ability_card["levels_gained"] = int(ability_card["new_level"]) - level
 		offers.append(ability_card)
 		used_ids.append(ability_card["id"])
 	if level >= 10 and str(state.get("imbue", "")) == "":

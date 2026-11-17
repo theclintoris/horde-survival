@@ -5,22 +5,33 @@ signal cast_fired(origin: Vector3, target: Vector3, damage: float)
 
 var definition: AbilityDef
 var level := 1
-var imbue := ""
 var origin := Vector3.ZERO
 var casts := 0
 var last_target := Vector3.ZERO
 var last_damage := 0.0
+var cast_speed_multiplier := 1.0
+var character_dps := 0.0
+var damage_bonus := 0.0
+var crit_chance := 0.0
+var crit_damage := 0.0
 var _cooldown := 0.0
+var _rng := RandomNumberGenerator.new()
 
 func tick(delta: float, enemies: Array) -> void:
 	_cooldown = maxf(0.0, _cooldown - minf(delta, 0.10))
-	var target := _nearest(enemies)
-	if target == null or _cooldown > 0.0:
+	if _cooldown > 0.0:
 		return
-	_cooldown = definition.cadence
+	var target := _nearest(enemies)
+	if target == null:
+		return
+	var cadence := definition.cadence / cast_speed_multiplier
+	_cooldown = cadence
 	casts += 1
 	last_target = _position_of(target)
-	last_damage = DamageModel.ability_base(definition.base_1, level)
+	var base := DamageModel.ability_base(definition.base_1, level)
+	last_damage = DamageModel.hit(character_dps, cadence, base, damage_bonus, 0.0)
+	if _rng.randf() < clampf(crit_chance, 0.0, DamageModel.CRIT_CAP):
+		last_damage *= 2.0 + crit_damage
 	cast_fired.emit(origin, last_target, last_damage)
 
 func _position_of(node: Node3D) -> Vector3:

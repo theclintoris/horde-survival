@@ -44,6 +44,7 @@ func test_light_hits_undead_harder() -> void:
 	assert_almost_eq(third.health, 100.0, 0.001, "limited to two chains")
 	assert_almost_eq(far.health, 100.0, 0.001, "outside six metres")
 	assert_eq(result["statuses"].size(), 0, "no status")
+	assert_eq(result["chain_targets"], [first.position, second.position], "chain visuals use the actual targets")
 	host.free()
 
 func test_fire_applies_burn() -> void:
@@ -60,6 +61,14 @@ func test_fire_applies_burn() -> void:
 	poisoned.tick_statuses(8.0)
 	assert_almost_eq(poisoned.health, 74.0, 0.001, "poison uses its own damage and duration")
 	poisoned.free()
+
+	var marked := _enemy()
+	for element: String in ["Water", "Acid", "Ice"]:
+		CombatWiring.resolve_hit(marked, 10.0, element, "hit")
+	assert_eq(marked.statuses, ["soaked", "corroded", "chilled"], "nondamaging effects each track a distinct status")
+	marked.tick_statuses(3.0)
+	assert_eq(marked.statuses, ["soaked", "corroded"], "chill expires on schedule")
+	marked.free()
 
 	# End to end: the build's imbue must travel through Ability.cast_fired into
 	# Main.cast_at and out through resolve_hit. The literal-element assertions

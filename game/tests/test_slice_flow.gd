@@ -1,0 +1,54 @@
+extends TestCase
+
+func _arena() -> Main:
+	var tree := Engine.get_main_loop() as SceneTree
+	var packed := load("res://scenes/arena.tscn") as PackedScene
+	if packed == null:
+		return null
+	var main := packed.instantiate() as Main
+	tree.root.add_child(main)
+	await tree.process_frame
+	return main
+
+func test_run_finishes_at_five_minutes() -> void:
+	var main := await _arena()
+	assert_true(main != null, "the default arena loads")
+	if main == null:
+		return
+	assert_true(main.player != null, "the arena starts itself")
+	var finished := [0]
+	main.run_finished.connect(func(): finished[0] += 1)
+	main.build.ability_level = 5
+	main.tick(0.016)
+	assert_eq(main.ability.level, 5, "the build is the source of truth for ability level")
+	main.clock.time = RunClock.SLICE_END - 0.05
+	main.tick(0.10)
+	main.tick(0.10)
+	assert_eq(finished[0], 1, "run finished once")
+	assert_eq(main.clock.time, RunClock.SLICE_END, "the clock stays at 5:00")
+	assert_eq(main.get_tree().paused, true, "the arena freezes")
+	main.get_tree().paused = false
+	main.free()
+
+func test_kill_grants_xp() -> void:
+	var main := await _arena()
+	assert_true(main != null, "the default arena loads")
+	if main == null:
+		return
+	var enemy := Enemy.new()
+	enemy.position = Vector3(1.0, 0.0, 0.0)
+	enemy.health = 1.0
+	enemy.died.connect(main.spawner.enemy_died.emit)
+	main.spawner.add_child(enemy)
+	main.ability.cast_fired.emit(Vector3.ZERO, enemy.position, 10.0)
+	assert_almost_eq(main.xp.experience, 1.0, 0.001, "a lethal cast earns one XP")
+	assert_almost_eq(main.kill_rate(), 0.2, 0.001, "kill contributes to current spawn rate")
+	main.grant_xp(4.0)
+	var draft := main.screen
+	main.player.take_damage(main.player.health)
+	assert_eq(main.screen, null, "defeat dismisses an open draft")
+	draft.tick(30.0)
+	assert_eq(main.hud.result_title.text, "Wizard defeated", "zero health ends the solo run")
+	assert_true(main.get_tree().paused, "defeat stops the arena")
+	main.get_tree().paused = false
+	main.free()

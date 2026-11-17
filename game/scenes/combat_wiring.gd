@@ -13,29 +13,34 @@ static func resolve_hit(foe: Enemy, base_damage: float, element: String, event_k
 	damage *= ImbueEffects.damage_multiplier(element, event_kind, foe.family)
 	for status in ImbueEffects.statuses(element, event_kind):
 		applied.append(status)
-		foe.apply_status(status, float(rule.get("duration", 3.0)), float(rule.get("damage", 0.0)))
+		foe.apply_status(status, float(rule.get("duration", 3.0)), float(rule.get("damage", 0.0)), rule)
 	foe.take_damage(damage)
 
 	if rule.has("chains"):
-		_chain(foe, int(rule["chains"]), damage * float(rule["damage"]))
+		var targets := _chain(foe, int(rule["chains"]), damage * float(rule["damage"]))
+		return {"damage": damage, "statuses": applied, "chain_targets": targets}
 	elif rule.has("execute_threshold") and foe.health > 0.0 and foe.max_health > 0.0:
 		if foe.health / foe.max_health < float(rule["execute_threshold"]):
 			foe.take_damage(foe.health)
 	return {"damage": damage, "statuses": applied}
 
-static func _chain(center: Enemy, remaining: int, damage: float) -> void:
+static func _chain(center: Enemy, remaining: int, damage: float) -> Array[Vector3]:
+	var targets: Array[Vector3] = []
 	var parent := center.get_parent()
 	if parent == null:
-		return
+		return targets
 	var here := _position_of(center)
 	for sibling in parent.get_children():
 		if remaining <= 0:
 			break
 		var other := sibling as Enemy
 		if other != null and other != center and other.health > 0.0:
-			if _position_of(other).distance_squared_to(here) <= CHAIN_RADIUS * CHAIN_RADIUS:
+			var target := _position_of(other)
+			if target.distance_squared_to(here) <= CHAIN_RADIUS * CHAIN_RADIUS:
+				targets.append(target)
 				other.take_damage(damage)
 				remaining -= 1
+	return targets
 
 static func _position_of(node: Node3D) -> Vector3:
 	return node.global_position if node.is_inside_tree() else node.position

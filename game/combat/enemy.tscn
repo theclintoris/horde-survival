@@ -10,6 +10,7 @@ height = 1.6
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_toon"]
 shader = ExtResource("1_toon")
+shader_parameter/albedo = Vector3(0.78, 0.34, 0.31)
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_outline"]
 shader = ExtResource("2_outline")

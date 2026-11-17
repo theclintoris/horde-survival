@@ -10,7 +10,7 @@ func _main() -> Main:
 
 func test_level_up_pauses_and_opens_a_screen() -> void:
 	var main := await _main()
-	main.grant_xp(28.0)
+	main.grant_xp(14.0)
 	var tree := main.get_tree()
 	assert_eq(tree.paused, true, "tree paused")
 	assert_eq(main.clock.paused, true, "run clock paused")
@@ -36,7 +36,7 @@ func test_level_up_pauses_and_opens_a_screen() -> void:
 func test_pick_applies_and_resumes_once() -> void:
 	var main := await _main()
 	var before := main.build.ability_level
-	main.grant_xp(10.0)
+	main.grant_xp(5.0)
 	var model := main.screen
 	var expected := int(model.offers[0]["new_level"])
 	var view := main.get_children().filter(func(child): return child is CardScreen)[0] as CardScreen

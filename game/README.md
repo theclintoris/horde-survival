@@ -1,6 +1,8 @@
 # Horde Survival Slice
 
-Two-player Godot 4.7.2 GDScript vertical slice.
+Five-minute single-player Godot 4.7.2 vertical slice. Move the wizard and survive while Arcane Bolt auto-casts at nearby enemies. Enemy kills earn XP and pause the run for a choice of three upgrades. Arcane Bolt can earn an element from ability level 10 onwards.
+
+See [the current project handoff](../CODEX_HANDOFF.md) for verification and the next milestone.
 
 ## Toolchain
 
@@ -12,6 +14,10 @@ Two-player Godot 4.7.2 GDScript vertical slice.
 ```
 D:\GameDev\bin\godot.cmd --path "D:\Deepseek Workspaces\horde survival\game"
 ```
+
+Move with WASD, the arrow keys, or the left stick. Select cards with the mouse or focus a card and confirm. A draft auto-picks after 30 seconds. Select **Play again** after the run ends to restart.
+
+In a debug build, **F6** cycles through the eight imbues for quick playtesting.
 
 ## Run the tests
 
@@ -31,15 +37,15 @@ error after the first assertion still aborts the body silently.
 
 ## Boot check
 
-The boot check loads the project, runs 120 frames and quits; it must exit 0.
+The boot probe loads the configured main scene, waits for the run to start, and verifies the wizard, ability, spawner and HUD. It prints `BOOT OK player=true ability=true spawner=true hud=true` on success.
 
 ```
-D:\GameDev\bin\godot.cmd --headless --path "D:\Deepseek Workspaces\horde survival\game" --quit-after 120
+D:\GameDev\bin\godot.cmd --headless --path game --script res://tests/boot_check.gd
 ```
 
 ## Two-process smoke test (networking)
 
-`ENetMultiplayerPeer` needs two real processes, so this is not part of the unit suite. Run one command in each of two windows: the host listens for 8 s, and the client must start inside that window. The client joins `127.0.0.1` on port 9911.
+These scripts test the standalone phase 2 transport. Start two processes on the same machine. The first listens on port 9911 for 8 seconds and the second joins `127.0.0.1`.
 
 Window 1 — host:
 
@@ -65,4 +71,5 @@ The real host reads its room code aloud; for the smoke address and port, `RoomCo
 
 - `tests/run_all.gd` — discovers `res://tests/test_*.gd`, runs every `test_*` method, reports and exits.
 - `tests/test_case.gd` — `TestCase` base class with `assert_eq`, `assert_true`, `assert_almost_eq` and a `failures` list.
+- `tests/boot_check.gd` verifies the project entry scene and the assembled run.
 - `tests/smoke_host.gd` / `tests/smoke_client.gd` — standalone two-process networking smoke scripts (see above); the runner ignores them because they are not named `test_*` and define no `test_*` methods.

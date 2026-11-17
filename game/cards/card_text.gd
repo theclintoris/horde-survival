@@ -1,6 +1,17 @@
 extends RefCounted
 class_name CardText
 
+const IMBUE_DETAILS := {
+	"Acid": "Marks enemies with corrosion.",
+	"Death": "Executes enemies left below 10% health.",
+	"Fire": "Burns enemies for damage over time.",
+	"Ice": "Slows enemy movement and attacks.",
+	"Light": "Deals 50% more damage to undead.",
+	"Lightning": "Chains to up to two nearby enemies.",
+	"Poison": "Applies stacking damage over time.",
+	"Water": "Soaks enemies hit by the bolt.",
+}
+
 static func fmt(value: float) -> String:
 	if is_equal_approx(value, roundf(value)):
 		return str(int(roundf(value)))
@@ -9,7 +20,9 @@ static func fmt(value: float) -> String:
 static func face(card: Dictionary) -> String:
 	match card.get("kind", "stat"):
 		"ability":
-			return "%s +%d levels" % [_ability_name(card), Rarity.ability_levels(card.get("rarity", 0))]
+			var levels := int(card.get("levels_gained", Rarity.ability_levels(card.get("rarity", 0))))
+			var unit := "level" if levels == 1 else "levels"
+			return "%s +%d %s" % [_ability_name(card), levels, unit]
 		"imbue":
 			var element := str(card.get("element", ""))
 			return "Imbue: " + (element if element != "" else "Unknown")
@@ -21,8 +34,10 @@ static func face(card: Dictionary) -> String:
 
 static func detail(card: Dictionary, context: Dictionary) -> String:
 	var scope := "party-wide" if card.get("scope", "self") == "party" else "applies to you"
-	if card.get("kind") != "stat":
-		return "%s · %s" % [face(card), scope]
+	if card.get("kind") == "imbue":
+		return IMBUE_DETAILS.get(card.get("element", ""), "%s · %s" % [face(card), scope])
+	if card.get("kind") == "ability":
+		return "Level %d → %d · %s" % [context.get("ability_level", 1), card.get("new_level", 1), scope] if card.has("new_level") else "%s · %s" % [face(card), scope]
 	var before: float = context.get("stat_total", 0.0)
 	# `totals` is the whole map, so an absent stat means the build holds none of it -
 	# not that it holds whatever `stat_total` (one hardcoded stat) happens to be.

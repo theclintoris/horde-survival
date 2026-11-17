@@ -1,8 +1,14 @@
-extends Node
+extends Node3D
 class_name Main
 
 signal run_finished
 
+const ARENA_LIMIT := 19.0
+const WIZARD_DAMAGE := 100.0
+const BASE_CRIT_CHANCE := 0.05
+const SLICE_XP_SCALE := 0.5
+
+const HUD_SCENE := preload("res://ui/hud.tscn")
 const PROJECTILE_SCENE := preload("res://combat/projectile.tscn")
 const CARD_SCREEN_SCENE := preload("res://ui/card_screen.tscn")
 const ENEMY_SCENE := preload("res://combat/enemy.tscn")
@@ -12,23 +18,30 @@ const ABILITY_RESOURCE := preload("res://ability/arcane_bolt.tres")
 
 var clock := RunClock.new()
 var spawner: Spawner = null
-var xp := XpPool.new()
+var xp := XpPool.new(SLICE_XP_SCALE)
 var build := BuildState.new()
-var player: CharacterBody3D = null
+var player: Wizard
 var kill_times: Array[float] = []
 var _finished := false
 var ability: Ability = null
 var screen: CardScreenModel = null
 var rng := RandomNumberGenerator.new()
-var rig: Node3D = null
+var rig: CameraRig
+var hud: Hud
 var _rig_attached := false
 var _pending_drafts := 0
+var _card_view: CardScreen
+var _kills := 0
+var _debug_element_index := -1
+
+func _ready() -> void:
+	start_run()
 
 func start_run() -> void:
 	if spawner != null:
 		return
 	clock = RunClock.new()
-	xp = XpPool.new()
+	xp = XpPool.new(SLICE_XP_SCALE)
 	build = BuildState.new()
 	kill_times.clear()
 	_finished = false
@@ -39,6 +52,8 @@ func start_run() -> void:
 	spawner.enemy_died.connect(on_enemy_died)
 	add_child(spawner)
 	player = WIZARD_SCENE.instantiate()
+	player.arena_limit = ARENA_LIMIT
+	player.defeated.connect(_finish.bind(false))
 	add_child(player)
 	rig = RIG_SCENE.instantiate()
 	add_child(rig)
@@ -46,21 +61,65 @@ func start_run() -> void:
 	ability.definition = ABILITY_RESOURCE
 	ability.cast_fired.connect(cast_at)
 	add_child(ability)
+	hud = HUD_SCENE.instantiate()
+	add_child(hud)
+	hud.bind(clock, xp, player, build)
+	hud.restart_requested.connect(_restart)
+	_sync_build_stats()
 
-func _process(delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	tick(delta)
 
 func tick(delta: float) -> void:
-	clock.advance(delta)
-	if screen != null or player == null:
+	if _finished or clock.paused or player == null:
 		return
-	if not _rig_attached and player.is_inside_tree():
-		_rig_attached = true
-		rig.attach_to(player)
+	clock.advance(delta)
+	if clock.time >= RunClock.SLICE_END:
+		clock.time = RunClock.SLICE_END
+		_finish(true)
+		return
+
 	spawner.tick(delta, kill_rate(), clock.paused, HpRamp.at(clock.time), player)
-	player.move(Vector2(cos(clock.time * 0.4), sin(clock.time * 0.4)), delta)
+	var movement := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	player.move(movement, minf(delta, RunClock.MAX_STEP))
+	if player.is_inside_tree():
+		rig.global_position = player.global_position
+		if not _rig_attached:
+			rig.attach_to(player)
+			_rig_attached = true
+
+	ability.level = build.ability_level
 	ability.origin = player.global_position if player.is_inside_tree() else player.position
 	ability.tick(delta, spawner.get_children())
+
+func _finish(survived: bool) -> void:
+	if _finished:
+		return
+	_finished = true
+	if is_instance_valid(_card_view):
+		_card_view.hide()
+		_card_view.queue_free()
+		_card_view = null
+	screen = null
+	_pending_drafts = 0
+	clock.pause()
+	get_tree().paused = true
+	hud.show_result(survived, _kills)
+	run_finished.emit()
+
+func _restart() -> void:
+	var tree := get_tree()
+	if tree.reload_current_scene() == OK:
+		tree.paused = false
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if OS.is_debug_build() and event.is_pressed() and not event.is_echo() and event.keycode == KEY_F6:
+		var elements := ImbueEffects.offered_elements(ability.definition.event_kinds)
+		if elements.is_empty():
+			return
+		_debug_element_index = (_debug_element_index + 1) % elements.size()
+		build.imbue = elements[_debug_element_index]
+		get_viewport().set_input_as_handled()
 
 func kill_rate() -> float:
 	var window := 5.0
@@ -71,11 +130,16 @@ func kill_rate() -> float:
 	return float(recent) / window
 
 func on_enemy_died(_position: Vector3) -> void:
+	if _finished:
+		return
+	_kills += 1
 	kill_times.append(clock.time)
 	grant_xp(1.0)
 	kill_times.assign(kill_times.filter(func(stamp): return clock.time - stamp <= 5.0))
 
 func grant_xp(amount: float) -> void:
+	if _finished:
+		return
 	_pending_drafts += xp.add(amount)
 	if _pending_drafts > 0 and screen == null:
 		open_level_up()
@@ -89,15 +153,19 @@ func open_level_up() -> void:
 	screen.open(CardDeck.offers(context, rng, ability.definition.event_kinds), context)
 	screen.picked.connect(_apply_and_resume)
 	screen.timed_out.connect(_apply_and_resume)
-	var view: CardScreen = CARD_SCREEN_SCENE.instantiate()
-	add_child(view)
-	view.bind(screen)
+	_card_view = CARD_SCREEN_SCENE.instantiate()
+	add_child(_card_view)
+	_card_view.bind(screen)
 	clock.pause()
 	get_tree().paused = true
 
 func _apply_and_resume(card: Dictionary) -> void:
+	if _finished:
+		return
+	_card_view = null
 	if not card.is_empty():
 		build.apply(card)
+		_sync_build_stats()
 	screen = null
 	if _pending_drafts > 0:
 		open_level_up()
@@ -105,14 +173,32 @@ func _apply_and_resume(card: Dictionary) -> void:
 		clock.resume()
 		get_tree().paused = false
 
+func _sync_build_stats() -> void:
+	player.speed_multiplier = 1.0 + build.stat_total("Move Speed") / 100.0
+	player.set_max_health(Wizard.BASE_HEALTH * (1.0 + build.stat_total("Max HP") / 100.0))
+	ability.cast_speed_multiplier = 1.0 + build.stat_total("Cast Speed") / 100.0
+	ability.character_dps = DamageModel.char_dps(WIZARD_DAMAGE)
+	ability.damage_bonus = build.stat_total("Damage") / 100.0
+	ability.crit_chance = BASE_CRIT_CHANCE + build.stat_total("Critical Chance") / 100.0
+	ability.crit_damage = build.stat_total("Critical Damage") / 100.0
+
 func cast_at(origin: Vector3, target: Vector3, damage: float) -> void:
+	if _finished:
+		return
+	_draw_bolt(origin, target, damage)
+	# The projectile is visual. Resolve the auto-targeted hit at cast time.
+	var victim := _nearest_enemy(target, 2.0)
+	if victim == null:
+		return
+	var result := CombatWiring.resolve_hit(victim, damage, build.imbue, "hit")
+	for chained_target: Vector3 in result.get("chain_targets", []):
+		_draw_bolt(target, chained_target, damage)
+
+func _draw_bolt(origin: Vector3, target: Vector3, damage: float) -> void:
 	var projectile: Projectile = PROJECTILE_SCENE.instantiate()
 	add_child(projectile)
 	projectile.launch(origin + Vector3.UP, target + Vector3.UP, damage)
-	# The projectile is visual. Resolve the auto-targeted hit at cast time.
-	var victim := _nearest_enemy(target, 2.0)
-	if victim != null:
-		CombatWiring.resolve_hit(victim, damage, build.imbue, "hit")
+	projectile.tint(build.imbue)
 
 func _nearest_enemy(where: Vector3, radius: float) -> Node:
 	var best: Node = null

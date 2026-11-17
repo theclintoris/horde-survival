@@ -1,12 +1,17 @@
-extends Control
+extends Panel
 class_name CardView
 
 signal pressed
 
 var card: Dictionary = {}
+var _hovered := false
+var _panel: StyleBoxFlat
 
 func bind(new_card: Dictionary, context: Dictionary) -> void:
 	card = new_card
+	if _panel == null:
+		_panel = get_theme_stylebox("panel").duplicate() as StyleBoxFlat
+		add_theme_stylebox_override("panel", _panel)
 	var name_label: Label = get_node("Name")
 	var rarity_label: Label = get_node("Rarity")
 	var detail_label: Label = get_node("Detail")
@@ -27,10 +32,17 @@ func _gui_input(event: InputEvent) -> void:
 		pressed.emit()
 		accept_event()
 
-func show_detail() -> void:
-	var detail_label: Label = get_node("Detail")
-	detail_label.visible = true
+func _on_mouse_entered() -> void:
+	_hovered = true
+	_update_detail()
 
-func hide_detail() -> void:
-	var detail_label: Label = get_node("Detail")
-	detail_label.visible = false
+func _on_mouse_exited() -> void:
+	_hovered = false
+	_update_detail()
+
+func _update_detail() -> void:
+	var detail_label: Label = $Detail
+	var active := _hovered or has_focus()
+	detail_label.visible = active
+	if _panel != null:
+		_panel.border_color = Color(0.47, 0.84, 0.88) if active else Color(0.27, 0.42, 0.46)
