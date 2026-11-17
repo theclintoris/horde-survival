@@ -30,7 +30,7 @@ func _nearest(enemies: Array) -> Node3D:
 	var best: Node3D = null
 	var best_distance := definition.range_m * definition.range_m
 	for enemy in enemies:
-		if not (enemy is Node3D):
+		if not (enemy is Node3D) or enemy.is_queued_for_deletion():
 			continue
 		var distance: float = _position_of(enemy).distance_squared_to(origin)
 		if distance <= best_distance:
