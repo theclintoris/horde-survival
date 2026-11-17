@@ -4,6 +4,7 @@ class_name Main
 signal run_finished
 
 const PROJECTILE_SCENE := preload("res://combat/projectile.tscn")
+const CARD_SCREEN_SCENE := preload("res://ui/card_screen.tscn")
 const ENEMY_SCENE := preload("res://combat/enemy.tscn")
 const WIZARD_SCENE := preload("res://player/wizard.tscn")
 const RIG_SCENE := preload("res://player/camera_rig.tscn")
@@ -21,6 +22,7 @@ var screen: CardScreenModel = null
 var rng := RandomNumberGenerator.new()
 var rig: Node3D = null
 var _rig_attached := false
+var _pending_drafts := 0
 
 func start_run() -> void:
 	if spawner != null:
@@ -30,6 +32,7 @@ func start_run() -> void:
 	build = BuildState.new()
 	kill_times.clear()
 	_finished = false
+	_pending_drafts = 0
 	_rig_attached = false
 	spawner = Spawner.new()
 	spawner.enemy_scene = ENEMY_SCENE
@@ -69,8 +72,38 @@ func kill_rate() -> float:
 
 func on_enemy_died(_position: Vector3) -> void:
 	kill_times.append(clock.time)
-	xp.add(1.0)
+	grant_xp(1.0)
 	kill_times.assign(kill_times.filter(func(stamp): return clock.time - stamp <= 5.0))
+
+func grant_xp(amount: float) -> void:
+	_pending_drafts += xp.add(amount)
+	if _pending_drafts > 0 and screen == null:
+		open_level_up()
+
+func open_level_up() -> void:
+	if screen != null or _pending_drafts <= 0:
+		return
+	_pending_drafts -= 1
+	var context := build.as_context()
+	screen = CardScreenModel.new()
+	screen.open(CardDeck.offers(context, rng, ability.definition.event_kinds), context)
+	screen.picked.connect(_apply_and_resume)
+	screen.timed_out.connect(_apply_and_resume)
+	var view: CardScreen = CARD_SCREEN_SCENE.instantiate()
+	add_child(view)
+	view.bind(screen)
+	clock.pause()
+	get_tree().paused = true
+
+func _apply_and_resume(card: Dictionary) -> void:
+	if not card.is_empty():
+		build.apply(card)
+	screen = null
+	if _pending_drafts > 0:
+		open_level_up()
+	else:
+		clock.resume()
+		get_tree().paused = false
 
 func cast_at(origin: Vector3, target: Vector3, damage: float) -> void:
 	var projectile: Projectile = PROJECTILE_SCENE.instantiate()

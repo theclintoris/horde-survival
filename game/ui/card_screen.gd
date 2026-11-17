@@ -36,4 +36,5 @@ func choose(index: int) -> void:
 		model.choose(index)
 
 func _close(_card: Dictionary) -> void:
+	hide()
 	queue_free()

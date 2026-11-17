@@ -49,6 +49,21 @@ func test_imbue_card_sets_the_element() -> void:
 	build.apply({"kind": "imbue", "element": "Fire"})
 	assert_eq(build.imbue, "Death", "the first imbue survives a second one")
 
+	# Every compatible element can appear in a real draft.
+	var fresh := BuildState.new()
+	fresh.ability_level = 10
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 42
+	var seen: Dictionary = {}
+	for i in 64:
+		for card in CardDeck.offers(fresh.as_context(), rng):
+			if card["kind"] == "imbue":
+				seen[card["element"]] = true
+	assert_eq(seen.size(), 8, "all eight Arcane Bolt imbues can be drafted")
+	fresh.ability_level = 9
+	for card in CardDeck.offers(fresh.as_context(), rng):
+		assert_true(card["kind"] != "imbue", "imbues unlock at ten")
+
 func test_context_reports_current_totals() -> void:
 	var build := BuildState.new()
 	build.apply({"kind": "stat", "stat": "Damage", "rarity": 0, "base": 6.0, "damage_typed": true})

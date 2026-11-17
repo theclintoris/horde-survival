@@ -5,7 +5,7 @@ const STAT_POOL := ["Damage", "Cast Speed", "Critical Damage", "Critical Chance"
 const STAT_BASE := {"Damage": 6.0, "Cast Speed": 5.0, "Critical Damage": 12.0, "Critical Chance": 1.0, "Max HP": 6.0, "Move Speed": 2.5}
 const DAMAGE_TYPED := ["Damage", "Critical Damage", "Critical Chance"]
 
-static func offers(state: Dictionary, rng: RandomNumberGenerator) -> Array[Dictionary]:
+static func offers(state: Dictionary, rng: RandomNumberGenerator, event_kinds: Array = ["hit"]) -> Array[Dictionary]:
 	assert(STAT_POOL.size() >= 3)
 	var offers: Array[Dictionary] = []
 	var used_ids: Array[String] = []
@@ -18,9 +18,10 @@ static func offers(state: Dictionary, rng: RandomNumberGenerator) -> Array[Dicti
 		offers.append(ability_card)
 		used_ids.append(ability_card["id"])
 	if level >= 10 and str(state.get("imbue", "")) == "":
-		var imbue_card := _roll({"id": "imbue_fire", "kind": "imbue", "element": "Fire"}, luck, rng)
-		offers.append(imbue_card)
-		used_ids.append(imbue_card["id"])
+		var elements := ImbueEffects.offered_elements(event_kinds)
+		if not elements.is_empty():
+			var element := elements[rng.randi_range(0, elements.size() - 1)]
+			offers.append(_roll({"id": "imbue_" + element.to_lower(), "kind": "imbue", "element": element}, luck, rng))
 	while offers.size() < 3:
 		var stat: String = STAT_POOL[rng.randi_range(0, STAT_POOL.size() - 1)]
 		var id := "stat_" + stat
