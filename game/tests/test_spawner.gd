@@ -72,3 +72,33 @@ func test_cap_and_pause_block_spawning() -> void:
 		child.free()
 	target.free()
 	spawner.free()
+
+func test_meadow_spawns_near_the_player_at_the_edge() -> void:
+	var spawner := Spawner.new()
+	spawner.player_relative_radius = 45.0
+	spawner.enemy_scene = load("res://combat/enemy.tscn")
+	var target := Node3D.new()
+	target.position = Vector3(41.5, 0, 0)
+	for i in 60:
+		spawner.tick(0.1, 0.0, false, 1.0, target)
+
+	var roster := {}
+	for enemy: Enemy in spawner.get_children():
+		var distance := target.position.distance_to(enemy.position)
+		assert_true(distance >= 15.99 and distance <= 22.01, "in the player-relative spawn annulus")
+		assert_true(enemy.position.length() <= 45.01, "on the inner side of the treeline")
+		roster[enemy.archetype] = true
+	assert_eq(roster.size(), 3, "all enemy types arrive during play")
+
+	var deaths := [0]
+	spawner.enemy_died.connect(func(_at): deaths[0] += 1)
+	var oldest := spawner.get_child(0)
+	oldest.position = Vector3(-41.5, 0, 0)
+	spawner.alive_cap = spawner.get_child_count()
+	for i in 4:
+		spawner.tick(0.1, 0.0, false, 1.0, target)
+	assert_true(oldest.is_queued_for_deletion(), "a far-off enemy leaves when at cap")
+	assert_eq(spawner.get_child_count(), spawner.alive_cap, "the nearby wave receives the free slot")
+	assert_eq(deaths[0], 0, "recycling does not award kills")
+	target.free()
+	spawner.free()

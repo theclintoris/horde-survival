@@ -1,8 +1,8 @@
 extends TestCase
 
-func _wizard() -> CharacterBody3D:
+func _wizard() -> Wizard:
 	var scene: PackedScene = load("res://player/wizard.tscn")
-	var wizard: CharacterBody3D = scene.instantiate()
+	var wizard: Wizard = scene.instantiate()
 	Engine.get_main_loop().root.add_child(wizard)
 	return wizard
 
@@ -13,6 +13,10 @@ func test_wizard_moves_at_five_metres_per_second() -> void:
 		await Engine.get_main_loop().process_frame
 	await Engine.get_main_loop().physics_frame
 	assert_almost_eq(wizard.global_position.x, 2.5, 0.4, "5 m/s for 0.5 s")
+	var earlier_step := wizard.rig._leg_left.rotation.x
+	wizard.move(Vector2.RIGHT, 1.0 / 60.0)
+	assert_true(not is_equal_approx(wizard.rig._leg_left.rotation.x, earlier_step), "movement advances the leg pose")
+	assert_almost_eq(wizard.rig._leg_left.rotation.x, -wizard.rig._leg_right.rotation.x, 0.001, "legs alternate")
 	wizard.queue_free()
 
 	var second := _wizard()

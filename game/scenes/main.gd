@@ -3,7 +3,8 @@ class_name Main
 
 signal run_finished
 
-const ARENA_LIMIT := 19.0
+const ARENA_LIMIT := 42.0
+const BOLT_HEIGHT := 0.85
 const WIZARD_DAMAGE := 100.0
 const BASE_CRIT_CHANCE := 0.05
 const SLICE_XP_SCALE := 0.5
@@ -49,6 +50,7 @@ func start_run() -> void:
 	_rig_attached = false
 	spawner = Spawner.new()
 	spawner.enemy_scene = ENEMY_SCENE
+	spawner.player_relative_radius = ARENA_LIMIT + 3.0
 	spawner.enemy_died.connect(on_enemy_died)
 	add_child(spawner)
 	player = WIZARD_SCENE.instantiate()
@@ -185,30 +187,35 @@ func _sync_build_stats() -> void:
 func cast_at(origin: Vector3, target: Vector3, damage: float) -> void:
 	if _finished:
 		return
-	_draw_bolt(origin, target, damage)
-	# The projectile is visual. Resolve the auto-targeted hit at cast time.
-	var victim := _nearest_enemy(target, 2.0)
-	if victim == null:
-		return
-	var result := CombatWiring.resolve_hit(victim, damage, build.imbue, "hit")
-	for chained_target: Vector3 in result.get("chain_targets", []):
-		_draw_bolt(target, chained_target, damage)
+	var element := build.imbue
+	var start := origin + Vector3.UP * BOLT_HEIGHT
+	var aim := target + Vector3.UP * BOLT_HEIGHT
+	if start.is_equal_approx(aim):
+		aim += player.facing
+	var projectile := _spawn_bolt(start, aim, damage, element)
+	projectile.hit.connect(_on_bolt_hit.bind(damage, element))
+	player.cast_at(target - origin)
 
-func _draw_bolt(origin: Vector3, target: Vector3, damage: float) -> void:
+func _on_bolt_hit(victim: Enemy, impact: Vector3, damage: float, element: String) -> void:
+	if _finished:
+		return
+	var origin := victim.global_position
+	_spawn_impact(impact, element)
+	var result := CombatWiring.resolve_hit(victim, damage, element, "hit")
+	for position: Vector3 in result.get("chain_targets", []):
+		position += Vector3.UP * BOLT_HEIGHT
+		_spawn_bolt(origin + Vector3.UP * BOLT_HEIGHT, position, 0.0, element)
+		_spawn_impact(position, element)
+
+func _spawn_bolt(origin: Vector3, target: Vector3, damage: float, element: String) -> Projectile:
 	var projectile: Projectile = PROJECTILE_SCENE.instantiate()
 	add_child(projectile)
-	projectile.launch(origin + Vector3.UP, target + Vector3.UP, damage)
-	projectile.tint(build.imbue)
+	projectile.launch(origin, target, damage)
+	projectile.tint(element)
+	return projectile
 
-func _nearest_enemy(where: Vector3, radius: float) -> Node:
-	var best: Node = null
-	var best_distance := radius
-	for child in spawner.get_children():
-		var foe := child as Enemy
-		if foe != null and foe.health > 0.0:
-			var at: Vector3 = foe.global_position if foe.is_inside_tree() else foe.position
-			var distance: float = at.distance_to(where)
-			if distance <= best_distance:
-				best_distance = distance
-				best = child
-	return best
+func _spawn_impact(at: Vector3, element: String) -> void:
+	var impact := BoltImpact.new()
+	add_child(impact)
+	impact.global_position = at
+	impact.tint(Projectile.color_for(element))

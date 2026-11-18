@@ -77,10 +77,16 @@ func test_fire_applies_burn() -> void:
 	Engine.get_main_loop().root.add_child(main)
 	main.start_run()
 	main.build.imbue = "Fire"
-	var victim := _enemy()
+	main.spawner.alive_cap = 0
+	main.ability._cooldown = 60.0
+	var victim := Main.ENEMY_SCENE.instantiate() as Enemy
+	victim.position.x = 4.0
 	main.spawner.add_child(victim)
 	main.ability.cast_fired.emit(Vector3.ZERO, victim.position, 10.0)
-	assert_true(victim.statuses.has("burn"), "imbue reaches the hit through Main")
+	assert_true(not victim.statuses.has("burn"), "imbue waits for impact")
+	for i in 15:
+		await (Engine.get_main_loop() as SceneTree).physics_frame
+	assert_true(victim.statuses.has("burn"), "imbue reaches the traveling hit through Main")
 	main.free()
 
 func test_lethal_hit_emits_died() -> void:

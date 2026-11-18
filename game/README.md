@@ -1,6 +1,6 @@
 # Horde Survival Slice
 
-Five-minute single-player Godot 4.7.2 vertical slice. Move the wizard and survive while Arcane Bolt auto-casts at nearby enemies. Enemy kills earn XP and pause the run for a choice of three upgrades. Arcane Bolt can earn an element from ability level 10 onwards.
+Five-minute single-player Godot 4.7.2 vertical slice set in a grassy meadow. Move the wizard and survive Bone Raiders, Bramble Hounds and Briar Guards as Arcane Bolt auto-casts. Bolts hit the first enemy they touch. Step out of the marked area when an enemy winds up a strike. Kills earn XP and pause the run for a choice of three upgrades. Arcane Bolt can earn an element from ability level 10 onwards.
 
 See [the current project handoff](../CODEX_HANDOFF.md) for verification and the next milestone.
 

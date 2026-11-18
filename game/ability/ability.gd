@@ -32,7 +32,11 @@ func tick(delta: float, enemies: Array) -> void:
 	last_damage = DamageModel.hit(character_dps, cadence, base, damage_bonus, 0.0)
 	if _rng.randf() < clampf(crit_chance, 0.0, DamageModel.CRIT_CAP):
 		last_damage *= 2.0 + crit_damage
-	cast_fired.emit(origin, last_target, last_damage)
+	var aim := last_target
+	if target is Enemy:
+		var travel_time := minf(origin.distance_to(last_target) / Projectile.SPEED, 0.45)
+		aim += target.velocity * travel_time
+	cast_fired.emit(origin, aim, last_damage)
 
 func _position_of(node: Node3D) -> Vector3:
 	return node.global_position if node.is_inside_tree() else node.position

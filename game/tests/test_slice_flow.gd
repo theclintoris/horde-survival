@@ -35,12 +35,17 @@ func test_kill_grants_xp() -> void:
 	assert_true(main != null, "the default arena loads")
 	if main == null:
 		return
-	var enemy := Enemy.new()
-	enemy.position = Vector3(1.0, 0.0, 0.0)
+	main.ability._cooldown = 60.0
+	main.spawner.alive_cap = 0
+	var enemy := Main.ENEMY_SCENE.instantiate() as Enemy
+	enemy.position = Vector3(3.0, 0.0, 0.0)
 	enemy.health = 1.0
 	enemy.died.connect(main.spawner.enemy_died.emit)
 	main.spawner.add_child(enemy)
 	main.ability.cast_fired.emit(Vector3.ZERO, enemy.position, 10.0)
+	assert_almost_eq(main.xp.experience, 0.0, 0.001, "XP waits for the projectile")
+	for i in 12:
+		await (Engine.get_main_loop() as SceneTree).physics_frame
 	assert_almost_eq(main.xp.experience, 1.0, 0.001, "a lethal cast earns one XP")
 	assert_almost_eq(main.kill_rate(), 0.2, 0.001, "kill contributes to current spawn rate")
 	main.grant_xp(4.0)

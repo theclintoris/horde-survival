@@ -3,10 +3,10 @@ class_name Enemy
 
 signal died(position: Vector3)
 
-const SPEED := 3.2
+enum Archetype { BONE_RAIDER, BRAMBLE_HOUND, BRIAR_GUARD }
+
 const BASE_HEALTH := 30.0
-const CONTACT_DAMAGE := 8.0
-const CONTACT_INTERVAL := 0.8
+const FOLLOW_THROUGH := 0.26
 const STATUS_COLORS := {
 	"burn": Color(0.95, 0.32, 0.08, 0.86),
 	"poison": Color(0.28, 0.67, 0.29, 0.87),
@@ -15,7 +15,23 @@ const STATUS_COLORS := {
 	"chilled": Color(0.50, 0.95, 1.0, 0.83),
 }
 
+var archetype: int = Archetype.BONE_RAIDER
+var base_health := BASE_HEALTH
 var max_health := BASE_HEALTH
+var rig: ActorVisual
+var _facing := Vector3.BACK
+var _move_speed := 3.15
+var _damage := 7.0
+var _strike_offset := 0.60
+var _strike_radius := 0.43
+var _windup := 0.32
+var _cooldown := 0.85
+var _attack_elapsed := -1.0
+var _hurt_time := 0.0
+var _body: CollisionShape3D
+var _attack_marker: MeshInstance3D
+static var _marker_mesh: QuadMesh
+static var _marker_material: ShaderMaterial
 var health := BASE_HEALTH
 var target: Node3D = null
 var family := "undead"
@@ -23,6 +39,50 @@ var statuses: Array[String] = []
 var _effects: Dictionary = {}
 var _contact_cooldown := 0.0
 var _alive := true
+
+func configure(kind: int) -> void:
+	archetype = kind
+	match archetype:
+		Archetype.BRAMBLE_HOUND:
+			family = "beast"
+			base_health = 21.0
+			_move_speed = 4.05
+			_damage = 5.5
+			_strike_offset = 0.68
+			_strike_radius = 0.42
+			_windup = 0.25
+			_cooldown = 0.64
+		Archetype.BRIAR_GUARD:
+			family = "construct"
+			base_health = 53.0
+			_move_speed = 2.25
+			_damage = 12.0
+			_strike_offset = 0.80
+			_strike_radius = 0.61
+			_windup = 0.55
+			_cooldown = 1.15
+
+func _ready() -> void:
+	rig = ActorVisual.new()
+	_body = get_node_or_null("CollisionShape3D") as CollisionShape3D
+	var capsule := _body.shape as CapsuleShape3D if _body != null else null
+	match archetype:
+		Archetype.BRAMBLE_HOUND:
+			rig.model = ActorVisual.Model.BRAMBLE_HOUND
+			if capsule != null:
+				capsule.radius = 0.39
+				capsule.height = 1.32
+				_body.position.y = 0.57
+				_body.rotation.x = PI * 0.5
+		Archetype.BRIAR_GUARD:
+			rig.model = ActorVisual.Model.BRIAR_GUARD
+			if capsule != null:
+				capsule.radius = 0.53
+				capsule.height = 2.10
+				_body.position.y = 1.04
+		_:
+			rig.model = ActorVisual.Model.BONE_RAIDER
+	add_child(rig)
 
 func _physics_process(delta: float) -> void:
 	if not _alive:
@@ -32,26 +92,91 @@ func _physics_process(delta: float) -> void:
 	if health <= 0.0:
 		_die()
 		return
-	if target == null:
-		return
-	var move_speed := SPEED
+	var speed := _move_speed
 	var attack_rate := 1.0
 	if _effects.has("chilled"):
 		var chill: Dictionary = _effects["chilled"][0]
-		move_speed *= 1.0 - float(chill["move_slow"])
+		speed *= 1.0 - float(chill["move_slow"])
 		attack_rate -= float(chill["attack_slow"])
-	velocity = (target.global_position - global_position).normalized() * move_speed
-	move_and_slide()
+	if is_instance_valid(target):
+		_pursue(step, speed, attack_rate)
+	_update_pose(step)
+
+func _pursue(step: float, speed: float, attack_rate: float) -> void:
+	var offset := target.global_position - global_position
+	offset.y = 0.0
+	if _attack_elapsed >= 0.0:
+		var previous := _attack_elapsed
+		_attack_elapsed += step * attack_rate
+		if previous < _windup and _attack_elapsed >= _windup:
+			if strike_reaches(offset, _facing) and target.has_method("take_damage"):
+				target.take_damage(_damage)
+		if _attack_elapsed >= _windup + FOLLOW_THROUGH:
+			_attack_elapsed = -1.0
+			_contact_cooldown = _cooldown
+		return
+
 	_contact_cooldown = maxf(0.0, _contact_cooldown - step * attack_rate)
-	if _contact_cooldown == 0.0 and global_position.distance_to(target.global_position) < 1.0:
-		_contact_cooldown = CONTACT_INTERVAL
-		if target.has_method("take_damage"):
-			target.take_damage(CONTACT_DAMAGE)
+	if not offset.is_zero_approx():
+		_facing = offset.normalized()
+	if strike_reaches(offset, _facing):
+		velocity = Vector3.ZERO
+		if _contact_cooldown == 0.0:
+			_attack_elapsed = 0.0
+	else:
+		velocity = _facing * speed
+		var start := global_position
+		move_and_slide()
+		velocity = (global_position - start) / step if step > 0.0 else Vector3.ZERO
+
+func strike_reaches(offset: Vector3, direction: Vector3) -> bool:
+	var reach := _strike_radius + Wizard.BODY_RADIUS
+	var relative := Vector2(offset.x - direction.x * _strike_offset, offset.z - direction.z * _strike_offset)
+	return relative.length_squared() <= reach * reach
+
+func _update_pose(delta: float) -> void:
+	if rig == null:
+		return
+	var motion := -1.0
+	if _attack_elapsed >= 0.0:
+		if _attack_elapsed < _windup:
+			motion = 0.5 * _attack_elapsed / _windup
+		else:
+			motion = 0.5 + 0.5 * (_attack_elapsed - _windup) / FOLLOW_THROUGH
+	rig.pose(_facing, velocity.length(), delta, motion)
+	_hurt_time = maxf(0.0, _hurt_time - delta)
+	rig.set_hit_flash(_hurt_time / 0.13)
+	if archetype == Archetype.BRAMBLE_HOUND and _body != null:
+		_body.rotation.y = atan2(_facing.x, _facing.z)
+	_update_strike_marker()
+
+func _update_strike_marker() -> void:
+	var telegraphing := _attack_elapsed >= 0.0 and _attack_elapsed < _windup
+	if not telegraphing:
+		if _attack_marker != null:
+			_attack_marker.hide()
+		return
+	if _attack_marker == null:
+		if _marker_mesh == null:
+			_marker_mesh = QuadMesh.new()
+			_marker_material = ShaderMaterial.new()
+			_marker_material.shader = preload("res://shaders/strike_marker.gdshader")
+		_attack_marker = MeshInstance3D.new()
+		_attack_marker.mesh = _marker_mesh
+		_attack_marker.material_override = _marker_material
+		_attack_marker.rotation.x = -PI * 0.5
+		_attack_marker.scale = Vector3(_strike_radius * 2.0, _strike_radius * 2.0, 1.0)
+		_attack_marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_attack_marker)
+	_attack_marker.position = _facing * _strike_offset + Vector3.UP * 0.036
+	_attack_marker.set_instance_shader_parameter("urgency", _attack_elapsed / _windup)
+	_attack_marker.show()
 
 func take_damage(amount: float) -> void:
 	if not _alive:
 		return
 	health -= amount
+	_hurt_time = 0.13
 	if health <= 0.0:
 		_die()
 
@@ -59,6 +184,8 @@ func _die() -> void:
 	if not _alive:
 		return
 	_alive = false
+	collision_layer = 0
+	collision_mask = 0
 	health = 0.0
 	died.emit(global_position if is_inside_tree() else position)
 	queue_free()
@@ -94,9 +221,9 @@ func tick_statuses(delta: float) -> void:
 			_update_status_tint()
 
 func _update_status_tint() -> void:
-	var mesh := get_node_or_null("Mesh") as MeshInstance3D
-	if mesh != null:
-		var tint := Color.TRANSPARENT
-		if not statuses.is_empty():
-			tint = STATUS_COLORS.get(statuses.back(), Color.TRANSPARENT)
-		mesh.set_instance_shader_parameter("status_tint", tint)
+	if rig == null:
+		return
+	var tint := Color.TRANSPARENT
+	if not statuses.is_empty():
+		tint = STATUS_COLORS.get(statuses.back(), Color.TRANSPARENT)
+	rig.set_status_tint(tint)

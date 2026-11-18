@@ -7,12 +7,15 @@ const IDLE_RATE := 4.0
 const KILL_WEIGHT := 1.2
 const MAX_PER_CALL := 30
 const SPAWN_RADIUS := 22.0
+const STRAGGLER_DISTANCE := 29.0
 const SPAWN_INTERVAL := 0.25
 
 var alive_cap := 60
 var enemy_scene: PackedScene
 var arena_center := Vector3.ZERO
+var player_relative_radius := 0.0
 var _interval_left := 0.0
+var _spawned := 0
 
 func spawn_count(kill_rate: float, delta: float) -> int:
 	var rate := maxf(IDLE_RATE, KILL_WEIGHT * kill_rate)
@@ -27,21 +30,66 @@ func tick(delta: float, kill_rate: float, paused: bool, hp_multiplier: float, ta
 	_interval_left = maxf(0.0, _interval_left - minf(delta, 0.10))
 	if _interval_left > 0.0:
 		return 0
+	_interval_left = SPAWN_INTERVAL
 	var alive := get_child_count()
+	if player_relative_radius > 0.0 and alive == alive_cap and alive_cap > 0:
+		alive -= _retire_stragglers(target, spawn_count(kill_rate, SPAWN_INTERVAL))
 	if not should_spawn(kill_rate, alive, SPAWN_INTERVAL):
 		return 0
-	_interval_left = SPAWN_INTERVAL
 	var count: int = mini(spawn_count(kill_rate, SPAWN_INTERVAL), alive_cap - alive)
 	for i in count:
-		var angle := randf() * TAU
-		var enemy: CharacterBody3D = enemy_scene.instantiate()
-		add_child(enemy)
-		enemy.position = arena_center + Vector3(cos(angle), 0.0, sin(angle)) * SPAWN_RADIUS
-		enemy.max_health = Enemy.BASE_HEALTH * hp_multiplier
+		var enemy := enemy_scene.instantiate() as Enemy
+		if player_relative_radius > 0.0:
+			enemy.configure(_next_archetype())
+		enemy.position = _spawn_position(target)
+		enemy.max_health = enemy.base_health * hp_multiplier
 		enemy.health = enemy.max_health
 		enemy.target = target
 		enemy.died.connect(_on_enemy_died)
+		add_child(enemy)
+		_spawned += 1
 	return count
+
+func _spawn_position(target: Node3D) -> Vector3:
+	if player_relative_radius <= 0.0:
+		var angle := randf() * TAU
+		return arena_center + Vector3(cos(angle), 0.0, sin(angle)) * SPAWN_RADIUS
+
+	var at := _position_of(target)
+	var radius := randf_range(16.0, 22.0)
+	var angle := randf() * TAU
+	for i in 8:
+		var radial := Vector3(cos(angle), 0.0, sin(angle))
+		var candidate := at + radial * radius
+		if candidate.distance_squared_to(arena_center) <= player_relative_radius * player_relative_radius:
+			return candidate
+		angle += TAU / 8.0
+	return at + (arena_center - at).normalized() * radius
+
+func _retire_stragglers(target: Node3D, quota: int) -> int:
+	var at := _position_of(target)
+	var retired := 0
+	for enemy: Node3D in get_children():
+		if retired >= quota:
+			break
+		if _position_of(enemy).distance_squared_to(at) > STRAGGLER_DISTANCE * STRAGGLER_DISTANCE:
+			# A distant enemy leaves the simulation without an XP-granting death.
+			remove_child(enemy)
+			enemy.queue_free()
+			retired += 1
+	return retired
+
+func _position_of(node: Node3D) -> Vector3:
+	return node.global_position if node.is_inside_tree() else node.position
+
+func _next_archetype() -> int:
+	# Start with a few readable melee threats before mixing in the faster hound
+	# and the broad, slow guard.
+	if _spawned >= 14 and _spawned % 8 == 6:
+		return Enemy.Archetype.BRIAR_GUARD
+	if _spawned >= 4 and _spawned % 4 == 1:
+		return Enemy.Archetype.BRAMBLE_HOUND
+	return Enemy.Archetype.BONE_RAIDER
 
 func _on_enemy_died(position: Vector3) -> void:
 	enemy_died.emit(position)

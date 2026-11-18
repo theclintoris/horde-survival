@@ -1,8 +1,8 @@
 extends Node3D
 class_name CameraRig
 
-const PITCH_DEG := 35.0
-const DISTANCE := 22.0
+const PITCH_DEG := 49.0
+const DISTANCE := 24.0
 
 static func offset_for(pitch_deg: float, distance: float) -> Vector3:
 	var pitch := deg_to_rad(pitch_deg)

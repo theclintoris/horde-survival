@@ -1,72 +1,17 @@
-[gd_scene load_steps=11 format=3]
+[gd_scene load_steps=3 format=3]
 
-[ext_resource type="Shader" path="res://shaders/toon.gdshader" id="1_toon"]
-[ext_resource type="Shader" path="res://shaders/outline.gdshader" id="2_outline"]
-[ext_resource type="Script" path="res://player/wizard.gd" id="3_wizard"]
+[ext_resource type="Script" path="res://player/wizard.gd" id="1"]
 
-[sub_resource type="CapsuleMesh" id="CapsuleMesh_wizard"]
-radius = 0.4
-height = 1.8
-
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_toon"]
-shader = ExtResource("1_toon")
-shader_parameter/albedo = Vector3(0.32, 0.72, 0.81)
-
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_outline"]
-shader = ExtResource("2_outline")
-
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_wizard"]
-radius = 0.4
-height = 1.8
-
-[sub_resource type="CylinderMesh" id="HatBrim"]
-top_radius = 0.57
-bottom_radius = 0.57
-height = 0.10
-radial_segments = 8
-
-[sub_resource type="CylinderMesh" id="HatCrown"]
-top_radius = 0.03
-bottom_radius = 0.36
-height = 0.70
-radial_segments = 8
-
-[sub_resource type="ShaderMaterial" id="HatMaterial"]
-shader = ExtResource("1_toon")
-shader_parameter/albedo = Vector3(0.32, 0.66, 0.82)
+[sub_resource type="CapsuleShape3D" id="Body"]
+radius = 0.38
+height = 1.68
 
 [node name="Wizard" type="CharacterBody3D"]
-script = ExtResource("3_wizard")
-
-[node name="Mesh" type="MeshInstance3D" parent="."]
-mesh = SubResource("CapsuleMesh_wizard")
-material_override = SubResource("ShaderMaterial_toon")
-
-[node name="Outline" type="MeshInstance3D" parent="."]
-transform = Transform3D(1.03, 0, 0, 0, 1.03, 0, 0, 0, 1.03, 0, 0, 0)
-mesh = SubResource("CapsuleMesh_wizard")
-material_override = SubResource("ShaderMaterial_outline")
+collision_layer = 1
+collision_mask = 2
+motion_mode = 1
+script = ExtResource("1")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="."]
-shape = SubResource("CapsuleShape3D_wizard")
-
-[node name="HatBrim" type="MeshInstance3D" parent="."]
-position = Vector3(0, 0.76, 0)
-mesh = SubResource("HatBrim")
-material_override = SubResource("HatMaterial")
-
-[node name="BrimOutline" type="MeshInstance3D" parent="HatBrim"]
-scale = Vector3(1.03, 1.15, 1.03)
-mesh = SubResource("HatBrim")
-material_override = SubResource("ShaderMaterial_outline")
-
-[node name="HatCrown" type="MeshInstance3D" parent="."]
-position = Vector3(0, 1.13, 0)
-rotation_degrees = Vector3(0, 0, 10)
-mesh = SubResource("HatCrown")
-material_override = SubResource("HatMaterial")
-
-[node name="CrownOutline" type="MeshInstance3D" parent="HatCrown"]
-scale = Vector3(1.04, 1.035, 1.04)
-mesh = SubResource("HatCrown")
-material_override = SubResource("ShaderMaterial_outline")
+position = Vector3(0, 0.86, 0)
+shape = SubResource("Body")

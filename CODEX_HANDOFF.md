@@ -4,7 +4,7 @@ Updated 2026-11-18 (Pacific/Auckland)
 
 ## Current milestone
 
-Phase 1 is playable. The project is an original Godot horde survival game. The solo slice has one wizard, a grey-box arena, auto-casting Arcane Bolt, eight draftable imbues, level-up cards and up to 60 outlined enemies. Survival ends at 5:00. Reaching zero health ends the run early. Both outcomes offer **Play again**.
+Phase 1 is playable. The project is an original Godot horde survival game. The solo slice has one wizard, an 84-metre grassy meadow, auto-casting Arcane Bolt, eight draftable imbues, level-up cards and up to 60 outlined enemies from three archetypes. Survival ends at 5:00. Reaching zero health ends the run early. Both outcomes offer **Play again**.
 
 Work in `D:\Deepseek Workspaces\horde survival` on `slice/vertical-slice`. The Codex task opened in a separate empty directory at `C:\Users\Clintoris\Documents\ChatGPT\Horde Survival`. The Git repo and the Godot project are on D:.
 
@@ -21,7 +21,7 @@ godot --headless --path game --script res://tests/boot_check.gd
 godot --path game
 ```
 
-Expected test output is `TESTS 90 passed 0 failed` and `BOOT OK player=true ability=true spawner=true hud=true`. Expect no Godot errors or warnings. The suite can show a green count if a test aborts after its first assertion, so check the full output. The boot probe loads the configured scene and waits for `scene_changed`.
+Expected test output is `TESTS 95 passed 0 failed` and `BOOT OK player=true ability=true spawner=true hud=true`. Expect no Godot errors or warnings. The suite can show a green count if a test aborts after its first assertion, so check the full output. The boot probe loads the configured scene and waits for `scene_changed`.
 
 Move with WASD, arrows or the left stick. Use the mouse or focus and confirm to choose a card. The 30-second timer picks a safe upgrade automatically. **F6** cycles eligible imbues in debug builds, including before Arcane Bolt level 10.
 
@@ -44,13 +44,27 @@ godot --headless --path game --export-release "Windows Desktop"
 | 19 | `eaecf74` — XP drafts, tree pause, manual picks, auto-picks, queued drafts and all eight level-10 imbues | RED 86/2, GREEN 88/0 |
 | 20 | `6909fbd` — default arena, movement, camera, HUD, stat application, run end, restart and boot probe | RED 88/2, GREEN 90/0 |
 
-- [Main](game/scenes/main.gd) owns the solo simulation and scene lifecycle. It wires spawns, collisions, auto-targeting, XP and player upgrades. Damage is resolved at cast time. Projectiles show the cast and Lightning's two secondary hits. The camera follows the wizard around the 19 m movement boundary.
+## Meadow and combat update
+
+- [Main](game/scenes/main.gd) links casting, collision, XP and player upgrades. [Arcane Bolt](game/combat/projectile.gd) sweeps a 0.18 m sphere against enemy bodies each physics step. It stops on the first live enemy and applies the element chosen when it was launched. It can miss if the target leaves the path. Lightning's secondary bolts are visual tracers for the chain damage.
+- [Enemy attacks](game/combat/enemy.gd) show a ground marker during wind-up, lock their facing, and check the indicated strike area against the wizard's body at impact. Each archetype has its own wind-up, reach and cooldown. The wizard can slide along enemy bodies while moving.
+- [The meadow](game/scenes/meadow.gd) has a 42 m playable radius with a winding path, wind-swept grass, wildflowers, mossy rocks and a treeline. Decorations are collision-free scenery. [The spawner](game/combat/spawner.gd) keeps enemies 16–22 m from the wizard and on the meadow side of the treeline. The cap remains 60. At cap, enemies over 29 m away can free their places for fresh spawns without awarding XP. The orthographic camera follows the wizard from a 49-degree angle.
+- [Actor models](game/visuals/actor_models.gd) use original low-poly meshes. The wizard carries a staff, with a pointed hat, robe and cloak. Bone Raiders are armed skeletons, Bramble Hounds are four-legged hunters, and Briar Guards are heavy stone opponents. [ActorVisual](game/visuals/actor_visual.gd) shares the pose code and model meshes. The wizard and enemies each have idle, locomotion and attack poses; movement speed drives the stride. The wizard remains the only implemented playable class.
+- [Hit geometry regressions](game/tests/test_hit_geometry.gd) cover a bolt hitting the first body, a target leaving the flight path, a successful dodge during wind-up and a single hit on a player who stays in reach. The movement and spawn tests also exercise the animated stride and the wider arena's spawn boundary.
+
+## Meadow verification
+
+- The full suite passed with 95 tests and the default arena boot probe passed. The rebuilt standalone Windows release also started and exited cleanly.
+- A seeded scripted run using normal movement, collisions, XP and drafts reached 5:00 with 100 HP, 170 kills and Arcane Bolt level 14. It drafted Poison at 2:42. The script steered to stay in casting range while kiting. Human difficulty and physical controller input remain unverified.
+- In a four-second uncapped 1080p render sample on the RTX 4070, the meadow with 60 active enemies cleared the 60 FPS target. It averaged about 823 FPS with a 3.15 ms 95th-percentile frame time. The local QA scripts, render captures and logs are in the ignored `.superpowers/qa-meadow/` directory.
+
+## Original slice details
 - [Combat wiring](game/scenes/combat_wiring.gd) reads the [element table](game/ability/data/elements.json) through a cached `ImbueEffects` instance. Fire burns, Poison stacks damage over time, Ice slows movement and attacks, Lightning hits up to two neighbours within 6 m, Light boosts damage to undead, and Death executes below 10% remaining health. Water and Acid apply timed, tinted statuses. Interactions for Soaked and armour reduction for Corroded are deferred. The full design also contains Fire spread, Death drain and advanced recipes for later implementation.
 - [The card deck](game/cards/card_deck.gd) derives the imbue pool from Arcane Bolt's `hit` event. At level 10 or above, an unimbued Bolt adds one randomly selected compatible imbue to each three-card draft. First imbue wins. The six offered generic stats affect movement, maximum health, cast speed, damage, crit chance and crit damage. Critical chance is a real per-cast roll and caps at 50%. Capped ability cards display their actual level gain.
 - [The XP pool](game/progress/xp_pool.gd) retains the default `10 + 8 × (level − 1)` curve. The five-minute slice uses a `0.5` curve multiplier and still grants one XP per kill. The faster curve lets the short run reach imbue territory. The HUD uses the same scaled threshold. Each crossed XP threshold earns a separate draft, including multi-kill batches during a pause.
 - [The HUD](game/ui/hud.tscn) shows elapsed time, health, XP, Arcane Bolt level and active imbue. Ending the run closes any outstanding draft and freezes the arena. The result screen can reload the current scene while paused.
 
-## Verification on this machine
+## Original grey-box verification
 
 - A fresh archive of `6909fbd` imported cleanly. The complete suite and default-scene boot probe passed.
 - A scripted playthrough using the regular movement actions and XP progression reached **5:00** with **68 HP**, **139 kills**, a peak of **60 enemies** and **Arcane Bolt 13**. It drafted Poison at about **3:23**. It used a seeded card draw and scripted kiting.
