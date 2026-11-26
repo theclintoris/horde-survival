@@ -39,8 +39,9 @@
 - Test: `game/tests/test_run_modifiers.gd`
 
 **Interfaces:**
-- Produces: `class_name RunModifiers`; `const KINDS: Array[String]`; `static func load_catalogue(path: String) -> Dictionary`; `func add(id: String) -> bool`; `func has(id: String) -> bool`; `func mult(kind: String) -> float`; `func add_total(kind: String) -> float`; `func count(kind: String) -> int`; `func ids() -> Array`.
+- Produces: `class_name RunModifiers`; `const KINDS: Array[String]`; `static func load_catalogue(path: String) -> Dictionary`; `func add(id: String) -> bool`; `func add_entry(kind: String, value: float) -> void`; `func has(id: String) -> bool`; `func mult(kind: String) -> float`; `func add_total(kind: String) -> float`; `func count(kind: String) -> int`; `func value_of(id: String, field: String, fallback: float) -> float`; `func ids() -> Array`.
 - Catalogue row shape: `{"name": String, "kind": String, "value": float, "element": String, "description": String}`.
+- Extra numeric fields allowed on a row and read back with `value_of`: `glass_cannon` carries `"hp_mult": 0.8`, `hunger` carries `"speed_mult": 0.85`.
 
 - [ ] **Step 1: Write the failing test** — `game/tests/test_run_modifiers.gd`:
 
@@ -91,6 +92,18 @@ func test_unknown_kind_in_catalogue_is_a_validation_error() -> void:
 
 func test_missing_catalogue_returns_empty() -> void:
 	assert_eq(RunModifiers.load_catalogue("res://run/nope.json").size(), 0, "empty on missing")
+
+func test_extra_fields_are_readable() -> void:
+	var m := RunModifiers.new()
+	m.add("glass_cannon")
+	assert_almost_eq(m.value_of("glass_cannon", "hp_mult", 1.0), 0.8, 0.0001, "hp cost")
+	assert_almost_eq(m.value_of("cinder_trail", "hp_mult", 1.0), 1.0, 0.0001, "fallback")
+
+func test_entries_can_be_added_without_a_catalogue_row() -> void:
+	var m := RunModifiers.new()
+	m.add_entry("crit_chance_add", 0.10)
+	assert_almost_eq(m.add_total("crit_chance_add"), 0.10, 0.0001, "synthetic entry")
+	assert_eq(m.count("crit_chance_add"), 1, "counted")
 ```
 
 - [ ] **Step 2: Run it and watch it fail**
@@ -100,11 +113,11 @@ Expected: `test_run_modifiers.gd failed to load` and `TESTS 95 passed 1 failed`.
 
 - [ ] **Step 3: Implement `RunModifiers`** in `game/run/run_modifiers.gd`
 
-`KINDS` is exactly the spec's vocabulary: `damage_mult, crit_chance_add, area_mult, cast_speed_mult, spread_radius_mult, chain_count_add, execute_threshold_add, dot_stack_mult, slow_strength_mult, heal_mult, pickup_radius_mult, spawn_rate_mult, on_kill_blink, heal_per_kill, repeat_damage, survive_lethal, status_duration_mult, gold_mult`. `load_catalogue` reads JSON with `FileAccess` and returns `{}` on a missing file; `validate(catalogue) -> Array` returns one string per entry whose `kind` is not in `KINDS`; `mult` multiplies placed values (start 1.0), `add_total` sums, `count` counts entries of a kind.
+`KINDS` is the vocabulary these scrolls need, and no more: `damage_mult, crit_chance_add, area_mult, cast_speed_mult, spread_radius_mult, chain_count_add, execute_threshold_add, dot_stack_mult, slow_strength_mult, heal_mult, pickup_radius_mult, spawn_rate_mult, on_kill_blink, heal_per_kill, repeat_damage, survive_lethal, status_duration_mult, gold_mult, fifth_cast_repeat, damage_reduction_below_half, overkill_carry, stand_still_slow, culling_mark`. `load_catalogue` reads JSON with `FileAccess` and returns `{}` on a missing file; `validate(catalogue) -> Array` returns one string per entry whose `kind` is not in `KINDS`; `mult` multiplies placed values (start 1.0), `add_total` sums, `count` counts entries of a kind; `add_entry` records a `{kind, value}` pair with no catalogue row, for effects the run grants at runtime (and for tests); `value_of` reads a numeric field off a taken entry's catalogue row, returning `fallback` when the entry is not held.
 
-- [ ] **Step 4: Write the catalogue** in `game/run/run_modifiers.json` — exactly the eighteen scrolls from the spec §6.3, ids `cinder_trail, static_bloom, last_rites, creeping_rot, deep_freeze, tidecall, reapers_step, momentum, bulwark, second_wind, glass_cannon, hunger, echo, overcharged, overkill_carry, time_dilation, blood_tithe, culling_mark`, each with `name`, `kind`, `value`, `element` (`""` when not element-bound), and one-sentence `description`.
+- [ ] **Step 4: Write the catalogue** in `game/run/run_modifiers.json` — exactly the eighteen scrolls from the spec §6.3, ids `cinder_trail, static_bloom, last_rites, creeping_rot, deep_freeze, tidecall, reapers_step, momentum, bulwark, second_wind, glass_cannon, hunger, echo, overcharged, overkill_carry, time_dilation, blood_tithe, culling_mark`, each with `name`, `kind`, `value`, `element` (`""` when not element-bound), and one-sentence `description`. The five that carry their own rule rather than a plain multiplier use the dedicated kinds: `momentum` → `fifth_cast_repeat` (0.5), `bulwark` → `damage_reduction_below_half` (0.15), `overkill_carry` → `overkill_carry` (1.0), `time_dilation` → `stand_still_slow` (0.15), `culling_mark` → `culling_mark` (0.10). `glass_cannon` also carries `"hp_mult": 0.8`; `hunger` also carries `"speed_mult": 0.85`.
 
-- [ ] **Step 5: Run the suite** — `TESTS 103 passed 0 failed`, three lines.
+- [ ] **Step 5: Run the suite** — `TESTS 105 passed 0 failed`, three lines.
 
 - [ ] **Step 6: Commit**
 
@@ -136,16 +149,13 @@ func test_damage_mult_scales_hit() -> void:
 	assert_almost_eq(DamageModel.hit(5.25, 1.20, 30.96, 0.825, 0.45, m), 98.599 * 1.25, 0.01, "hit scaled")
 
 func test_crit_add_applies_before_the_cap() -> void:
+	assert_almost_eq(DamageModel.crit_multiplier(0.48, 1.0), 1.96, 0.001, "unmodified")
 	var m := RunModifiers.new()
-	assert_almost_eq(DamageModel.crit_multiplier(0.48, 1.0, m), 1.96, 0.001, "unmodified")
-	m.add("momentum")
-	assert_almost_eq(DamageModel.crit_multiplier(0.48, 1.0, m), 1.98, 0.001, "plus ten points")
-	assert_almost_eq(DamageModel.crit_multiplier(0.48, 1.0, _plus_ten()), 2.0, 0.001, "clamped at 50%")
-
-func _plus_ten() -> RunModifiers:
-	var m := RunModifiers.new()
-	m.add("momentum")
-	return m
+	m.add_entry("crit_chance_add", 0.10)
+	assert_almost_eq(DamageModel.crit_multiplier(0.48, 1.0, m), 2.0, 0.001, "clamped at 50%")
+	var room := RunModifiers.new()
+	room.add_entry("crit_chance_add", 0.02)
+	assert_almost_eq(DamageModel.crit_multiplier(0.48, 1.0, room), 2.0, 0.001, "48 + 2 = 50")
 
 func test_area_mult_scales_radius() -> void:
 	var def := AbilityDef.new()
@@ -153,28 +163,27 @@ func test_area_mult_scales_radius() -> void:
 	var a := Ability.new()
 	a.definition = def
 	var m := RunModifiers.new()
-	m.add("deep_freeze")
+	m.add_entry("area_mult", 1.3)
 	a.apply_modifiers(m)
-	assert_almost_eq(a.area(), 2.0 * m.mult("area_mult"), 0.001, "radius scaled")
+	assert_almost_eq(a.area(), 2.6, 0.001, "radius scaled")
 
 func test_cast_speed_mult_scales_cadence() -> void:
 	var a := Ability.new()
-	a.apply_modifiers(_cast_speed())
-	var cadence := 1.0 / (1.0 + a.bonus_cast_speed())
-	assert_almost_eq(cadence, 1.0 / 1.7, 0.0001, "25% faster after 50% cast speed scroll")
-
-func _cast_speed() -> RunModifiers:
+	assert_almost_eq(a.bonus_cast_speed(), 0.0, 0.0001, "no stack, no bonus")
 	var m := RunModifiers.new()
-	return m
+	m.add_entry("cast_speed_mult", 1.25)
+	a.apply_modifiers(m)
+	assert_almost_eq(a.bonus_cast_speed(), 0.25, 0.0001, "25% faster")
+	assert_almost_eq(a.cadence(1.0), 1.0 / 1.25, 0.0001, "cadence follows the bonus")
 ```
 
-- [ ] **Step 2: Run it and watch it fail** — `TESTS 103 passed 1 failed`.
+- [ ] **Step 2: Run it and watch it fail** — `TESTS 105 passed 1 failed`.
 
 - [ ] **Step 3: Implement the seams**
 
-`DamageModel.hit` multiplies its total by `mods.mult("damage_mult")` when `mods != null`, and adds `mods.add_total("crit_chance_add")` to the crit chance **before** the 0.50 clamp (the clamp stays where it is). `Ability` gains `bonus_area := 1.0` and `bonus_cast_speed := 0.0` with `apply_modifiers` setting them from the stack; `area()` returns `definition.area * bonus_area`.
+`DamageModel.hit` multiplies its total by `mods.mult("damage_mult")` when `mods != null`, and adds `mods.add_total("crit_chance_add")` to the crit chance **before** the 0.50 clamp (the clamp stays where it is). `Ability` gains `bonus_area := 1.0` and `bonus_cast_speed := 0.0`; `apply_modifiers` sets `bonus_area = mods.mult("area_mult")` and `bonus_cast_speed = mods.mult("cast_speed_mult") - 1.0`; `area()` returns `definition.area * bonus_area`; `cadence(base: float)` returns `base / (1.0 + bonus_cast_speed)`, and `tick` divides its cooldown through it.
 
-- [ ] **Step 4: Run the suite** — `TESTS 109 passed 0 failed`.
+- [ ] **Step 4: Run the suite** — `TESTS 111 passed 0 failed`.
 
 - [ ] **Step 5: Commit** — `git commit -m "feat: read damage, crit, area and cast-speed modifiers at their seams"`.
 
@@ -205,7 +214,7 @@ func test_hits_only_the_front_arc() -> void:
 
 - [ ] **Step 2: Run it and watch it fail** — fails to load.
 - [ ] **Step 3: Implement** using the flat-plane angle between `facing` and `enemy.position - origin`, ignoring Y.
-- [ ] **Step 4: Suite** — `TESTS 114 passed 0 failed`.
+- [ ] **Step 4: Suite** — `TESTS 116 passed 0 failed`.
 - [ ] **Step 5: Commit** — `git commit -m "feat: add the melee arc weapon emitter"`.
 
 ---
@@ -222,7 +231,7 @@ func test_hits_only_the_front_arc() -> void:
 - [ ] **Step 1: Write the failing test** — apply a blessing with `damage_mult 1.20` for 5 s: `mods().mult("damage_mult")` is 1.20; `tick(5.0)` removes it and the multiplier returns to 1.0; re-applying the same id refreshes the timer instead of stacking; two different ids stack multiplicatively.
 - [ ] **Step 2: Run it and watch it fail.**
 - [ ] **Step 3: Implement** — a small ordered dictionary of `{mods, time_left}`; `mods()` builds a fresh `RunModifiers` from every live entry. Positive modifiers are not statuses on the player (the status system belongs to `Enemy`), so this class is the player's buff container.
-- [ ] **Step 4: Suite** — `TESTS 119 passed 0 failed`.
+- [ ] **Step 4: Suite** — `TESTS 121 passed 0 failed`.
 - [ ] **Step 5: Commit** — `git commit -m "feat: add the blessing buff container"`.
 
 ---
@@ -239,7 +248,7 @@ func test_hits_only_the_front_arc() -> void:
 - [ ] **Step 1: Write the failing test** — a 6 m aura with a 1 s interval: `tick(0.5, ...)` returns `[]`; `tick(0.6, ...)` returns exactly the targets inside 6 m and not the one at 6.5 m; a target that walks in mid-interval is picked up on the next pulse.
 - [ ] **Step 2: Run it and watch it fail.**
 - [ ] **Step 3: Implement** with an accumulator; membership by flat distance.
-- [ ] **Step 4: Suite** — `TESTS 123 passed 0 failed`.
+- [ ] **Step 4: Suite** — `TESTS 125 passed 0 failed`.
 - [ ] **Step 5: Commit** — `git commit -m "feat: add the persistent aura emitter"`.
 
 ---
@@ -258,7 +267,7 @@ func test_hits_only_the_front_arc() -> void:
 - [ ] **Step 1: Write the failing test** — five cases: elite is 1.6× HP and flagged; same-element damage is halved; a different element is not; same-element status is refused; `elite_share(5.0) == 0.0` and `elite_share(6.0) > 0.0`; **and the Review Focus case:** an elite at 9% HP with its own element takes an execute hit and dies (the threshold test lives in `CombatWiring`, so assert here that `take_damage` never blocks a lethal amount).
 - [ ] **Step 2: Run it and watch it fail.**
 - [ ] **Step 3: Implement.** Resistance is applied inside `take_damage` only when `element == self.element`; the execute path calls `take_damage(foe.health)` with no element, so it is never halved.
-- [ ] **Step 4: Suite** — `TESTS 128 passed 0 failed`.
+- [ ] **Step 4: Suite** — `TESTS 130 passed 0 failed`.
 - [ ] **Step 5: Commit** — `git commit -m "feat: add elite enemies with element resistance"`.
 
 ---
@@ -278,7 +287,7 @@ func test_hits_only_the_front_arc() -> void:
 - [ ] **Step 1: Write the failing test** — the data file has **six** events at `180, 300, 360, 600, 720, 900`; `due_events` returns the 3:00 scroll exactly once when the clock crosses it and nothing on the next tick; a 15:00 clock crossing `900` fires `end` once; `RUN_END == 900.0`.
 - [ ] **Step 2: Run it and watch it fail.**
 - [ ] **Step 3: Implement** — `timeline.json` carries the six events (scroll at 180/360/720, miniboss at 300/600, boss+end at 900), replacing `SLICE_END` with `RUN_END` in `run_clock.gd` and `main.gd`.
-- [ ] **Step 4: Suite** — `TESTS 133 passed 0 failed`.
+- [ ] **Step 4: Suite** — `TESTS 135 passed 0 failed`.
 - [ ] **Step 5: Commit** — `git commit -m "feat: add the fifteen-minute timeline"`.
 
 ---
@@ -295,7 +304,7 @@ func test_hits_only_the_front_arc() -> void:
 - [ ] **Step 1: Write the failing test** — holding 10 s gives 0.5 progress; 20 s emits `opened` once; `interrupt()` resets progress to 0 and holding again restarts; `opened` never emits twice.
 - [ ] **Step 2: Run it and watch it fail.**
 - [ ] **Step 3: Implement.**
-- [ ] **Step 4: Suite** — `TESTS 138 passed 0 failed`.
+- [ ] **Step 4: Suite** — `TESTS 140 passed 0 failed`.
 - [ ] **Step 5: Commit** — `git commit -m "feat: add the reliquary hold objective"`.
 
 ---
@@ -313,7 +322,7 @@ func test_hits_only_the_front_arc() -> void:
 - [ ] **Step 1: Write the failing test** — with `imbued == ""` every returned id has an empty `element`; with `imbued == "Fire"` `cinder_trail` can appear and `deep_freeze` never does; taken ids never reappear; three offers are distinct; the same seed produces the same three ids. **This is the Review Focus case** — assert directly that no offer has a non-empty element while `imbued` is empty.
 - [ ] **Step 2: Run it and watch it fail.**
 - [ ] **Step 3: Implement** — filter to `element == "" or element == imbued`, drop taken ids, shuffle with the passed `rng`, slice `count`.
-- [ ] **Step 4: Suite** — `TESTS 144 passed 0 failed`.
+- [ ] **Step 4: Suite** — `TESTS 146 passed 0 failed`.
 - [ ] **Step 5: Commit** — `git commit -m "feat: offer only scrolls the build can use"`.
 
 ---
@@ -330,8 +339,8 @@ func test_hits_only_the_front_arc() -> void:
 
 - [ ] **Step 1: Write the failing test** — `glass_cannon` gives 0.8× max HP; `hunger` gives 0.85× move speed; `bulwark` returns 0.85 damage taken below half HP and 1.0 above it; `hunger` gives 1.5× gold; an empty stack returns the bases unchanged.
 - [ ] **Step 2: Run it and watch it fail.**
-- [ ] **Step 3: Implement** — `max_hp` multiplies by the `damage_mult`-independent `hp_mult` value carried on those two scrolls (give `glass_cannon` a second catalogue field `hp_mult: 0.8`, `hunger` `speed_mult: 0.85`, `gold_mult: 1.5`).
-- [ ] **Step 4: Suite** — `TESTS 150 passed 0 failed`.
+- [ ] **Step 3: Implement** — `max_hp` multiplies the base by `mods.value_of("glass_cannon", "hp_mult", 1.0)`; `move_speed` multiplies by `mods.value_of("hunger", "speed_mult", 1.0)`; `gold_multiplier` returns `mods.mult("gold_mult")`; `damage_taken(hp_fraction)` returns `1.0 - 0.15` only while `hp_fraction < 0.5` and the stack holds `bulwark`, else `1.0`.
+- [ ] **Step 4: Suite** — `TESTS 152 passed 0 failed`.
 - [ ] **Step 5: Commit** — `git commit -m "feat: derive player stats from the scroll stack"`.
 
 ---
@@ -348,7 +357,7 @@ func test_hits_only_the_front_arc() -> void:
 - [ ] **Step 1: Write the failing test** — `reaper's_step` blinks 1.5 m toward the cursor and never past it; `second_wind` returns `true` once then `false` forever; `echo` queues 25% of a hit which appears in `tick(0.5)` and not in `tick(0.1)`; an empty stack makes all three no-ops.
 - [ ] **Step 2: Run it and watch it fail.**
 - [ ] **Step 3: Implement** — three booleans/flags read from the stack; the repeat queue is a small array of `{damage, delay_left}`.
-- [ ] **Step 4: Suite** — `TESTS 157 passed 0 failed`.
+- [ ] **Step 4: Suite** — `TESTS 159 passed 0 failed`.
 - [ ] **Step 5: Commit** — `git commit -m "feat: add blink, last stand and echo hooks"`.
 
 ---
@@ -367,7 +376,7 @@ func test_hits_only_the_front_arc() -> void:
 - [ ] **Step 1: Write the failing test** — phase boundaries at exactly 66% and 33%; a boss exposes 5 abilities and a miniboss 3; bosses report execute immunity; the spawner spawns nothing when `spawning` is false and resumes when true; the HUD's boss bar shows the boss fraction.
 - [ ] **Step 2: Run it and watch it fail.**
 - [ ] **Step 3: Implement** — `boss_defs.json` carries the map-1 minibosses (`miniboss_5`, `miniboss_10`) and the boss, each with `abilities`, `hp_multiplier`, `element`; `enemy.gd` gains an `is_boss` guard so `take_damage` never executes.
-- [ ] **Step 4: Suite** — `TESTS 165 passed 0 failed`.
+- [ ] **Step 4: Suite** — `TESTS 167 passed 0 failed`.
 - [ ] **Step 5: Commit** — `git commit -m "feat: add the two minibosses and the final boss"`.
 
 ---
@@ -385,7 +394,7 @@ func test_hits_only_the_front_arc() -> void:
 - [ ] **Step 1: Write the failing test** — a fresh state has one ability at level 1; adding three fills four and a fifth needs `replace`; `is_full()` flips at four; `level_of` is -1 for an unowned id; `finalise()` flips `finalised`; `ability_level` mirrors slot 1.
 - [ ] **Step 2: Run it and watch it fail.**
 - [ ] **Step 3: Implement** — slot 1 seeded by `add_ability("arcane_bolt")` in `_init`.
-- [ ] **Step 4: Suite** — `TESTS 173 passed 0 failed`.
+- [ ] **Step 4: Suite** — `TESTS 175 passed 0 failed`.
 - [ ] **Step 5: Commit** — `git commit -m "feat: track four ability slots in the build state"`.
 
 ---
@@ -402,7 +411,7 @@ func test_hits_only_the_front_arc() -> void:
 - [ ] **Step 1: Write the failing test** — with an empty slot the deck can offer a **new** ability with `replaces == ""`; with four slots full every ability card names a `replaces` id; an upgrade card names a held id and a `new_level` above its current level; a pool with only owned abilities offers no duplicates.
 - [ ] **Step 2: Run it and watch it fail.**
 - [ ] **Step 3: Implement.**
-- [ ] **Step 4: Suite** — `TESTS 179 passed 0 failed`.
+- [ ] **Step 4: Suite** — `TESTS 181 passed 0 failed`.
 - [ ] **Step 5: Commit** — `git commit -m "feat: draft new abilities and upgrades from the hero pool"`.
 
 ---
@@ -419,7 +428,7 @@ func test_hits_only_the_front_arc() -> void:
 - [ ] **Step 1: Write the failing test** — a level 12 ability arrives at 9 and **drops its imbue** (below the 10 gate); a level 15 ability arrives at 12, **keeps the first imbue and drops the second** (below 15); a level 3 arrives at 2; a level 1 arrives at 1; `finalised` refuses the replacement outright. **This is the Review Focus case.**
 - [ ] **Step 2: Run it and watch it fail.**
 - [ ] **Step 3: Implement** — the table from `HANDOFF.md` §5.4; imbue retention derived from the arriving level, never copied across.
-- [ ] **Step 4: Suite** — `TESTS 184 passed 0 failed`.
+- [ ] **Step 4: Suite** — `TESTS 186 passed 0 failed`.
 - [ ] **Step 5: Commit** — `git commit -m "feat: replace abilities at a level cost, dropping lost imbues"`.
 
 ---
@@ -437,7 +446,7 @@ func test_hits_only_the_front_arc() -> void:
 - [ ] **Step 1: Write the failing test** — a charge decrements and then refuses; banish removes that id from this run's pool; lock stores three offers and hands them back on the next level-up; finalise sets `build.finalised` and the card screen then hides the replacement row.
 - [ ] **Step 2: Run it and watch it fail.**
 - [ ] **Step 3: Implement** — charges are per run; the card screen shows three buttons (`Reroll`, `Banish`, `Lock`) plus `Finalise build`.
-- [ ] **Step 4: Suite** — `TESTS 190 passed 0 failed`.
+- [ ] **Step 4: Suite** — `TESTS 192 passed 0 failed`.
 - [ ] **Step 5: Commit** — `git commit -m "feat: add reroll, banish, lock and finalise to the draft"`.
 
 ---
@@ -455,7 +464,7 @@ func test_hits_only_the_front_arc() -> void:
 - [ ] **Step 1: Write the failing test** — `cleric.json` has exactly **nine** buildable entries (Mace, Zeal, Mend, Hymn of Renewal, Warding Light, Consecration, Sanctuary, Swiftness, Absolution) and **no Rally**; every `emitter` is one of `weapon, blessing, aura, barrier, placed_rune, nova`; `Healing.amount(20, 1.4, 100)` is 28; `Healing.amount(20, 1.4, 10)` is 10; `cleanses(["burn","chill","slow"])` returns `["slow"]`.
 - [ ] **Step 2: Run it and watch it fail.**
 - [ ] **Step 3: Implement** the data file and the two helpers.
-- [ ] **Step 4: Suite** — `TESTS 198 passed 0 failed`.
+- [ ] **Step 4: Suite** — `TESTS 200 passed 0 failed`.
 - [ ] **Step 5: Commit** — `git commit -m "feat: add the cleric kit data and the heal path"`.
 
 ---
@@ -472,7 +481,7 @@ func test_hits_only_the_front_arc() -> void:
 - [ ] **Step 1: Write the failing test** — `wizard` and `cleric` both load with `max_hp`, `armour`, `move_speed`, `cast_speed`, `crit_chance`, `regen`, `class_damage`, `innates` (three entries); cleric is `max_hp 110`, `class_damage 80`; the party innate at level 1 returns 25% of its full value and at level 20 returns 100%; a cleric's unique innate list has `martyr_grip` marked `"deferred": true`; wizard's has none deferred.
 - [ ] **Step 2: Run it and watch it fail.**
 - [ ] **Step 3: Implement** the registry and both class rows, values verbatim from `HANDOFF.md` §5.10.
-- [ ] **Step 4: Suite** — `TESTS 202 passed 0 failed`.
+- [ ] **Step 4: Suite** — `TESTS 204 passed 0 failed`.
 - [ ] **Step 5: Commit** — `git commit -m "feat: add the class registry with stat blocks and innates"`.
 
 ---
@@ -491,7 +500,7 @@ func test_hits_only_the_front_arc() -> void:
 - [ ] **Step 1: Write the failing test** — the screen exposes one button per class; choosing index 1 emits `cleric` exactly once; `Main.start_run("cleric")` leaves `build.abilities[0].ability_id == "mace"` and `player.max_health == 110.0`.
 - [ ] **Step 2: Run it and watch it fail.**
 - [ ] **Step 3: Implement** — the arena shows the select screen first; the run starts on choice.
-- [ ] **Step 4: Suite** — `TESTS 207 passed 0 failed`.
+- [ ] **Step 4: Suite** — `TESTS 209 passed 0 failed`.
 - [ ] **Step 5: Commit** — `git commit -m "feat: choose a hero before the run starts"`.
 
 ---
@@ -509,7 +518,7 @@ func test_hits_only_the_front_arc() -> void:
 - [ ] **Step 1: Write the failing test** — a mace swing inside its arc damages three enemies and none behind it; Zeal raises `Blessing.mods().mult("damage_mult")` above 1.0 and expires; an aura heals the caster inside its radius and not outside; the HUD shows the active blessing count.
 - [ ] **Step 2: Run it and watch it fail.**
 - [ ] **Step 3: Implement** the three wirings; the cleric's damage path multiplies mace damage by `Zeal`'s modifier.
-- [ ] **Step 4: Suite** — `TESTS 211 passed 0 failed`.
+- [ ] **Step 4: Suite** — `TESTS 213 passed 0 failed`.
 - [ ] **Step 5: Commit** — `git commit -m "feat: give the cleric cleave, zeal and auras in combat"`.
 
 ---
@@ -527,7 +536,7 @@ func test_hits_only_the_front_arc() -> void:
 - [ ] **Step 1: Write the failing test** — a run of 100 kills at bounty 1.5 with one miniboss and a boss killed pays `150 + 250 + 400 + 150` (the working values from the spec §6.4/§6.7); **a loss with the boss spawned pays 150 + 250 and never 400**; buying deducts exactly `cost(stat)` and raises the level by one; a level-10 stat cannot be bought; a missing file loads a fresh profile; **a corrupt file loads fresh with an empty log-free state rather than crashing** — the Review Focus case.
 - [ ] **Step 2: Run it and watch it fail.**
 - [ ] **Step 3: Implement** — `user://meta.json` round-trip with `JSON.stringify` and a `{"gold", "levels"}` shape; payouts computed once per run and never on restart.
-- [ ] **Step 4: Suite** — `TESTS 216 passed 0 failed`.
+- [ ] **Step 4: Suite** — `TESTS 218 passed 0 failed`.
 - [ ] **Step 5: Commit** — `git commit -m "feat: bank gold and persist meta progression"`.
 
 ---
@@ -545,7 +554,7 @@ func test_hits_only_the_front_arc() -> void:
 - [ ] **Step 1: Write the failing test** — twenty rows exactly; sixteen purchasable; the four locked rows are `Pickup Range`, `Revive Speed`, `Revive Charges`, `Revive AoE` and each carries a label; `purchase` on a locked row returns `false` and spends nothing; a successful purchase deducts the cost shown in the row.
 - [ ] **Step 2: Run it and watch it fail.**
 - [ ] **Step 3: Implement** — the row table and costs come from `meta-progression-tuning.xlsx` sheet `Meta shop`; recompute the sixteen-row total and record it in `HANDOFF.md` §5.5 and this plan's final task.
-- [ ] **Step 4: Suite** — `TESTS 220 passed 0 failed`.
+- [ ] **Step 4: Suite** — `TESTS 222 passed 0 failed`.
 - [ ] **Step 5: Commit** — `git commit -m "feat: add the between-runs shop"`.
 
 ---
@@ -563,7 +572,7 @@ func test_hits_only_the_front_arc() -> void:
 - [ ] **Step 1: Write the failing test** — drive `Main` headless with a fixed seed and a scripted autopilot at 60 Hz. Two contracts: **fresh profile reaches the boss at 15:00 and loses**; **a mid-tier profile (60% of the shop) kills the boss**. The test asserts the clock reaches 900, the boss exists, and the outcome flag matches.
 - [ ] **Step 2: Run it and watch it fail** — it will fail on the boss timeout first.
 - [ ] **Step 3: Make it pass** by tuning `tuning.json`, not by relaxing the assertions.
-- [ ] **Step 4: Suite** — `TESTS 222 passed 0 failed`.
+- [ ] **Step 4: Suite** — `TESTS 224 passed 0 failed`.
 - [ ] **Step 5: Commit** — `git commit -m "test: pin the fifteen-minute pacing with a seeded run"`.
 
 ---
