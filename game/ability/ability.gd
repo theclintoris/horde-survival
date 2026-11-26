@@ -10,6 +10,8 @@ var casts := 0
 var last_target := Vector3.ZERO
 var last_damage := 0.0
 var cast_speed_multiplier := 1.0
+var bonus_area := 1.0
+var _bonus_cast_speed := 0.0
 var character_dps := 0.0
 var damage_bonus := 0.0
 var crit_chance := 0.0
@@ -37,6 +39,20 @@ func tick(delta: float, enemies: Array) -> void:
 		var travel_time := minf(origin.distance_to(last_target) / Projectile.SPEED, 0.45)
 		aim += target.velocity * travel_time
 	cast_fired.emit(origin, aim, last_damage)
+
+func apply_modifiers(mods: RunModifiers) -> void:
+	bonus_area = mods.mult("area_mult")
+	_bonus_cast_speed = mods.mult("cast_speed_mult") - 1.0
+	cast_speed_multiplier = 1.0 + _bonus_cast_speed
+
+func area() -> float:
+	return definition.area * bonus_area
+
+func cadence(base: float) -> float:
+	return base / (1.0 + _bonus_cast_speed)
+
+func bonus_cast_speed() -> float:
+	return _bonus_cast_speed
 
 func _position_of(node: Node3D) -> Vector3:
 	return node.global_position if node.is_inside_tree() else node.position
