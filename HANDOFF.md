@@ -2110,15 +2110,19 @@ Workbook editing notes: formulas are written by openpyxl and then recalculated w
 The owner's `~/.dsh/AGENTS.md` mandates the Superpowers skill collection. The active process skill is now
 **`subagent-driven-development`** (chosen by the owner at m02050: "lets do it via 1").
 
-- **WHERE THE WORK IS:** the plan is being executed task by task on branch `slice/vertical-slice` in the
-  repo at `D:\Deepseek Workspaces\horde survival`. Tasks 1–15 and 17 are complete and the suite is at
-  **`TESTS 82 passed 0 failed`** at `91b044a`; Tasks 18–20 remain (Task 16's transport is complete at
-  `526037d` and under review). Each task: brief → implementer subagent →
-  verify the suite yourself → review subagent → fix loop → ledger line in
-  `.superpowers/sdd/2026-11-16-vertical-slice/progress.md` → append a row to `docs/testing-results.csv`
+- **WHERE THE WORK IS:** the solo slice is **shipped and playable** on branch `slice/vertical-slice` in the repo
+  at `D:\Deepseek Workspaces\horde survival`. HEAD is `63f3aac`; the suite is at
+  **`TESTS 95 passed 0 failed`**; the boot probe prints `BOOT OK player=true ability=true spawner=true hud=true`;
+  and `builds\windows\HordeSurvival.exe` is a release export that embeds its data and excludes tests. Tasks 18,
+  19 and 20 of the plan were finished by a later agent (`9e269df`, `eaecf74`, `6909fbd`), followed by an
+  export preset (`6f40ce7`) and a meadow/actor pass (`63f3aac`) that is **outside the original plan**.
+  Read `CODEX_HANDOFF.md` first for the current milestone, verification numbers and defect rows D41–D50; it is
+  the accurate present-tense status, while this section keeps the design history and the working method.
+  Each task: brief → implementer subagent → verify the suite yourself → review subagent → fix loop → ledger line
+  in `.superpowers/sdd/2026-11-16-vertical-slice/progress.md` → append a row to `docs/testing-results.csv`
   and re-run `tools/testing_report.py` (see `docs/testing-results.md` and `docs/testing-progress.png`).
-  Defects D1–D40 are logged in the ledger; every one was caught by a review, an audit or an implementer
-  refusing to improvise, never by a red suite.
+  Defects D1–D50 are logged; every one was caught by a review, an audit or an implementer refusing to
+  improvise, never by a red suite.
 - **SCOPE CHANGE — the first playable is single-player; co-op is phase 2** (owner, m03682). The plan's run
   loop is written around one player, one build and one ability, and the plan audit found no join step, so
   the build this plan produces cannot be two-player. The owner chose speed to a playable build over
