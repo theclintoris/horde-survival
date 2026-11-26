@@ -50,15 +50,15 @@
 	},
 	"momentum": {
 		"name": "Momentum",
-		"kind": "crit_chance_add",
-		"value": 0.1,
+		"kind": "fifth_cast_repeat",
+		"value": 0.5,
 		"element": "",
 		"description": "Every fifth cast repeats at half strength, so build cast speed to feed the fifth cast."
 	},
 	"bulwark": {
 		"name": "Bulwark",
-		"kind": "survive_lethal",
-		"value": 1.0,
+		"kind": "damage_reduction_below_half",
+		"value": 0.15,
 		"element": "",
 		"description": "Take fifteen percent less damage while below half health, so fight low instead of fleeing low."
 	},
@@ -73,6 +73,7 @@
 		"name": "Glass Cannon",
 		"kind": "damage_mult",
 		"value": 1.25,
+		"hp_mult": 0.8,
 		"element": "",
 		"description": "Deal twenty-five percent more damage but lose twenty percent of maximum health."
 	},
@@ -80,6 +81,7 @@
 		"name": "Hunger",
 		"kind": "gold_mult",
 		"value": 1.5,
+		"speed_mult": 0.85,
 		"element": "",
 		"description": "Gain fifty percent more gold but move fifteen percent slower, paying for the next run with this one."
 	},
@@ -99,15 +101,15 @@
 	},
 	"overkill_carry": {
 		"name": "Overkill Carry",
-		"kind": "repeat_damage",
+		"kind": "overkill_carry",
 		"value": 1.0,
 		"element": "",
 		"description": "Excess damage from a killing hit spills to the nearest enemy, so hit the big one last."
 	},
 	"time_dilation": {
 		"name": "Time Dilation",
-		"kind": "slow_strength_mult",
-		"value": 1.15,
+		"kind": "stand_still_slow",
+		"value": 0.15,
 		"element": "",
 		"description": "Enemies within six metres move fifteen percent slower while you stand still, making planted feet a tactic."
 	},
@@ -120,8 +122,8 @@
 	},
 	"culling_mark": {
 		"name": "Culling Mark",
-		"kind": "damage_mult",
-		"value": 1.1,
+		"kind": "culling_mark",
+		"value": 0.10,
 		"element": "",
 		"description": "Every twentieth kill marks the wave's strongest enemy to take ten percent extra damage, rewarding kill tracking."
 	}

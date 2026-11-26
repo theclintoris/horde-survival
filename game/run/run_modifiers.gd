@@ -25,6 +25,11 @@ const KINDS: Array[String] = [
 	"survive_lethal",
 	"status_duration_mult",
 	"gold_mult",
+	"fifth_cast_repeat",
+	"damage_reduction_below_half",
+	"overkill_carry",
+	"stand_still_slow",
+	"culling_mark",
 ]
 
 var _catalogue: Dictionary = {}
@@ -65,11 +70,24 @@ func add(id: String) -> bool:
 	_entries.append(entry)
 	return true
 
+func add_entry(kind: String, value: float) -> void:
+	# An effect the run grants at runtime, with no catalogue row behind it.
+	# Unlike `add`, it neither needs nor refuses a kind from KINDS.
+	_entries.append({"kind": kind, "value": value})
+
 func has(id: String) -> bool:
 	for entry in _entries:
-		if entry["id"] == id:
+		if entry.get("id", "") == id:
 			return true
 	return false
+
+func value_of(id: String, field: String, fallback: float) -> float:
+	if not has(id):
+		return fallback
+	var row: Dictionary = _catalogue.get(id, {})
+	if not row.has(field):
+		return fallback
+	return float(row[field])
 
 func mult(kind: String) -> float:
 	var total := 1.0
@@ -95,5 +113,5 @@ func count(kind: String) -> int:
 func ids() -> Array:
 	var placed: Array = []
 	for entry in _entries:
-		placed.append(entry["id"])
+		placed.append(entry.get("id", ""))
 	return placed

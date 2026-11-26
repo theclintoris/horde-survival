@@ -44,3 +44,15 @@ func test_unknown_kind_in_catalogue_is_a_validation_error() -> void:
 
 func test_missing_catalogue_returns_empty() -> void:
 	assert_eq(RunModifiers.load_catalogue("res://run/nope.json").size(), 0, "empty on missing")
+
+func test_extra_fields_are_readable() -> void:
+	var m := RunModifiers.new()
+	m.add("glass_cannon")
+	assert_almost_eq(m.value_of("glass_cannon", "hp_mult", 1.0), 0.8, 0.0001, "hp cost")
+	assert_almost_eq(m.value_of("cinder_trail", "hp_mult", 1.0), 1.0, 0.0001, "fallback")
+
+func test_entries_can_be_added_without_a_catalogue_row() -> void:
+	var m := RunModifiers.new()
+	m.add_entry("crit_chance_add", 0.10)
+	assert_almost_eq(m.add_total("crit_chance_add"), 0.10, 0.0001, "synthetic entry")
+	assert_eq(m.count("crit_chance_add"), 1, "counted")
