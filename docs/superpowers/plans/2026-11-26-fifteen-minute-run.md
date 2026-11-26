@@ -131,12 +131,12 @@ git commit -m "feat: add the run modifier model and the scroll catalogue"
 ### Task 2: Modifier seams — damage, crit, area, cast speed
 
 **Files:**
-- Modify: `game/combat/damage_model.gd`, `game/ability/ability.gd`
+- Modify: `game/combat/damage_model.gd`, `game/ability/ability.gd`, `game/ability/ability_def.gd`
 - Test: `game/tests/test_modifier_seams.gd`
 
 **Interfaces:**
 - Consumes: `RunModifiers.mult(kind)`, `.add_total(kind)`.
-- Produces: `DamageModel.hit(char_dps, cadence, ability_base, damage_mult, crit_chance, crit_damage, mods: RunModifiers = null) -> float`; `DamageModel.crit_multiplier(crit_chance, crit_damage, mods: RunModifiers = null) -> float`; `Ability.apply_modifiers(mods: RunModifiers) -> void`.
+- Produces: `DamageModel.hit(char_dps_value: float, cadence: float, base: float, g: float, s: float, mods: RunModifiers = null) -> float` (the existing five-argument signature, extended with an optional sixth); `DamageModel.crit_multiplier(crit_chance: float, crit_damage: float, mods: RunModifiers = null) -> float`; `AbilityDef` gains `@export var area := 2.5`; `Ability` gains `apply_modifiers(mods: RunModifiers) -> void`, `area() -> float`, `cadence(base: float) -> float`, `bonus_cast_speed() -> float`, `bonus_area: float`, `bonus_cast_speed: float`.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -175,13 +175,38 @@ func test_cast_speed_mult_scales_cadence() -> void:
 	a.apply_modifiers(m)
 	assert_almost_eq(a.bonus_cast_speed(), 0.25, 0.0001, "25% faster")
 	assert_almost_eq(a.cadence(1.0), 1.0 / 1.25, 0.0001, "cadence follows the bonus")
+
+func test_defaults_are_identity() -> void:
+	var def := AbilityDef.new()
+	def.area = 2.0
+	var a := Ability.new()
+	a.definition = def
+	assert_almost_eq(a.area(), 2.0, 0.0001, "no modifiers, no change")
+	assert_almost_eq(a.cadence(1.2), 1.2, 0.0001, "cadence untouched")
+	var empty := RunModifiers.new()
+	a.apply_modifiers(empty)
+	assert_almost_eq(a.area(), 2.0, 0.0001, "empty stack, no change")
+	assert_almost_eq(a.cadence(1.2), 1.2, 0.0001, "empty stack, cadence untouched")
+
+func test_stacked_mults_compose() -> void:
+	var def := AbilityDef.new()
+	def.area = 2.0
+	var a := Ability.new()
+	a.definition = def
+	var m := RunModifiers.new()
+	m.add_entry("area_mult", 1.3)
+	m.add_entry("area_mult", 1.2)
+	m.add_entry("cast_speed_mult", 1.25)
+	a.apply_modifiers(m)
+	assert_almost_eq(a.area(), 2.0 * 1.56, 0.001, "area multipliers multiply")
+	assert_almost_eq(a.cadence(1.0), 1.0 / 1.25, 0.0001, "cast speed divides")
 ```
 
 - [ ] **Step 2: Run it and watch it fail** — `TESTS 105 passed 1 failed`.
 
 - [ ] **Step 3: Implement the seams**
 
-`DamageModel.hit` multiplies its total by `mods.mult("damage_mult")` when `mods != null`, and adds `mods.add_total("crit_chance_add")` to the crit chance **before** the 0.50 clamp (the clamp stays where it is). `Ability` gains `bonus_area := 1.0` and `bonus_cast_speed := 0.0`; `apply_modifiers` sets `bonus_area = mods.mult("area_mult")` and `bonus_cast_speed = mods.mult("cast_speed_mult") - 1.0`; `area()` returns `definition.area * bonus_area`; `cadence(base: float)` returns `base / (1.0 + bonus_cast_speed)`, and `tick` divides its cooldown through it.
+`DamageModel.hit` multiplies its total by `mods.mult("damage_mult")` when `mods != null` (the five-argument path must stay bit-identical). `DamageModel.crit_multiplier` adds `mods.add_total("crit_chance_add")` to the incoming chance **before** the existing `clampf(..., 0.0, CRIT_CAP)`; do not put that logic in `hit`, which never sees a crit chance. `AbilityDef` gains `@export var area := 2.5`. `Ability` gains `bonus_area := 1.0`, `bonus_cast_speed := 0.0`, `apply_modifiers` (sets `bonus_area = mods.mult("area_mult")` and `bonus_cast_speed = mods.mult("cast_speed_mult") - 1.0`), `area()` returning `definition.area * bonus_area`, `cadence(base)` returning `base / (1.0 + bonus_cast_speed)`, and `bonus_cast_speed()` returning the field. `apply_modifiers` also sets the existing `cast_speed_multiplier = 1.0 + bonus_cast_speed` so `tick` needs no change and the two cannot disagree. Leave `tick` otherwise untouched — the existing 105 tests pin its behaviour.
 
 - [ ] **Step 4: Run the suite** — `TESTS 111 passed 0 failed`.
 
@@ -200,9 +225,15 @@ func test_cast_speed_mult_scales_cadence() -> void:
 - Produces: `class_name MeleeArc`; `static func hits(origin: Vector3, facing: Vector3, reach: float, arc_degrees: float, enemies: Array) -> Array`.
 - `AbilityDef` gains `emitter := "projectile"` and `arc_degrees := 110.0`; `Ability.emitter_kind() -> String`.
 
-- [ ] **Step 1: Write the failing test** — five cases, each asserting membership by `name`: in front at 2.0 m hit; behind the facing hit? no; beyond `reach` (2.7 m) no; at the arc edge inside 55° hit, at 60° no; empty list returns `[]`.
+- [ ] **Step 1: Write the failing test** — five tests in `game/tests/test_melee_arc.gd`, each asserting membership by `name`: in front at 2.0 m hit; directly behind not hit; beyond `reach` (2.7 m) not hit; **at 54° from the facing hit and at 56° not hit** (do not sit on the 55° boundary — a float tangent would make the assertion arbitrary); an empty list returns `[]`. Build enemies with a helper, because `Enemy` is a `CharacterBody3D` and only `position` is meaningful before it enters the tree:
 
 ```gdscript
+func _enemy(enemy_name: String, at: Vector3) -> Enemy:
+	var foe := Enemy.new()
+	foe.name = enemy_name
+	foe.position = at
+	return foe
+
 func test_hits_only_the_front_arc() -> void:
 	var front := _enemy("front", Vector3(0, 0, -2.0))
 	var back := _enemy("back", Vector3(0, 0, 2.0))
@@ -211,6 +242,8 @@ func test_hits_only_the_front_arc() -> void:
 	assert_eq(found.size(), 1, "one target")
 	assert_eq(found[0].name, "front", "the one in front")
 ```
+
+Free the three `Enemy` nodes at the end of every test (`front.free()` etc.); they are never added to the tree, so nothing else will reclaim them and a leaked Node prints an error at shutdown.
 
 - [ ] **Step 2: Run it and watch it fail** — fails to load.
 - [ ] **Step 3: Implement** using the flat-plane angle between `facing` and `enemy.position - origin`, ignoring Y.
