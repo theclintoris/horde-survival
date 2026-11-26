@@ -1,0 +1,596 @@
+# Fifteen-Minute Run Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Turn the shipped five-minute solo demo into a fifteen-minute run with scrolls, elites, a miniboss and boss, a four-slot ability draft, a second playable class, and a persisted meta shop.
+
+**Architecture:** Content is data and systems are seams. Scroll effects are `RunModifiers` read at named seams; the timeline is JSON consumed by `RunClock`; classes and abilities are JSON consumed by one registry; the draft grows `BuildState` from one ability to four. Every new rule lands behind a test that fails when the rule is deleted.
+
+**Tech Stack:** Godot 4.7.2 stable (GDScript, no addons), the in-repo `SceneTree` test harness, JSON data files under `res://`.
+
+**Spec:** `docs/superpowers/specs/2026-11-26-fifteen-minute-run-design.md` — read it with this plan; every value here comes from it.
+
+## Global Constraints
+
+- **Engine:** Godot 4.7.2 stable, standard build, GDScript only. No addons, no native extensions.
+- **Run the suite:** `D:\GameDev\bin\godot.cmd --headless --path game --script res://tests/run_all.gd`. A fresh checkout must run `D:\GameDev\bin\godot.cmd --headless --path game --import` first, or `class_name` lookups fail.
+- **A green run prints exactly three lines** and `TESTS <n> passed 0 failed`. Any `SCRIPT ERROR`, `Parse Error`, `ERROR:` or `WARNING:` line is a failed run even if the count is zero.
+- **Test counts are a contract.** Each task states its expected total; the totals below are cumulative from `95` at `63f3aac`. Never add or drop a test without updating the totals in this plan.
+- **No `@onready`** in any script a test instantiates; use `get_node("Name")` after `add_child`.
+- **Untyped array parameters:** declare `Array`, not `Array[Dictionary]`, wherever a test may pass a literal.
+- **Never round-trip a UTF-8 file through PowerShell 5.1 text cmdlets** (`Get-Content`/`Set-Content` re-encode to mojibake). Use the editor tooling.
+- **Commit per task**, one message per deliverable: `feat:`, `fix:`, `test:`, `docs:`.
+- **Values come from the spec.** If a number is not in the spec or this plan, it is a working value — put it in `game/run/tuning.json` rather than inline.
+
+## Review Focus
+
+1. **A scroll offered when its element is not imbued** — the card is dead and the pick is wasted. Pinned by Task 9's prerequisite test.
+2. **Replacing an ability that carries an imbue** — the carried level can fall below the level-10 gate, so the imbue must be dropped with it, not silently retained. Pinned by Task 15.
+3. **An elite resisting its own element while carrying an execute mark** — the 50% resistance applies to damage, but the execute threshold is a health fraction, so a Death-marked elite must still die at 10%. Pinned by Task 6.
+4. **Dying to the boss after it spawns** — the +150 spawn payout and the +400 kill payout must never both land on a loss, and must never double across a restart. Pinned by Task 21.
+5. **A corrupt `user://meta.json`** — the game must start on a fresh profile with a log line, never crash. Pinned by Task 21.
+
+---
+
+### Task 1: Run modifiers — the scroll effect model
+
+**Files:**
+- Create: `game/run/run_modifiers.gd`, `game/run/run_modifiers.json`
+- Test: `game/tests/test_run_modifiers.gd`
+
+**Interfaces:**
+- Produces: `class_name RunModifiers`; `const KINDS: Array[String]`; `static func load_catalogue(path: String) -> Dictionary`; `func add(id: String) -> bool`; `func has(id: String) -> bool`; `func mult(kind: String) -> float`; `func add_total(kind: String) -> float`; `func count(kind: String) -> int`; `func ids() -> Array`.
+- Catalogue row shape: `{"name": String, "kind": String, "value": float, "element": String, "description": String}`.
+
+- [ ] **Step 1: Write the failing test** — `game/tests/test_run_modifiers.gd`:
+
+```gdscript
+extends TestCase
+
+const CATALOGUE := "res://run/run_modifiers.json"
+
+func test_catalogue_has_eighteen_entries() -> void:
+	var cat := RunModifiers.load_catalogue(CATALOGUE)
+	assert_eq(cat.size(), 18, "scroll catalogue size")
+
+func test_every_entry_uses_a_known_kind() -> void:
+	var cat := RunModifiers.load_catalogue(CATALOGUE)
+	for id in cat:
+		assert_true(RunModifiers.KINDS.has(cat[id]["kind"]), id + " kind")
+
+func test_multipliers_multiply_and_additives_add() -> void:
+	var m := RunModifiers.new()
+	assert_true(m.add("glass_cannon"))
+	assert_true(m.add("blood_tithe"))
+	assert_almost_eq(m.mult("damage_mult"), 1.25, 0.0001, "damage stacks")
+	assert_true(m.add("cinder_trail"))
+	assert_almost_eq(m.mult("spread_radius_mult"), 2.0, 0.0001, "spread applied")
+	assert_eq(m.count("heal_per_kill"), 1, "hook counted")
+
+func test_missing_kind_is_neutral() -> void:
+	var m := RunModifiers.new()
+	assert_almost_eq(m.mult("area_mult"), 1.0, 0.0001, "absent multiplier is 1")
+	assert_almost_eq(m.add_total("crit_chance_add"), 0.0, 0.0001, "absent add is 0")
+
+func test_duplicate_scroll_is_ignored() -> void:
+	var m := RunModifiers.new()
+	assert_true(m.add("glass_cannon"))
+	assert_true(not m.add("glass_cannon"), "second copy refused")
+	assert_almost_eq(m.mult("damage_mult"), 1.25, 0.0001, "applied once")
+
+func test_unknown_id_is_refused() -> void:
+	var m := RunModifiers.new()
+	assert_true(not m.add("no_such_scroll"), "unknown refused")
+	assert_eq(m.ids().size(), 0, "nothing added")
+
+func test_unknown_kind_in_catalogue_is_a_validation_error() -> void:
+	var cat := RunModifiers.load_catalogue(CATALOGUE)
+	var bad := cat.duplicate(true)
+	bad["broken"] = {"name": "Broken", "kind": "not_a_kind", "value": 1.0}
+	assert_eq(RunModifiers.validate(bad).size(), 1, "one problem reported")
+
+func test_missing_catalogue_returns_empty() -> void:
+	assert_eq(RunModifiers.load_catalogue("res://run/nope.json").size(), 0, "empty on missing")
+```
+
+- [ ] **Step 2: Run it and watch it fail**
+
+Run: `D:\GameDev\bin\godot.cmd --headless --path game --script res://tests/run_all.gd`
+Expected: `test_run_modifiers.gd failed to load` and `TESTS 95 passed 1 failed`.
+
+- [ ] **Step 3: Implement `RunModifiers`** in `game/run/run_modifiers.gd`
+
+`KINDS` is exactly the spec's vocabulary: `damage_mult, crit_chance_add, area_mult, cast_speed_mult, spread_radius_mult, chain_count_add, execute_threshold_add, dot_stack_mult, slow_strength_mult, heal_mult, pickup_radius_mult, spawn_rate_mult, on_kill_blink, heal_per_kill, repeat_damage, survive_lethal, status_duration_mult, gold_mult`. `load_catalogue` reads JSON with `FileAccess` and returns `{}` on a missing file; `validate(catalogue) -> Array` returns one string per entry whose `kind` is not in `KINDS`; `mult` multiplies placed values (start 1.0), `add_total` sums, `count` counts entries of a kind.
+
+- [ ] **Step 4: Write the catalogue** in `game/run/run_modifiers.json` — exactly the eighteen scrolls from the spec §6.3, ids `cinder_trail, static_bloom, last_rites, creeping_rot, deep_freeze, tidecall, reapers_step, momentum, bulwark, second_wind, glass_cannon, hunger, echo, overcharged, overkill_carry, time_dilation, blood_tithe, culling_mark`, each with `name`, `kind`, `value`, `element` (`""` when not element-bound), and one-sentence `description`.
+
+- [ ] **Step 5: Run the suite** — `TESTS 103 passed 0 failed`, three lines.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add game/run game/tests/test_run_modifiers.gd
+git commit -m "feat: add the run modifier model and the scroll catalogue"
+```
+
+---
+
+### Task 2: Modifier seams — damage, crit, area, cast speed
+
+**Files:**
+- Modify: `game/combat/damage_model.gd`, `game/ability/ability.gd`
+- Test: `game/tests/test_modifier_seams.gd`
+
+**Interfaces:**
+- Consumes: `RunModifiers.mult(kind)`, `.add_total(kind)`.
+- Produces: `DamageModel.hit(char_dps, cadence, ability_base, damage_mult, crit_chance, crit_damage, mods: RunModifiers = null) -> float`; `DamageModel.crit_multiplier(crit_chance, crit_damage, mods: RunModifiers = null) -> float`; `Ability.apply_modifiers(mods: RunModifiers) -> void`.
+
+- [ ] **Step 1: Write the failing test**
+
+```gdscript
+extends TestCase
+
+func test_damage_mult_scales_hit() -> void:
+	var m := RunModifiers.new()
+	m.add("glass_cannon")
+	assert_almost_eq(DamageModel.hit(5.25, 1.20, 30.96, 0.825, 0.45, m), 98.599 * 1.25, 0.01, "hit scaled")
+
+func test_crit_add_applies_before_the_cap() -> void:
+	var m := RunModifiers.new()
+	assert_almost_eq(DamageModel.crit_multiplier(0.48, 1.0, m), 1.96, 0.001, "unmodified")
+	m.add("momentum")
+	assert_almost_eq(DamageModel.crit_multiplier(0.48, 1.0, m), 1.98, 0.001, "plus ten points")
+	assert_almost_eq(DamageModel.crit_multiplier(0.48, 1.0, _plus_ten()), 2.0, 0.001, "clamped at 50%")
+
+func _plus_ten() -> RunModifiers:
+	var m := RunModifiers.new()
+	m.add("momentum")
+	return m
+
+func test_area_mult_scales_radius() -> void:
+	var def := AbilityDef.new()
+	def.area = 2.0
+	var a := Ability.new()
+	a.definition = def
+	var m := RunModifiers.new()
+	m.add("deep_freeze")
+	a.apply_modifiers(m)
+	assert_almost_eq(a.area(), 2.0 * m.mult("area_mult"), 0.001, "radius scaled")
+
+func test_cast_speed_mult_scales_cadence() -> void:
+	var a := Ability.new()
+	a.apply_modifiers(_cast_speed())
+	var cadence := 1.0 / (1.0 + a.bonus_cast_speed())
+	assert_almost_eq(cadence, 1.0 / 1.7, 0.0001, "25% faster after 50% cast speed scroll")
+
+func _cast_speed() -> RunModifiers:
+	var m := RunModifiers.new()
+	return m
+```
+
+- [ ] **Step 2: Run it and watch it fail** — `TESTS 103 passed 1 failed`.
+
+- [ ] **Step 3: Implement the seams**
+
+`DamageModel.hit` multiplies its total by `mods.mult("damage_mult")` when `mods != null`, and adds `mods.add_total("crit_chance_add")` to the crit chance **before** the 0.50 clamp (the clamp stays where it is). `Ability` gains `bonus_area := 1.0` and `bonus_cast_speed := 0.0` with `apply_modifiers` setting them from the stack; `area()` returns `definition.area * bonus_area`.
+
+- [ ] **Step 4: Run the suite** — `TESTS 109 passed 0 failed`.
+
+- [ ] **Step 5: Commit** — `git commit -m "feat: read damage, crit, area and cast-speed modifiers at their seams"`.
+
+---
+
+### Task 3: The `weapon` emitter — a melee arc
+
+**Files:**
+- Create: `game/ability/melee_arc.gd`
+- Modify: `game/ability/ability.gd`
+- Test: `game/tests/test_melee_arc.gd`
+
+**Interfaces:**
+- Produces: `class_name MeleeArc`; `static func hits(origin: Vector3, facing: Vector3, reach: float, arc_degrees: float, enemies: Array) -> Array`.
+- `AbilityDef` gains `emitter := "projectile"` and `arc_degrees := 110.0`; `Ability.emitter_kind() -> String`.
+
+- [ ] **Step 1: Write the failing test** — five cases, each asserting membership by `name`: in front at 2.0 m hit; behind the facing hit? no; beyond `reach` (2.7 m) no; at the arc edge inside 55° hit, at 60° no; empty list returns `[]`.
+
+```gdscript
+func test_hits_only_the_front_arc() -> void:
+	var front := _enemy("front", Vector3(0, 0, -2.0))
+	var back := _enemy("back", Vector3(0, 0, 2.0))
+	var far := _enemy("far", Vector3(0, 0, -2.7))
+	var found := MeleeArc.hits(Vector3.ZERO, Vector3.FORWARD, 2.6, 110.0, [front, back, far])
+	assert_eq(found.size(), 1, "one target")
+	assert_eq(found[0].name, "front", "the one in front")
+```
+
+- [ ] **Step 2: Run it and watch it fail** — fails to load.
+- [ ] **Step 3: Implement** using the flat-plane angle between `facing` and `enemy.position - origin`, ignoring Y.
+- [ ] **Step 4: Suite** — `TESTS 114 passed 0 failed`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: add the melee arc weapon emitter"`.
+
+---
+
+### Task 4: The `blessing` emitter — a timed positive status
+
+**Files:**
+- Create: `game/ability/blessing.gd`
+- Test: `game/tests/test_blessing.gd`
+
+**Interfaces:**
+- Produces: `class_name Blessing`; `func apply(id: String, duration: float, mods: Array) -> void`; `func tick(delta: float) -> void`; `func mods() -> RunModifiers`; `func has(id: String) -> bool`; `func remaining(id: String) -> float`.
+
+- [ ] **Step 1: Write the failing test** — apply a blessing with `damage_mult 1.20` for 5 s: `mods().mult("damage_mult")` is 1.20; `tick(5.0)` removes it and the multiplier returns to 1.0; re-applying the same id refreshes the timer instead of stacking; two different ids stack multiplicatively.
+- [ ] **Step 2: Run it and watch it fail.**
+- [ ] **Step 3: Implement** — a small ordered dictionary of `{mods, time_left}`; `mods()` builds a fresh `RunModifiers` from every live entry. Positive modifiers are not statuses on the player (the status system belongs to `Enemy`), so this class is the player's buff container.
+- [ ] **Step 4: Suite** — `TESTS 119 passed 0 failed`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: add the blessing buff container"`.
+
+---
+
+### Task 5: The `aura` emitter — a persistent radius
+
+**Files:**
+- Create: `game/ability/aura.gd`
+- Test: `game/tests/test_aura.gd`
+
+**Interfaces:**
+- Produces: `class_name Aura`; `func configure(radius: float, interval: float) -> void`; `func tick(delta: float, center: Vector3, targets: Array) -> Array` — returns the targets due for a pulse this tick.
+
+- [ ] **Step 1: Write the failing test** — a 6 m aura with a 1 s interval: `tick(0.5, ...)` returns `[]`; `tick(0.6, ...)` returns exactly the targets inside 6 m and not the one at 6.5 m; a target that walks in mid-interval is picked up on the next pulse.
+- [ ] **Step 2: Run it and watch it fail.**
+- [ ] **Step 3: Implement** with an accumulator; membership by flat distance.
+- [ ] **Step 4: Suite** — `TESTS 123 passed 0 failed`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: add the persistent aura emitter"`.
+
+---
+
+### Task 6: Elites — promoted archetypes with one imbue
+
+**Files:**
+- Modify: `game/combat/enemy.gd`, `game/combat/spawner.gd`
+- Test: `game/tests/test_elite.gd`
+
+**Interfaces:**
+- Produces: `Enemy.make_elite(element: String) -> void` (sets `is_elite = true`, `element`, scales `max_health` by 1.6, `_move_speed` by 1.25); `Enemy.take_damage(amount: float, element: String = "") -> void`; `Enemy.apply_status(...)` returns `false` and does nothing when the status element equals `element`.
+- `Spawner.elite_share(minute: float) -> float` — `0.0` before 6:00, else `1.0 / 12.0`.
+- `Spawner` gains `elite_chance_override := -1.0` for tests.
+
+- [ ] **Step 1: Write the failing test** — five cases: elite is 1.6× HP and flagged; same-element damage is halved; a different element is not; same-element status is refused; `elite_share(5.0) == 0.0` and `elite_share(6.0) > 0.0`; **and the Review Focus case:** an elite at 9% HP with its own element takes an execute hit and dies (the threshold test lives in `CombatWiring`, so assert here that `take_damage` never blocks a lethal amount).
+- [ ] **Step 2: Run it and watch it fail.**
+- [ ] **Step 3: Implement.** Resistance is applied inside `take_damage` only when `element == self.element`; the execute path calls `take_damage(foe.health)` with no element, so it is never halved.
+- [ ] **Step 4: Suite** — `TESTS 128 passed 0 failed`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: add elite enemies with element resistance"`.
+
+---
+
+### Task 7: The fifteen-minute timeline
+
+**Files:**
+- Create: `game/run/timeline.gd`, `game/run/timeline.json`
+- Modify: `game/core/run_clock.gd`, `game/scenes/main.gd`
+- Test: `game/tests/test_timeline.gd`
+
+**Interfaces:**
+- Produces: `class_name Timeline`; `static func load_events(path: String) -> Array`; `static func events_between(events: Array, from_s: float, to_s: float) -> Array`; `const RUN_END := 900.0`.
+- Event shape: `{"at": float, "kind": String, "payload": Dictionary}` with `kind ∈ {scroll, miniboss, boss, end}`.
+- `RunClock` gains `var events_fired: Array` and `func due_events(events: Array) -> Array` (events crossed since the last call).
+
+- [ ] **Step 1: Write the failing test** — the data file has **six** events at `180, 300, 360, 600, 720, 900`; `due_events` returns the 3:00 scroll exactly once when the clock crosses it and nothing on the next tick; a 15:00 clock crossing `900` fires `end` once; `RUN_END == 900.0`.
+- [ ] **Step 2: Run it and watch it fail.**
+- [ ] **Step 3: Implement** — `timeline.json` carries the six events (scroll at 180/360/720, miniboss at 300/600, boss+end at 900), replacing `SLICE_END` with `RUN_END` in `run_clock.gd` and `main.gd`.
+- [ ] **Step 4: Suite** — `TESTS 133 passed 0 failed`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: add the fifteen-minute timeline"`.
+
+---
+
+### Task 8: The reliquary objective
+
+**Files:**
+- Create: `game/run/reliquary.gd`
+- Test: `game/tests/test_reliquary.gd`
+
+**Interfaces:**
+- Produces: `class_name Reliquary`; `signal opened`; `func begin(origin: Vector3) -> void`; `func hold(delta: float) -> void`; `func interrupt() -> void`; `func progress() -> float`; `const HOLD_SECONDS := 20.0`.
+
+- [ ] **Step 1: Write the failing test** — holding 10 s gives 0.5 progress; 20 s emits `opened` once; `interrupt()` resets progress to 0 and holding again restarts; `opened` never emits twice.
+- [ ] **Step 2: Run it and watch it fail.**
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Suite** — `TESTS 138 passed 0 failed`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: add the reliquary hold objective"`.
+
+---
+
+### Task 9: The scroll offer pool — never offer a dead card
+
+**Files:**
+- Create: `game/run/scroll_pool.gd`
+- Test: `game/tests/test_scroll_pool.gd`
+
+**Interfaces:**
+- Consumes: the catalogue from Task 1; `RunModifiers.has(id)`.
+- Produces: `class_name ScrollPool`; `static func offers(catalogue: Dictionary, taken: Array, imbued: String, rng: RandomNumberGenerator, count: int = 3) -> Array` — returns ids, element-free first when `imbued == ""`.
+
+- [ ] **Step 1: Write the failing test** — with `imbued == ""` every returned id has an empty `element`; with `imbued == "Fire"` `cinder_trail` can appear and `deep_freeze` never does; taken ids never reappear; three offers are distinct; the same seed produces the same three ids. **This is the Review Focus case** — assert directly that no offer has a non-empty element while `imbued` is empty.
+- [ ] **Step 2: Run it and watch it fail.**
+- [ ] **Step 3: Implement** — filter to `element == "" or element == imbued`, drop taken ids, shuffle with the passed `rng`, slice `count`.
+- [ ] **Step 4: Suite** — `TESTS 144 passed 0 failed`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: offer only scrolls the build can use"`.
+
+---
+
+### Task 10: Run profile — derived player stats from the scroll stack
+
+**Files:**
+- Create: `game/progress/run_profile.gd`
+- Test: `game/tests/test_run_profile.gd`
+
+**Interfaces:**
+- Consumes: `RunModifiers`.
+- Produces: `class_name RunProfile`; `func bind(base_hp: float, base_speed: float, mods: RunModifiers) -> void`; `func max_hp() -> float`; `func move_speed() -> float`; `func damage_taken(hp_fraction: float) -> float`; `func gold_multiplier() -> float`.
+
+- [ ] **Step 1: Write the failing test** — `glass_cannon` gives 0.8× max HP; `hunger` gives 0.85× move speed; `bulwark` returns 0.85 damage taken below half HP and 1.0 above it; `hunger` gives 1.5× gold; an empty stack returns the bases unchanged.
+- [ ] **Step 2: Run it and watch it fail.**
+- [ ] **Step 3: Implement** — `max_hp` multiplies by the `damage_mult`-independent `hp_mult` value carried on those two scrolls (give `glass_cannon` a second catalogue field `hp_mult: 0.8`, `hunger` `speed_mult: 0.85`, `gold_mult: 1.5`).
+- [ ] **Step 4: Suite** — `TESTS 150 passed 0 failed`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: derive player stats from the scroll stack"`.
+
+---
+
+### Task 11: The three event-hook scrolls
+
+**Files:**
+- Create: `game/run/run_hooks.gd`
+- Test: `game/tests/test_run_hooks.gd`
+
+**Interfaces:**
+- Produces: `class_name RunHooks`; `func on_kill(position: Vector3, cursor: Vector3, blink_distance: float) -> Vector3`; `func consume_lethal() -> bool`; `func queue_repeat(damage: float) -> void`; `func tick(delta: float) -> Array` (damage amounts whose 0.5 s delay elapsed).
+
+- [ ] **Step 1: Write the failing test** — `reaper's_step` blinks 1.5 m toward the cursor and never past it; `second_wind` returns `true` once then `false` forever; `echo` queues 25% of a hit which appears in `tick(0.5)` and not in `tick(0.1)`; an empty stack makes all three no-ops.
+- [ ] **Step 2: Run it and watch it fail.**
+- [ ] **Step 3: Implement** — three booleans/flags read from the stack; the repeat queue is a small array of `{damage, delay_left}`.
+- [ ] **Step 4: Suite** — `TESTS 157 passed 0 failed`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: add blink, last stand and echo hooks"`.
+
+---
+
+### Task 12: Minibosses and the boss
+
+**Files:**
+- Create: `game/run/boss_defs.json`, `game/run/boss.gd`
+- Modify: `game/combat/enemy.gd`, `game/combat/spawner.gd`, `game/scenes/main.gd`, `game/ui/hud.gd`
+- Test: `game/tests/test_boss.gd`
+
+**Interfaces:**
+- Produces: `class_name Boss`; `func configure(def: Dictionary) -> void`; `func phase() -> int` (1, 2, 3 at 100–66%, 66–33%, below 33%); `func immune_to_execute() -> bool` (`true`); `func abilities() -> Array` (3 unique + 2 shared for the boss, 1 + 2 for a miniboss).
+- `Spawner.tick(...)` gains a `spawning: bool` parameter; `main.gd` passes `false` while a boss is alive.
+
+- [ ] **Step 1: Write the failing test** — phase boundaries at exactly 66% and 33%; a boss exposes 5 abilities and a miniboss 3; bosses report execute immunity; the spawner spawns nothing when `spawning` is false and resumes when true; the HUD's boss bar shows the boss fraction.
+- [ ] **Step 2: Run it and watch it fail.**
+- [ ] **Step 3: Implement** — `boss_defs.json` carries the map-1 minibosses (`miniboss_5`, `miniboss_10`) and the boss, each with `abilities`, `hp_multiplier`, `element`; `enemy.gd` gains an `is_boss` guard so `take_damage` never executes.
+- [ ] **Step 4: Suite** — `TESTS 165 passed 0 failed`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: add the two minibosses and the final boss"`.
+
+---
+
+### Task 13: Four ability slots in `BuildState`
+
+**Files:**
+- Modify: `game/progress/build_state.gd`
+- Test: `game/tests/test_build_slots.gd`
+
+**Interfaces:**
+- Produces: `BuildState.abilities: Array` of `{"ability_id": String, "level": int, "imbue": String, "second_imbue": String}`; `func slot_of(id: String) -> int`; `func level_of(id: String) -> int`; `func is_full() -> bool`; `func add_ability(id: String) -> int`; `func finalise() -> void`; `var finalised := false`.
+- Keeps `ability_level` as a compatibility property returning slot 1's level so existing card code keeps working.
+
+- [ ] **Step 1: Write the failing test** — a fresh state has one ability at level 1; adding three fills four and a fifth needs `replace`; `is_full()` flips at four; `level_of` is -1 for an unowned id; `finalise()` flips `finalised`; `ability_level` mirrors slot 1.
+- [ ] **Step 2: Run it and watch it fail.**
+- [ ] **Step 3: Implement** — slot 1 seeded by `add_ability("arcane_bolt")` in `_init`.
+- [ ] **Step 4: Suite** — `TESTS 173 passed 0 failed`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: track four ability slots in the build state"`.
+
+---
+
+### Task 14: Ability cards in the deck
+
+**Files:**
+- Modify: `game/cards/card_deck.gd`, `game/progress/build_state.gd`
+- Test: `game/tests/test_ability_cards.gd`
+
+**Interfaces:**
+- Produces: `CardDeck.offers(state: Dictionary, pool: Array, rng: RandomNumberGenerator) -> Array` where `pool` is the hero's ten-ability list; ability cards carry `{"kind": "ability", "ability_id", "replaces", "new_level"}`.
+
+- [ ] **Step 1: Write the failing test** — with an empty slot the deck can offer a **new** ability with `replaces == ""`; with four slots full every ability card names a `replaces` id; an upgrade card names a held id and a `new_level` above its current level; a pool with only owned abilities offers no duplicates.
+- [ ] **Step 2: Run it and watch it fail.**
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Suite** — `TESTS 179 passed 0 failed`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: draft new abilities and upgrades from the hero pool"`.
+
+---
+
+### Task 15: Replacement arithmetic, and what happens to the imbue
+
+**Files:**
+- Modify: `game/progress/build_state.gd`
+- Test: `game/tests/test_ability_replacement.gd`
+
+**Interfaces:**
+- Produces: `func replace_ability(replaces: String, id: String, level: int) -> int` returning the arriving level, computed as `level - ceili(0.2 * level)` with a floor of 1.
+
+- [ ] **Step 1: Write the failing test** — a level 12 ability arrives at 9 and **drops its imbue** (below the 10 gate); a level 15 ability arrives at 12, **keeps the first imbue and drops the second** (below 15); a level 3 arrives at 2; a level 1 arrives at 1; `finalised` refuses the replacement outright. **This is the Review Focus case.**
+- [ ] **Step 2: Run it and watch it fail.**
+- [ ] **Step 3: Implement** — the table from `HANDOFF.md` §5.4; imbue retention derived from the arriving level, never copied across.
+- [ ] **Step 4: Suite** — `TESTS 184 passed 0 failed`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: replace abilities at a level cost, dropping lost imbues"`.
+
+---
+
+### Task 16: Reroll, Banish, Lock and Finalise
+
+**Files:**
+- Create: `game/ui/draft_actions.gd`
+- Modify: `game/ui/card_screen.gd`, `game/ui/card_screen_model.gd`, `game/scenes/main.gd`
+- Test: `game/tests/test_draft_actions.gd`
+
+**Interfaces:**
+- Produces: `class_name DraftActions`; `func bind(reroll: int, banish: int, lock: int) -> void`; `func can(kind: String) -> bool`; `func spend(kind: String) -> bool`; `func banish_id(id: String) -> void`; `func locked_offers() -> Array`; `func set_locked(offers: Array) -> void`; `func finalise(build: BuildState) -> void`.
+
+- [ ] **Step 1: Write the failing test** — a charge decrements and then refuses; banish removes that id from this run's pool; lock stores three offers and hands them back on the next level-up; finalise sets `build.finalised` and the card screen then hides the replacement row.
+- [ ] **Step 2: Run it and watch it fail.**
+- [ ] **Step 3: Implement** — charges are per run; the card screen shows three buttons (`Reroll`, `Banish`, `Lock`) plus `Finalise build`.
+- [ ] **Step 4: Suite** — `TESTS 190 passed 0 failed`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: add reroll, banish, lock and finalise to the draft"`.
+
+---
+
+### Task 17: The cleric's kit, and the heal path
+
+**Files:**
+- Create: `game/classes/cleric.json`, `game/ability/healing.gd`
+- Test: `game/tests/test_cleric_kit.gd`, `game/tests/test_healing.gd`
+
+**Interfaces:**
+- Produces: `class_name Healing`; `static func amount(base: float, heal_mult: float, missing_hp: float) -> float` (clamped to `missing_hp`); `static func cleanses(statuses: Array) -> Array` (drops `burn`, `poison`, `chill`).
+- `cleric.json` rows: `{"id", "name", "emitter", "base_heal"|"base", "cooldown", "duration", "radius"}` for the nine buildable abilities.
+
+- [ ] **Step 1: Write the failing test** — `cleric.json` has exactly **nine** buildable entries (Mace, Zeal, Mend, Hymn of Renewal, Warding Light, Consecration, Sanctuary, Swiftness, Absolution) and **no Rally**; every `emitter` is one of `weapon, blessing, aura, barrier, placed_rune, nova`; `Healing.amount(20, 1.4, 100)` is 28; `Healing.amount(20, 1.4, 10)` is 10; `cleanses(["burn","chill","slow"])` returns `["slow"]`.
+- [ ] **Step 2: Run it and watch it fail.**
+- [ ] **Step 3: Implement** the data file and the two helpers.
+- [ ] **Step 4: Suite** — `TESTS 198 passed 0 failed`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: add the cleric kit data and the heal path"`.
+
+---
+
+### Task 18: Classes — stat blocks and innates
+
+**Files:**
+- Create: `game/classes/classes.json`, `game/classes/class_registry.gd`
+- Test: `game/tests/test_class_registry.gd`
+
+**Interfaces:**
+- Produces: `class_name ClassRegistry`; `static func load_all(path: String) -> Dictionary`; `static func get_class_row(id: String) -> Dictionary`; `static func innate_bonus(row: Dictionary, level: int) -> Dictionary` (party-wide innate scaling 25% → 100% from level 1 → 20).
+
+- [ ] **Step 1: Write the failing test** — `wizard` and `cleric` both load with `max_hp`, `armour`, `move_speed`, `cast_speed`, `crit_chance`, `regen`, `class_damage`, `innates` (three entries); cleric is `max_hp 110`, `class_damage 80`; the party innate at level 1 returns 25% of its full value and at level 20 returns 100%; a cleric's unique innate list has `martyr_grip` marked `"deferred": true`; wizard's has none deferred.
+- [ ] **Step 2: Run it and watch it fail.**
+- [ ] **Step 3: Implement** the registry and both class rows, values verbatim from `HANDOFF.md` §5.10.
+- [ ] **Step 4: Suite** — `TESTS 202 passed 0 failed`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: add the class registry with stat blocks and innates"`.
+
+---
+
+### Task 19: Hero select and the run start
+
+**Files:**
+- Create: `game/ui/hero_select.tscn`, `game/ui/hero_select.gd`
+- Modify: `game/scenes/main.gd`, `game/scenes/arena.tscn`
+- Test: `game/tests/test_hero_select.gd`
+
+**Interfaces:**
+- Produces: `class_name HeroSelect`; `signal hero_chosen(class_id: String)`; `func bind(rows: Dictionary) -> void`; `func choose(index: int) -> void`.
+- `Main.start_run(class_id := "wizard")` reads the class row, applies `max_hp`, `class_damage`, `move_speed`, and seeds slot 1 from the class's first ability.
+
+- [ ] **Step 1: Write the failing test** — the screen exposes one button per class; choosing index 1 emits `cleric` exactly once; `Main.start_run("cleric")` leaves `build.abilities[0].ability_id == "mace"` and `player.max_health == 110.0`.
+- [ ] **Step 2: Run it and watch it fail.**
+- [ ] **Step 3: Implement** — the arena shows the select screen first; the run starts on choice.
+- [ ] **Step 4: Suite** — `TESTS 207 passed 0 failed`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: choose a hero before the run starts"`.
+
+---
+
+### Task 20: The cleric fights — cleave, Zeal, auras
+
+**Files:**
+- Modify: `game/scenes/main.gd`, `game/scenes/combat_wiring.gd`, `game/ability/ability.gd`, `game/ui/hud.gd`
+- Test: `game/tests/test_cleric_combat.gd`
+
+**Interfaces:**
+- Consumes: `MeleeArc.hits`, `Blessing.apply`, `Aura.tick`, `Healing.amount`.
+- Produces: `CombatWiring.resolve_weapon(ability: Ability, enemies: Array, mods: RunModifiers) -> Array` returning the enemies hit; `Main.tick_auras(delta)` and `Main.tick_blessings(delta)`.
+
+- [ ] **Step 1: Write the failing test** — a mace swing inside its arc damages three enemies and none behind it; Zeal raises `Blessing.mods().mult("damage_mult")` above 1.0 and expires; an aura heals the caster inside its radius and not outside; the HUD shows the active blessing count.
+- [ ] **Step 2: Run it and watch it fail.**
+- [ ] **Step 3: Implement** the three wirings; the cleric's damage path multiplies mace damage by `Zeal`'s modifier.
+- [ ] **Step 4: Suite** — `TESTS 211 passed 0 failed`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: give the cleric cleave, zeal and auras in combat"`.
+
+---
+
+### Task 21: Gold, payouts and saved progression
+
+**Files:**
+- Create: `game/progress/meta_progress.gd`
+- Modify: `game/scenes/main.gd`, `game/ui/hud.gd`
+- Test: `game/tests/test_meta_progress.gd`
+
+**Interfaces:**
+- Produces: `class_name MetaProgress`; `func load_from(path: String) -> void`; `func save_to(path: String) -> void`; `func gold() -> int`; `func run_payout(kills: int, bounty: float, minibosses: int, boss_spawned: bool, boss_killed: bool) -> int`; `func level(stat: String) -> int`; `func cost(stat: String) -> int`; `func buy(stat: String) -> bool`.
+
+- [ ] **Step 1: Write the failing test** — a run of 100 kills at bounty 1.5 with one miniboss and a boss killed pays `150 + 250 + 400 + 150` (the working values from the spec §6.4/§6.7); **a loss with the boss spawned pays 150 + 250 and never 400**; buying deducts exactly `cost(stat)` and raises the level by one; a level-10 stat cannot be bought; a missing file loads a fresh profile; **a corrupt file loads fresh with an empty log-free state rather than crashing** — the Review Focus case.
+- [ ] **Step 2: Run it and watch it fail.**
+- [ ] **Step 3: Implement** — `user://meta.json` round-trip with `JSON.stringify` and a `{"gold", "levels"}` shape; payouts computed once per run and never on restart.
+- [ ] **Step 4: Suite** — `TESTS 216 passed 0 failed`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: bank gold and persist meta progression"`.
+
+---
+
+### Task 22: The shop
+
+**Files:**
+- Create: `game/ui/shop.tscn`, `game/ui/shop.gd`
+- Modify: `game/scenes/main.gd`
+- Test: `game/tests/test_shop.gd`
+
+**Interfaces:**
+- Produces: `class_name Shop`; `func bind(meta: MetaProgress) -> void`; `func rows() -> Array` (20 entries with `{stat, level, cost, purchasable, label}`); `func purchase(index: int) -> bool`.
+
+- [ ] **Step 1: Write the failing test** — twenty rows exactly; sixteen purchasable; the four locked rows are `Pickup Range`, `Revive Speed`, `Revive Charges`, `Revive AoE` and each carries a label; `purchase` on a locked row returns `false` and spends nothing; a successful purchase deducts the cost shown in the row.
+- [ ] **Step 2: Run it and watch it fail.**
+- [ ] **Step 3: Implement** — the row table and costs come from `meta-progression-tuning.xlsx` sheet `Meta shop`; recompute the sixteen-row total and record it in `HANDOFF.md` §5.5 and this plan's final task.
+- [ ] **Step 4: Suite** — `TESTS 220 passed 0 failed`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: add the between-runs shop"`.
+
+---
+
+### Task 23: The seeded end-to-end probe
+
+**Files:**
+- Create: `game/tests/test_run_outcome.gd`, `game/run/tuning.json`
+- Modify: `game/scenes/main.gd`
+- Test: itself
+
+**Interfaces:**
+- Consumes: everything above; `tuning.json` holds every pacing number (spawn rates, HP keys, elite share, boss multipliers).
+
+- [ ] **Step 1: Write the failing test** — drive `Main` headless with a fixed seed and a scripted autopilot at 60 Hz. Two contracts: **fresh profile reaches the boss at 15:00 and loses**; **a mid-tier profile (60% of the shop) kills the boss**. The test asserts the clock reaches 900, the boss exists, and the outcome flag matches.
+- [ ] **Step 2: Run it and watch it fail** — it will fail on the boss timeout first.
+- [ ] **Step 3: Make it pass** by tuning `tuning.json`, not by relaxing the assertions.
+- [ ] **Step 4: Suite** — `TESTS 222 passed 0 failed`.
+- [ ] **Step 5: Commit** — `git commit -m "test: pin the fifteen-minute pacing with a seeded run"`.
+
+---
+
+### Task 24: Record the milestone
+
+**Files:**
+- Modify: `HANDOFF.md`, `CODEX_HANDOFF.md`, `docs/testing-results.csv`, `docs/testing-progress.png`, `docs/superpowers/specs/2026-11-26-fifteen-minute-run-design.md`
+
+- [ ] **Step 1: Append the test-log row** and regenerate the chart with `tools/testing_report.py`.
+- [ ] **Step 2: Update `HANDOFF.md`** — new elements, new systems list (14 → the actual count), the shop's recomputed total, the resolved open questions, and the next milestone.
+- [ ] **Step 3: Update `CODEX_HANDOFF.md`** to the shipped state: controls, run length, classes, shop, known defects.
+- [ ] **Step 4: Cut the build** — `godot --export-debug` to `builds/windows/HordeSurvival.exe` — and note its size and headless exit.
+- [ ] **Step 5: Commit** — `git commit -m "docs: record the fifteen-minute run milestone"`.
+
+---
+
+## Self-Review
+
+**Spec coverage.** §6.1 emitters → Tasks 3, 4, 5. §6.2 modifier stack → Tasks 1, 2, 10, 11. §6.3 scrolls → Tasks 1, 9. §6.4 timeline and payouts → Tasks 7, 12, 21. §6.5 ramp and elites → Tasks 6, 12, 23. §6.6 cleric → Tasks 17, 20. §6.7 shop → Tasks 21, 22. §6.10 draft → Tasks 13–16. §6.11 class layer → Tasks 18, 19. §7 testing → Task 23 and every task's own tests. §6.12 cuts → respected: no Tempo Governor, no pickups, no refined imbues, no revive.
+
+**Step scan.** Steps name a file, a signature or a test assertion; no step says "handle edge cases" or "write tests". Bodies appear only where the algorithm is not determined (arc geometry, replacement table, payout sum).
+
+**Type consistency.** `RunModifiers` (Task 1) is consumed as `mods` by Tasks 2, 10, 11, 20. `BuildState.abilities` (Task 13) is consumed by Tasks 14–16 and 19. `MetaProgress` (Task 21) is consumed by Task 22. `ClassRegistry` (Task 18) is consumed by Tasks 19, 20.
+
+**Review Focus.** Each of the five lines names its owning task above; all five have an assertion in that task's first step.
+
+**Proportion.** 24 tasks against a 3× -slice spec; the plan is longer than the spec because every task carries its own test contract, but no task transcribes an implementation.
+
+
