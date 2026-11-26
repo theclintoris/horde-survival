@@ -350,11 +350,11 @@ Free the three `Enemy` nodes at the end of every test (`front.free()` etc.); the
 
 **Interfaces:**
 - Consumes: the catalogue from Task 1; `RunModifiers.has(id)`.
-- Produces: `class_name ScrollPool`; `static func offers(catalogue: Dictionary, taken: Array, imbued: String, rng: RandomNumberGenerator, count: int = 3) -> Array` — returns ids, element-free first when `imbued == ""`.
+- Produces: `class_name ScrollPool`; `static func offers(catalogue: Dictionary, taken: Array, imbued: String, rng: RandomNumberGenerator, tier: int, count: int = 3) -> Array` — returns ids from that `tier`, element-free first when `imbued == ""`.
 
-- [ ] **Step 1: Write the failing test** — with `imbued == ""` every returned id has an empty `element`; with `imbued == "Fire"` `cinder_trail` can appear and `deep_freeze` never does; taken ids never reappear; three offers are distinct; the same seed produces the same three ids. **This is the Review Focus case** — assert directly that no offer has a non-empty element while `imbued` is empty.
+- [ ] **Step 1: Write the failing test** — with `imbued == ""` every returned id has an empty `element`; with `imbued == "Fire"` `cinder_trail` can appear and `deep_freeze` never does; taken ids never reappear; three offers are distinct; the same seed produces the same three ids; **every tier-2 offer is one of the six miniboss scrolls and every tier-1 offer is one of the twelve reliquary ones** (a tier-2 pool can never surface `cinder_trail`, and a tier-1 pool can never surface `echo`). **This is the Review Focus case** — assert directly that no offer has a non-empty element while `imbued` is empty.
 - [ ] **Step 2: Run it and watch it fail.**
-- [ ] **Step 3: Implement** — filter to `element == "" or element == imbued`, drop taken ids, shuffle with the passed `rng`, slice `count`.
+- [ ] **Step 3: Implement** — filter to `row["tier"] == tier`, then to `element == "" or element == imbued`, drop taken ids, shuffle with the passed `rng`, slice `count`. If a tier's filtered pool is smaller than `count`, return what is left rather than padding with the other tier.
 - [ ] **Step 4: Suite** — `TESTS 150 passed 0 failed`.
 - [ ] **Step 5: Commit** — `git commit -m "feat: offer only scrolls the build can use"`.
 
