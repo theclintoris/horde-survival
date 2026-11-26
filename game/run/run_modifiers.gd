@@ -1,0 +1,99 @@
+extends RefCounted
+class_name RunModifiers
+
+const CATALOGUE_PATH := "res://run/run_modifiers.json"
+
+# The closed vocabulary every catalogue entry's `kind` must come from. A kind is
+# read at one named seam; a scroll that cannot be expressed as a number is still
+# labelled with the hook it feeds.
+const KINDS: Array[String] = [
+	"damage_mult",
+	"crit_chance_add",
+	"area_mult",
+	"cast_speed_mult",
+	"spread_radius_mult",
+	"chain_count_add",
+	"execute_threshold_add",
+	"dot_stack_mult",
+	"slow_strength_mult",
+	"heal_mult",
+	"pickup_radius_mult",
+	"spawn_rate_mult",
+	"on_kill_blink",
+	"heal_per_kill",
+	"repeat_damage",
+	"survive_lethal",
+	"status_duration_mult",
+	"gold_mult",
+]
+
+var _catalogue: Dictionary = {}
+var _entries: Array[Dictionary] = []
+
+func _init() -> void:
+	_catalogue = load_catalogue(CATALOGUE_PATH)
+
+static func load_catalogue(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {}
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return {}
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	file.close()
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return {}
+	var catalogue: Dictionary = parsed
+	return catalogue
+
+static func validate(catalogue: Dictionary) -> Array:
+	var problems: Array = []
+	for id in catalogue:
+		var row: Dictionary = catalogue[id]
+		if not KINDS.has(row.get("kind", "")):
+			problems.append("%s has unknown kind %s" % [id, str(row.get("kind", ""))])
+	return problems
+
+func add(id: String) -> bool:
+	if has(id):
+		return false
+	if not _catalogue.has(id):
+		return false
+	var row: Dictionary = _catalogue[id]
+	var entry: Dictionary = row.duplicate(true)
+	entry["id"] = id
+	_entries.append(entry)
+	return true
+
+func has(id: String) -> bool:
+	for entry in _entries:
+		if entry["id"] == id:
+			return true
+	return false
+
+func mult(kind: String) -> float:
+	var total := 1.0
+	for entry in _entries:
+		if entry["kind"] == kind:
+			total *= float(entry["value"])
+	return total
+
+func add_total(kind: String) -> float:
+	var total := 0.0
+	for entry in _entries:
+		if entry["kind"] == kind:
+			total += float(entry["value"])
+	return total
+
+func count(kind: String) -> int:
+	var total := 0
+	for entry in _entries:
+		if entry["kind"] == kind:
+			total += 1
+	return total
+
+func ids() -> Array:
+	var placed: Array = []
+	for entry in _entries:
+		placed.append(entry["id"])
+	return placed
