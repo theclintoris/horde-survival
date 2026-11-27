@@ -31,6 +31,12 @@ var gem_view: GemView = null
 var build := BuildState.new()
 var draft := DraftActions.new()
 var player: Wizard
+## True on a guest: it renders the host's state, sends its own input, and never
+## advances a clock, spawner, ability or XP pool of its own.
+var remote := false
+## The replicated half of a remote run. It is attached by the session once the
+## transport knows the local id.
+var guest: CoopGuest = null
 ## The players sharing this run. Player 1 is the local hero: `player`, `build`,
 ## `draft`, `abilities` and `kit_row` stay aliases for that member, which is what
 ## keeps every solo seam exactly where it was.
@@ -170,7 +176,10 @@ func start_run(hero_id: String = "wizard") -> void:
 	mods = RunModifiers.new()
 	hooks = RunHooks.new(mods)
 	blessing = Blessing.new()
-	events = Timeline.load_events("res://run/timeline.json")
+	# A guest has no timeline or bosses of its own: both are host authority, and
+	# loading them here would let the guest fire events the host never sent.
+	if not remote:
+		events = Timeline.load_events("res://run/timeline.json")
 	scrolls = []
 	meta = MetaProgress.new()
 	meta.load_from(profile_path)
@@ -181,7 +190,8 @@ func start_run(hero_id: String = "wizard") -> void:
 	# two are added directly rather than multiplied.
 	_regen = float(row.get("regen", 0.0)) + meta.bonus("Regen")
 	_catalogue = RunModifiers.load_catalogue(RunModifiers.CATALOGUE_PATH)
-	boss_defs = _load_boss_defs()
+	if not remote:
+		boss_defs = _load_boss_defs()
 	_rng.randomize()
 	_offers = []
 	_boss = null
@@ -937,7 +947,12 @@ func _physics_process(delta: float) -> void:
 	tick(delta)
 
 func tick(delta: float) -> void:
-	if _finished or clock.paused or player == null:
+	if _finished or player == null:
+		return
+	if remote:
+		_remote_tick(delta)
+		return
+	if clock.paused:
 		return
 	clock.advance(delta)
 	_dispatch_events()
@@ -1034,6 +1049,26 @@ func tick(delta: float) -> void:
 		if boss != null:
 			hud.show_boss(boss.boss_name,
 					clampf(boss.health / maxf(boss.max_health, 1.0), 0.0, 1.0))
+
+## A guest's frame: the local body walks through the same `move` call the host
+## uses, the replicated bodies catch up, and the camera follows. The clock,
+## spawner, abilities and XP all belong to the host and are never touched here.
+func _remote_tick(delta: float) -> void:
+	var step := minf(delta, RunClock.MAX_STEP)
+	var movement := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	player.move(movement, step)
+	if guest != null:
+		guest.interpolate(delta)
+	if player.is_inside_tree():
+		rig.global_position = player.global_position
+		if not _rig_attached:
+			rig.attach_to(player)
+			_rig_attached = true
+	_wrap_world()
+	if world != null:
+		world.update(player.position)
+	if field != null:
+		field.position = Vector3(player.position.x, 0.0, player.position.z)
 
 ## Folds the player and everything else into the torus together, so the lap
 ## looks like walking and never like teleporting: every position moves by the
