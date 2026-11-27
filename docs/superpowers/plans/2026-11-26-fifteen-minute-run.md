@@ -389,11 +389,67 @@ func test_one_pulse_per_tick_even_on_a_long_frame() -> void:
 - Test: `game/tests/test_elite.gd`
 
 **Interfaces:**
-- Produces: `Enemy.make_elite(element: String) -> void` (sets `is_elite = true`, `element`, scales `max_health` by 1.6, `_move_speed` by 1.25); `Enemy.take_damage(amount: float, element: String = "") -> void`; `Enemy.apply_status(...)` returns `false` and does nothing when the status element equals `element`.
+- Produces: `Enemy.make_elite(element: String) -> void` (sets `is_elite = true`, `element`, `max_health = base_health * 1.6`, `health = max_health`, `_move_speed *= 1.25`); `Enemy.move_speed() -> float`; `Enemy.take_damage(amount: float, element: String = "") -> void`; `Enemy.apply_status(...) -> bool` returning `false` without touching `_effects`/`statuses` when the status's `rule["element"]` equals the enemy's `element`.
 - `Spawner.elite_share(minute: float) -> float` — `0.0` before 6:00, else `1.0 / 12.0`.
-- `Spawner` gains `elite_chance_override := -1.0` for tests.
+- `Spawner` gains `var minute := 0.0` (the run loop sets it) and `var elite_chance_override := -1.0` for tests; `tick` applies `make_elite` to a rolled share of spawns using `_next_element()` (a deterministic cycle over the eight element names so a spawn stream is reproducible).
 
-- [ ] **Step 1: Write the failing test** — five cases: elite is 1.6× HP and flagged; same-element damage is halved; a different element is not; same-element status is refused; `elite_share(5.0) == 0.0` and `elite_share(6.0) > 0.0`; **and the Review Focus case:** an elite at 9% HP with its own element takes an execute hit and dies (the threshold test lives in `CombatWiring`, so assert here that `take_damage` never blocks a lethal amount).
+- [ ] **Step 1: Write the failing test** — five tests in `game/tests/test_elite.gd`; every enemy is freed, and a `died` capture uses the signal because `_alive` is private:
+
+```gdscript
+extends TestCase
+
+func test_elite_is_bigger_and_flagged() -> void:
+	var foe := Enemy.new()
+	foe.make_elite("Fire")
+	assert_true(foe.is_elite, "flagged")
+	assert_eq(foe.element, "Fire", "element recorded")
+	assert_almost_eq(foe.max_health, Enemy.BASE_HEALTH * 1.6, 0.001, "1.6x health")
+	assert_almost_eq(foe.health, foe.max_health, 0.001, "starts full")
+	assert_almost_eq(foe.move_speed(), 3.15 * 1.25, 0.001, "1.25x speed")
+	foe.free()
+
+func test_same_element_damage_is_halved() -> void:
+	var foe := Enemy.new()
+	foe.make_elite("Fire")
+	foe.take_damage(10.0, "Fire")
+	assert_almost_eq(foe.health, foe.max_health - 5.0, 0.001, "half damage")
+	foe.free()
+
+func test_other_element_and_plain_hit_are_full() -> void:
+	var foe := Enemy.new()
+	foe.make_elite("Fire")
+	foe.take_damage(10.0, "Ice")
+	assert_almost_eq(foe.health, foe.max_health - 10.0, 0.001, "other element full")
+	foe.take_damage(10.0)
+	assert_almost_eq(foe.health, foe.max_health - 20.0, 0.001, "plain hit full")
+	foe.free()
+
+func test_same_element_status_is_refused() -> void:
+	var foe := Enemy.new()
+	foe.make_elite("Fire")
+	assert_true(not foe.apply_status("burn", 3.0, 5.0, {"element": "Fire"}), "refused")
+	assert_eq(foe.statuses.size(), 0, "not recorded")
+	assert_true(foe.apply_status("chilled", 3.0, 0.0, {"element": "Ice"}), "applied")
+	assert_eq(foe.statuses.size(), 1, "recorded")
+	foe.free()
+
+func test_share_and_lethal_hit() -> void:
+	var sp := Spawner.new()
+	assert_almost_eq(sp.elite_share(5.0), 0.0, 0.0001, "no elites before six")
+	assert_almost_eq(sp.elite_share(6.0), 1.0 / 12.0, 0.0001, "one in twelve after")
+	assert_almost_eq(sp.elite_share(14.0), 1.0 / 12.0, 0.0001, "rate holds")
+	sp.free()
+	var foe := Enemy.new()
+	foe.make_elite("Fire")
+	foe.health = 4.0
+	var deaths := []
+	foe.died.connect(func(pos: Vector3) -> void: deaths.append(pos))
+	foe.take_damage(4.0, "Fire")
+	assert_eq(deaths.size(), 1, "a lethal hit kills even at half damage")
+	assert_almost_eq(foe.health, 0.0, 0.001, "health floored")
+	foe.free()
+```
+
 - [ ] **Step 2: Run it and watch it fail.**
 - [ ] **Step 3: Implement.** Resistance is applied inside `take_damage` only when `element == self.element`; the execute path calls `take_damage(foe.health)` with no element, so it is never halved.
 - [ ] **Step 4: Suite** — `TESTS 134 passed 0 failed`.
