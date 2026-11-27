@@ -21,6 +21,7 @@ const CARD_SCREEN_SCENE := preload("res://ui/card_screen.tscn")
 const PAUSE_TICKER := preload("res://ui/pause_ticker.gd")
 const SHOP_SCENE := preload("res://ui/shop.tscn")
 const HERO_SELECT_SCENE := preload("res://ui/hero_select.tscn")
+const LOBBY_SCENE := preload("res://ui/lobby.tscn")
 const ENEMY_SCENE := preload("res://combat/enemy.tscn")
 const WIZARD_SCENE := preload("res://player/wizard.tscn")
 const RIG_SCENE := preload("res://player/camera_rig.tscn")
@@ -107,6 +108,10 @@ var auras: Dictionary = {}
 ## frees them when their own clock runs out.
 var runes: Array[PlacedRune] = []
 var _hero_select: HeroSelect = null
+## The co-op attempt that led to this run, or null for a solo run. It owns the
+## socket, the host's streamer or the guest's replica for the whole run.
+var coop: CoopSession = null
+var _lobby: Lobby = null
 var _shop: Shop = null
 var mods: RunModifiers = null
 var hooks: RunHooks = null
@@ -152,6 +157,8 @@ func _show_hero_select() -> void:
 	add_child(_hero_select)
 	_hero_select.bind(ClassRegistry.load_all("res://classes/classes.json"))
 	_hero_select.hero_chosen.connect(_on_hero_chosen)
+	_hero_select.host_requested.connect(_on_host_requested)
+	_hero_select.join_requested.connect(_on_join_requested)
 
 ## Opens the between-runs shop over the hero screen. Purchases write the profile
 ## immediately, so a crash after a purchase cannot lose the gold.
@@ -184,6 +191,96 @@ func _on_hero_chosen(class_id: String) -> void:
 	start_run(class_id)
 	# Draft actions are per run: one of each, plus whatever the meta stats grant.
 	draft.bind(1 + int(build.stat_total("Reroll")), 1 + int(build.stat_total("Banish")), 1 + int(build.stat_total("Lock")))
+
+func _on_host_requested(class_id: String) -> void:
+	_open_lobby("host", class_id)
+
+func _on_join_requested(class_id: String) -> void:
+	_open_lobby("guest", class_id)
+
+## Opens the lobby over the hero screen. The session owns the socket and the
+## router call; the lobby only shows what the session reports.
+func _open_lobby(mode: String, class_id: String) -> void:
+	if is_instance_valid(_hero_select):
+		_hero_select.queue_free()
+		_hero_select = null
+	if coop != null:
+		coop.stop()
+		coop.queue_free()
+		coop = null
+	coop = CoopSession.new()
+	coop.local_class = class_id
+	add_child(coop)
+	coop.run_ready.connect(_on_coop_ready)
+	coop.left.connect(_on_coop_left)
+	_lobby = LOBBY_SCENE.instantiate() as Lobby
+	add_child(_lobby)
+	_lobby.bind(coop, mode, class_id)
+	_lobby.closed.connect(_on_lobby_closed)
+
+func _free_lobby() -> void:
+	if is_instance_valid(_lobby):
+		_lobby.queue_free()
+	_lobby = null
+
+func _on_lobby_closed() -> void:
+	_free_lobby()
+	if coop != null:
+		coop.stop()
+		coop.queue_free()
+		coop = null
+	if _hero_select == null:
+		_show_hero_select()
+
+## The player committed to a role. Attach before starting the run: a guest's
+## `start_run` must already know the run is remote.
+func _on_coop_ready(_host_class: String, _guest_class: String) -> void:
+	if coop == null or spawner != null:
+		return
+	_free_lobby()
+	coop.attach_run(self)
+	# The host's summary is the only message a guest acts on today.
+	if coop.role == "guest" and coop.transport != null \
+			and not coop.transport.received.is_connected(_on_coop_message):
+		coop.transport.received.connect(_on_coop_message)
+	start_run(coop.local_class)
+	draft.bind(1 + int(build.stat_total("Reroll")), 1 + int(build.stat_total("Banish")), 1 + int(build.stat_total("Lock")))
+	coop.ensure_guest_body()
+	coop.started.emit()
+
+## Reads the messages a guest acts on. A pick sent by a guest is not in this
+## plan's wire surface, so only the host's summary is handled here.
+func _on_coop_message(_peer_id: int, bytes: PackedByteArray) -> void:
+	var decoded := CoopProtocol.decode(bytes)
+	if not bool(decoded.get("ok", false)):
+		return
+	var msg: Dictionary = decoded.get("state", {})
+	if CoopProtocol.kind_of(msg) == CoopProtocol.KIND_SUMMARY:
+		_on_summary(msg)
+
+## The host left; the run's numbers live on that machine, so nothing can be
+## resumed. Reloading is the only clean way to remove a live run's bodies,
+## HUD and spawner before the hero screen comes back.
+func _on_coop_left(_reason: String) -> void:
+	_free_lobby()
+	if coop != null:
+		coop.stop()
+	if is_inside_tree() and get_tree().current_scene != null:
+		get_tree().call_deferred("reload_current_scene")
+		return
+	if _hero_select == null:
+		_show_hero_select()
+
+## Applies the host's payout to this profile and shows the same result screen.
+func _on_summary(msg: Dictionary) -> void:
+	if meta == null:
+		meta = MetaProgress.new()
+		meta.load_from(profile_path)
+	meta.gold += int(msg.get("gold", 0))
+	meta.save_to(profile_path)
+	# A free-standing Main has a HUD that never ran `_ready`; its labels are null.
+	if is_instance_valid(hud) and hud.is_inside_tree():
+		hud.show_result(bool(msg.get("survived", false)), int(msg.get("kills", 0)))
 
 func start_run(hero_id: String = "wizard") -> void:
 	if spawner != null:
@@ -844,12 +941,20 @@ func _sync_coop_transport() -> void:
 	if not _wired_transport.peer_left.is_connected(_on_peer_left):
 		_wired_transport.peer_left.connect(_on_peer_left)
 
-## A guest left mid-run. Their body is a real party member, so this uses the
-## same seam a third death does: the vote must not wait for a pick that can
-## never arrive.
-func _on_peer_left(id: int) -> void:
-	if party == null or party.member(id) == null:
+## A guest left mid-run. Peer ids are the transport's and the body is the
+## party's, so the session's mapping comes first; a body the host never saw join
+## has no member to drop.
+func _on_peer_left(peer_id: int) -> void:
+	if party == null:
 		return
+	var id := coop.member_id_for_peer(peer_id) if coop != null else peer_id
+	var member := party.member(id)
+	if member == null:
+		return
+	# Down the body so it stops being a legal target, then drop it from the vote
+	# a party pause may be waiting on: that pick can never arrive.
+	if member.state != PartyMember.State.OUT:
+		apply_death(member)
 	on_member_left(id)
 
 ## Whether the hero stands in a friendly aura or rune. A zone heal lands in
@@ -1152,7 +1257,11 @@ func tick(delta: float) -> void:
 	# before the clock has actually spent its duration.
 	var step := minf(delta, RunClock.MAX_STEP)
 	var movement := Input.get_vector("move_left", "move_right", "move_up", "move_down")
-	player.move(movement, step)
+	# A downed body stays where it fell: input is for the living, and a body that
+	# is dead on this machine must not walk while its host says it is down.
+	var local := _local_member()
+	if local == null or local.is_alive():
+		player.move(movement, step)
 	# The class's regen rate credits in the same clamped step the movement uses,
 	# so a long frame cannot restore more than the clock advanced. A healed hero
 	# never passes `max_health`, which is what stops regen at the cap.
@@ -1286,7 +1395,14 @@ func _finish(survived: bool) -> void:
 		_card_view = null
 	screen = null
 	_pending_drafts = 0
-	bank_gold()
+	# The host's payout travels to its guest in the summary, and `summary_for`
+	# banks it on the way out. Calling `bank_gold` as well would pay the host
+	# twice, so a hosted run banks only through the summary.
+	var summary: Dictionary = {}
+	if coop_host != null and coop_host.transport != null:
+		summary = coop_host.summary_for(self, survived)
+	else:
+		bank_gold()
 	clock.pause()
 	# A run torn down outside the scene tree (a test driving Main directly) has
 	# no tree to pause and a HUD that never ran _ready, so neither is assumed.
@@ -1297,6 +1413,8 @@ func _finish(survived: bool) -> void:
 		process_mode = Node.PROCESS_MODE_INHERIT
 	if is_instance_valid(hud) and hud.is_inside_tree():
 		hud.show_result(survived, _kills)
+	if not summary.is_empty():
+		coop_host.transport.send(0, CoopProtocol.encode(summary))
 	run_finished.emit()
 
 func _restart() -> void:
