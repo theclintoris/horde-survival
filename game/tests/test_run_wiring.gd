@@ -86,7 +86,15 @@ func test_a_scroll_event_offers_three_and_the_pick_lands() -> void:
 	main.profile_path = "user://test_meta_run_wiring.json"
 	main.start_run("wizard")
 	main.handle_event({"at": 180.0, "kind": "scroll", "payload": {"tier": 1}})
-	assert_eq(main._offers.size(), 3, "three to choose from")
+	assert_eq(main._offers.size(), 0, "the screen does not open by itself")
+	assert_eq(main.scroll_pickups.size(), 1, "a scroll lies in the meadow")
+	var pickup: ScrollPickup = main.scroll_pickups[0]
+	var reach := Torus.wrap_point(pickup.position - main.player.position).length()
+	assert_true(reach >= Main.SCROLL_DROP_MIN - 0.001, "dropped outside the fight")
+	assert_true(reach <= Main.SCROLL_DROP_MAX + 0.001, "and inside a walk")
+	main.player.position = pickup.position
+	main.tick(0.05)
+	assert_eq(main._offers.size(), 3, "walking onto it opens three to choose from")
 	var chosen: Dictionary = main._offers[0]
 	assert_true(main.pick_scroll(0), "the pick lands")
 	assert_eq(main.scrolls.size(), 1, "and is recorded")
@@ -122,4 +130,16 @@ func test_killing_the_boss_wins_the_run() -> void:
 	main.handle_event({"at": 900.0, "kind": "boss", "payload": {}})
 	main._boss.take_damage(999999.0)
 	assert_true(main._finished, "the boss dies and the run ends")
+	main.free()
+
+func test_a_miniboss_leaves_the_better_scroll_where_it_fell() -> void:
+	var main := Main.new()
+	main.profile_path = "user://test_meta_run_wiring.json"
+	main.start_run("wizard")
+	main.handle_event({"at": 300.0, "kind": "miniboss", "payload": {"tier": 2}})
+	var where: Vector3 = main._boss.position
+	main._boss.take_damage(99999.0)
+	assert_eq(main.scroll_pickups.size(), 1, "a scroll is left behind")
+	assert_eq(main.scroll_pickups[0].tier, 2, "and it is the better tier")
+	assert_almost_eq(main.scroll_pickups[0].position.distance_to(where), 0.0, 0.001, "on the corpse")
 	main.free()

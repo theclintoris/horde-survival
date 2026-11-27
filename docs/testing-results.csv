@@ -49,3 +49,5 @@ task,date,commit,tests,red_passed,red_failed,defects,note
 48,2026-11-27,012af24,234,232,2,3,"Task 23b emitter dispatch: weapon swings without a projectile, blessings apply and expire, suite off the real profile
 49,2026-11-27,107e667,240,234,6,6,"Task 24 arena: wizard kit, blessing merge, scroll offers and picks, miniboss/boss summons, boss owns the ending; the horde stops while the boss lives
 50,2026-11-27,0df6b32,242,240,2,2,"Task 24b visible offer: scroll picker reuses the card screen shell, boss bar shown and refreshed, discarded on the final kill
+51,2026-11-27,f95b911,257,257,0,2,"Post-playtest round: xp gems with size tiers and a real pickup radius, Magnetised scroll back, meta levels seeding a run, shop door with persisted purchases, ground snap and the ability pool fix"
+52,2026-11-27,c486bdb,264,264,0,2,"Looping meadow torus plus walk-to scrolls: streamed cells, seam-preserving wrap, tier-2 scroll off a miniboss, edge arrow"

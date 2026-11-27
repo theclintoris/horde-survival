@@ -71,6 +71,11 @@ var _boss: Node3D = null
 ## The streamed meadow and the ground under it. Both follow the player, which is
 ## why the floor shader reads world coordinates.
 var world: WorldStream = null
+## Scrolls lying in the meadow. A run's scroll is not handed out at the minute
+## mark any more: it lands on the ground and the player has to walk to it.
+var scroll_pickups: Array = []
+const SCROLL_DROP_MIN := 28.0
+const SCROLL_DROP_MAX := 40.0
 var field: MeshInstance3D = null
 
 func _ready() -> void:
@@ -256,8 +261,7 @@ func handle_event(event: Dictionary) -> void:
 	match str(event.get("kind", "")):
 		"scroll":
 			var payload: Dictionary = event.get("payload", {})
-			offer_scroll(int(payload.get("tier", 1)))
-			_show_scroll_offer()
+			spawn_scroll_pickup(int(payload.get("tier", 1)))
 		"miniboss":
 			_boss_spawned = true
 			summon_boss(_miniboss_row(event))
@@ -279,6 +283,54 @@ func _miniboss_row(event: Dictionary) -> Dictionary:
 		if not bool(row.get("boss", false)):
 			return row
 	return {}
+
+## Drops a scroll somewhere in the ring outside the fight. Where it lands is
+## randomised but deterministic per run: the rng is the run's own.
+func spawn_scroll_pickup(tier: int, at: Variant = null) -> ScrollPickup:
+	var where: Vector3
+	if at is Vector3:
+		where = at
+	else:
+		var angle := _rng.randf() * TAU
+		var reach := _rng.randf_range(SCROLL_DROP_MIN, SCROLL_DROP_MAX)
+		where = Torus.wrap_point(player.position + Vector3(cos(angle) * reach, 0.0, sin(angle) * reach))
+	var pickup := ScrollPickup.new()
+	pickup.setup(tier, where)
+	add_child(pickup)
+	scroll_pickups.append(pickup)
+	return pickup
+
+## The nearest scroll on the torus, or null: the arrow and the pickup check both
+## ask this, so they can never disagree about which scroll is "the" scroll.
+func nearest_scroll() -> ScrollPickup:
+	var best: ScrollPickup = null
+	var best_gap := INF
+	for pickup in scroll_pickups:
+		if not is_instance_valid(pickup):
+			continue
+		var gap := Torus.wrap_point(pickup.position - player.position).length()
+		if gap < best_gap:
+			best_gap = gap
+			best = pickup
+	return best
+
+func _collect_scrolls(delta: float) -> void:
+	var radius := pickup_radius()
+	var seconds := clock.time
+	for i in range(scroll_pickups.size() - 1, -1, -1):
+		var pickup: ScrollPickup = scroll_pickups[i]
+		if not is_instance_valid(pickup):
+			scroll_pickups.remove_at(i)
+			continue
+		pickup.animate(seconds)
+		if Torus.wrap_point(pickup.position - player.position).length() <= radius:
+			scroll_pickups.remove_at(i)
+			pickup.queue_free()
+			offer_scroll(pickup.tier)
+			_show_scroll_offer()
+	if hud != null:
+		var camera := rig.get_node_or_null("Camera3D") as Camera3D
+		hud.show_scroll_arrow(nearest_scroll(), camera, player.position)
 
 func offer_scroll(tier: int) -> void:
 	if _catalogue.is_empty():
@@ -363,6 +415,8 @@ func _on_boss_died(_position: Vector3, who: Node3D, is_final: bool) -> void:
 		_finish(true)
 	else:
 		_minibosses += 1
+		# The miniboss's reward is the better scroll, left where it fell.
+		spawn_scroll_pickup(2, _position)
 
 func _load_boss_defs() -> Dictionary:
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(BOSS_DEFS_PATH))
@@ -410,6 +464,7 @@ func tick(delta: float) -> void:
 		world.update(player.position)
 	if field != null:
 		field.position = Vector3(player.position.x, 0.0, player.position.z)
+	_collect_scrolls(delta)
 	grant_xp(gems.tick(delta, player.position, pickup_radius()))
 	if gem_view != null:
 		gem_view.sync(gems.gems)

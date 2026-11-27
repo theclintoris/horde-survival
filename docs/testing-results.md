@@ -56,7 +56,9 @@ One row per completed task: the cumulative passing count at that task's green HE
 48,2026-11-27,012af24,234,232,2,3,Task 23b emitter dispatch: weapon swings without a projectile |
 | 49 | 2026-11-27 | `107e667` | 240 | 234 passed / 6 failed | 6 | Task 24 arena: wizard kit, blessing merge, scroll offers and picks, miniboss/boss summons, boss owns the ending; the horde stops while the boss lives
 50,2026-11-27,0df6b32,242,240,2,2,Task 24b visible offer: scroll picker reuses the card screen shell |
+| 51 | 2026-11-27 | `f95b911` | 257 | 257 passed / 0 failed | 2 | Post-playtest round: xp gems with size tiers and a real pickup radius, Magnetised scroll back, meta levels seeding a run, shop door with persisted purchases, ground snap and the ability pool fix |
+| 52 | 2026-11-27 | `c486bdb` | 264 | 264 passed / 0 failed | 2 | Looping meadow torus plus walk-to scrolls: streamed cells, seam-preserving wrap, tier-2 scroll off a miniboss, edge arrow |
 
-**48 tasks logged, 240 passing tests at the latest HEAD, 78 defects surfaced.**
+**50 tasks logged, 264 passing tests at the latest HEAD, 82 defects surfaced.**
 
 ![Testing progress](testing-progress.png)

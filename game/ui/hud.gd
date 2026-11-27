@@ -20,6 +20,7 @@ var xp: XpPool
 var player: Wizard
 var build: BuildState
 var boss_name := ""
+var _arrow: Polygon2D = null
 var boss_fraction := 0.0
 
 func bind(new_clock: RunClock, new_xp: XpPool, new_player: Wizard, new_build: BuildState) -> void:
@@ -51,6 +52,54 @@ func show_result(survived: bool, kills: int) -> void:
 	result_detail.text = "%s survived  ·  %d enemies defeated" % [clock_label.text, kills]
 	result.show()
 	restart.grab_focus()
+
+## Points at the nearest scroll when it is off screen: the arrow rides the frame
+## edge closest to it, so a scroll dropped behind the camera is still findable.
+## `camera` may be null in a headless test, in which case the arrow hides.
+func show_scroll_arrow(pickup: Node3D, camera: Camera3D, _player_at: Vector3) -> void:
+	var arrow := _ensure_arrow()
+	# A screen driven outside the tree (a headless test) has no camera to project
+	# with, so the arrow simply stays hidden.
+	if pickup == null or camera == null or not is_inside_tree() or not camera.is_inside_tree():
+		arrow.visible = false
+		return
+	var screen := camera.unproject_position(pickup.global_position)
+	var size := get_viewport_rect().size
+	var margin := 34.0
+	var inside := Rect2(Vector2(margin, margin), size - Vector2(margin, margin) * 2.0).has_point(screen)
+	arrow.visible = not inside
+	if arrow.visible:
+		var edge := edge_point(screen - size * 0.5, size, margin)
+		arrow.position = edge["position"]
+		arrow.rotation = edge["rotation"]
+
+## Where an off-screen direction hits the frame: the position on the inset
+## rectangle closest to the target, and the angle the arrow should point.
+static func edge_point(direction: Vector2, size: Vector2, margin: float) -> Dictionary:
+	var half := size * 0.5 - Vector2(margin, margin)
+	var reach := INF
+	if absf(direction.x) > 0.001:
+		reach = minf(reach, half.x / absf(direction.x))
+	if absf(direction.y) > 0.001:
+		reach = minf(reach, half.y / absf(direction.y))
+	if reach == INF:
+		reach = 0.0
+	return {
+		"position": size * 0.5 + direction * reach,
+		"rotation": direction.angle(),
+	}
+
+func _ensure_arrow() -> Polygon2D:
+	if _arrow == null or not is_instance_valid(_arrow):
+		_arrow = Polygon2D.new()
+		_arrow.name = "ScrollArrow"
+		_arrow.polygon = PackedVector2Array([
+			Vector2(16, 0), Vector2(-10, -11), Vector2(-5, 0), Vector2(-10, 11),
+		])
+		_arrow.color = Color(1.0, 0.87, 0.55)
+		_arrow.visible = false
+		add_child(_arrow)
+	return _arrow
 
 func show_boss(new_name: String, fraction: float) -> void:
 	boss_name = new_name
