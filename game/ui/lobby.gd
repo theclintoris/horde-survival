@@ -20,6 +20,7 @@ func bind(session: CoopSession, mode: String, class_id: String) -> void:
 	$Title.text = "Host a co-op run" if hosting else "Join a co-op run"
 	$Code.visible = hosting
 	$Actions/Copy.visible = hosting
+	$Address.visible = not hosting
 	$Paste.visible = not hosting
 	$Actions/Join.visible = not hosting
 	$Actions/Start.visible = hosting
@@ -30,7 +31,7 @@ func bind(session: CoopSession, mode: String, class_id: String) -> void:
 		$Actions/Copy.disabled = code == ""
 		$Instructions.text = _session.lobby_text()
 	else:
-		$Instructions.text = "Ask the host for the room code, then paste it below."
+		$Instructions.text = "Join 127.0.0.1 on this machine, or clear the address and paste the host's code."
 
 func _wire() -> void:
 	if not $Actions/Start.pressed.is_connected(_on_start):
@@ -49,11 +50,35 @@ func _on_copy() -> void:
 	DisplayServer.clipboard_set(code)
 	$Instructions.text = "Code copied. Share it with your friend."
 
+## A typed address is the same-machine path (and any host reachable by IP); a
+## code stays the router-minted path, and clearing the address is how the guest
+## chooses it. Both go through the same verified join: no run starts until the
+## socket is actually connected.
 func _on_join() -> void:
-	if _session.join_session($Paste.text.strip_edges()):
+	var address: String = ($Address as LineEdit).text.strip_edges()
+	var joined := false
+	if _looks_like_address(address):
+		joined = _session.join_session_with(null, address, _session.lobby.port)
+	else:
+		joined = _session.join_session($Paste.text.strip_edges())
+	if joined:
 		_session.start(_class_id, _class_id)
 	else:
 		$Instructions.text = _session.error
+
+func _looks_like_address(text: String) -> bool:
+	if text == "localhost":
+		return true
+	var parts := text.split(".")
+	if parts.size() != 4:
+		return false
+	for part in parts:
+		if not part.is_valid_int():
+			return false
+		var octet := int(part)
+		if octet < 0 or octet > 255:
+			return false
+	return true
 
 func _on_start() -> void:
 	_session.start(_class_id, CoopSession.DEFAULT_GUEST_CLASS)

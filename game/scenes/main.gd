@@ -74,6 +74,10 @@ var coop_host: CoopHost = null
 ## The transport `_on_peer_left` was connected to, so the first tick after a
 ## host is attached wires the disconnect seam exactly once.
 var _wired_transport: Transport = null
+## Seconds banked toward the guest's next input frame. `_remote_tick` runs at
+## the display rate, the host reads input at a fixed 20 Hz, and this accumulator
+## is the only thing that ties the two together.
+var _input_accum := 0.0
 var rng := RandomNumberGenerator.new()
 var rig: CameraRig
 var hud: Hud
@@ -239,24 +243,44 @@ func _on_coop_ready(_host_class: String, _guest_class: String) -> void:
 		return
 	_free_lobby()
 	coop.attach_run(self)
-	# The host's summary is the only message a guest acts on today.
-	if coop.role == "guest" and coop.transport != null \
-			and not coop.transport.received.is_connected(_on_coop_message):
+	# Both ends read the wire here: a guest acts on offers/forced/summary, a host
+	# on the guest's input and pick. The session handles `hello` itself so a
+	# class chosen before the host's run starts is not lost.
+	if coop.transport != null and not coop.transport.received.is_connected(_on_coop_message):
 		coop.transport.received.connect(_on_coop_message)
 	start_run(coop.local_class)
 	draft.bind(1 + int(build.stat_total("Reroll")), 1 + int(build.stat_total("Banish")), 1 + int(build.stat_total("Lock")))
 	coop.ensure_guest_body()
 	coop.started.emit()
 
-## Reads the messages a guest acts on. A pick sent by a guest is not in this
-## plan's wire surface, so only the host's summary is handled here.
-func _on_coop_message(_peer_id: int, bytes: PackedByteArray) -> void:
+## Routes one wire message to the half that owns it. The host's authority is the
+## boundary: input and pick only ever reach `CoopHost`, which re-checks the peer,
+## and a guest never mutates a member from a message the host did not send.
+func _on_coop_message(peer_id: int, bytes: PackedByteArray) -> void:
 	var decoded := CoopProtocol.decode(bytes)
 	if not bool(decoded.get("ok", false)):
 		return
 	var msg: Dictionary = decoded.get("state", {})
-	if CoopProtocol.kind_of(msg) == CoopProtocol.KIND_SUMMARY:
-		_on_summary(msg)
+	match CoopProtocol.kind_of(msg):
+		CoopProtocol.KIND_SUMMARY:
+			_on_summary(msg)
+		CoopProtocol.KIND_INPUT, CoopProtocol.KIND_PICK:
+			if coop_host != null:
+				coop_host.on_message(self, peer_id, msg)
+		CoopProtocol.KIND_HELLO:
+			if coop != null:
+				coop.learn_guest_class(peer_id, str(msg.get("class_id", "")))
+		CoopProtocol.KIND_OFFERS:
+			if remote and guest != null:
+				guest.on_offers(self, msg)
+		CoopProtocol.KIND_FORCED:
+			if remote and guest != null:
+				guest.on_forced(self, msg)
+		CoopProtocol.KIND_STATE:
+			# The host's next unpaused frame is the resume signal for a pause the
+			# guest opened from an offers message.
+			if remote and msg.get("paused", false) == false:
+				_close_guest_offers()
 
 ## The host left; the run's numbers live on that machine, so nothing can be
 ## resumed. Reloading is the only clean way to remove a live run's bodies,
@@ -272,12 +296,29 @@ func _on_coop_left(_reason: String) -> void:
 		_show_hero_select()
 
 ## Applies the host's payout to this profile and shows the same result screen.
+## The host owns whether the run survived, so the guest stops its own clock and
+## any open card pause here instead of deciding a result locally.
 func _on_summary(msg: Dictionary) -> void:
+	if _finished:
+		return
 	if meta == null:
 		meta = MetaProgress.new()
 		meta.load_from(profile_path)
 	meta.gold += int(msg.get("gold", 0))
 	meta.save_to(profile_path)
+	if remote:
+		_close_guest_offers()
+		_finished = true
+		clock.pause()
+		pause_reason = ""
+		if is_instance_valid(_card_view):
+			_card_view.hide()
+			_card_view.queue_free()
+		_card_view = null
+		screen = null
+		if is_inside_tree():
+			get_tree().paused = true
+			process_mode = Node.PROCESS_MODE_INHERIT
 	# A free-standing Main has a HUD that never ran `_ready`; its labels are null.
 	if is_instance_valid(hud) and hud.is_inside_tree():
 		hud.show_result(bool(msg.get("survived", false)), int(msg.get("kills", 0)))
@@ -325,6 +366,7 @@ func start_run(hero_id: String = "wizard") -> void:
 	_finished = false
 	_pending_drafts = 0
 	_pick_time_left = 0.0
+	_input_accum = 0.0
 	_offers_by_member.clear()
 	pause_reason = ""
 	_rig_attached = false
@@ -439,6 +481,22 @@ func spawn_guest_body(id: int, member_class: String) -> Wizard:
 	_sync_build_stats_for(member)
 	_refresh_enemy_targets()
 	return guest
+
+## Replaces a guest body that joined before its chosen class was known. A body
+## already built as the right class is reused; anything else is retired (its
+## deaths, cards and abilities belong to the old class) and spawned fresh.
+func respawn_guest_body(id: int, member_class: String) -> Wizard:
+	if party == null:
+		return null
+	var old := party.member(id)
+	if old != null:
+		if old.class_id == member_class:
+			return old.wizard
+		if is_instance_valid(old.wizard):
+			old.wizard.visible = false
+			old.wizard.queue_free()
+		party.members.erase(old)
+	return spawn_guest_body(id, member_class)
 
 func members_alive() -> int:
 	if party == null:
@@ -951,10 +1009,16 @@ func _on_peer_left(peer_id: int) -> void:
 	var member := party.member(id)
 	if member == null:
 		return
-	# Down the body so it stops being a legal target, then drop it from the vote
-	# a party pause may be waiting on: that pick can never arrive.
-	if member.state != PartyMember.State.OUT:
-		apply_death(member)
+	# A disconnect is not a death: the body leaves the field so it stops being a
+	# target, but the party's death tally is untouched and no revivable ghost is
+	# left behind. Dropping it from the vote also releases a pause waiting on it.
+	member.state = PartyMember.State.OUT
+	member.revive_progress = 0.0
+	if is_instance_valid(member.wizard):
+		member.wizard.health = 0.0
+		member.wizard.visible = false
+		member.wizard.collision_layer = 0
+	_set_member_casts(member, false)
 	on_member_left(id)
 
 ## Whether the hero stands in a friendly aura or rune. A zone heal lands in
@@ -1235,6 +1299,10 @@ func tick(delta: float) -> void:
 			if member.is_alive() and member.wizard != null:
 				member.wizard.damage_scale = 1.0 - _reduction(member)
 	clock.advance(delta)
+	# The host's one send point: state is built from the run the clock just
+	# advanced, so every frame a guest sees is a moment this machine owned.
+	if coop_host != null:
+		coop_host.tick(self, delta)
 	_dispatch_events()
 	if clock.time >= Timeline.RUN_END:
 		clock.time = Timeline.RUN_END
@@ -1343,8 +1411,13 @@ func tick(delta: float) -> void:
 ## spawner, abilities and XP all belong to the host and are never touched here.
 func _remote_tick(delta: float) -> void:
 	var step := minf(delta, RunClock.MAX_STEP)
-	var movement := Input.get_vector("move_left", "move_right", "move_up", "move_down")
-	player.move(movement, step)
+	var movement := Vector2.ZERO
+	# A guest only walks while the host says its own body may: a paused pause, a
+	# downed body or a lost run all stop the input at the source.
+	if guest != null and guest.local_move_allowed():
+		movement = Input.get_vector("move_left", "move_right", "move_up", "move_down")
+		player.move(movement, step)
+		_send_input(delta)
 	if guest != null:
 		guest.interpolate(delta)
 		_apply_remote_clock()
@@ -1369,6 +1442,22 @@ func _apply_remote_clock() -> void:
 	if tick_row is int or tick_row is float:
 		clock.time = clampf(float(tick_row), 0.0, RunClock.RUN_LENGTH)
 	clock.paused = guest.paused
+
+## Guest movement is sent at a fixed 20 Hz rather than every rendered frame: the
+## accumulator carries the leftover time, and the last frame of a banked interval
+## carries the direction the player is holding now.
+func _send_input(delta: float) -> void:
+	if guest == null:
+		return
+	_input_accum += delta
+	var interval := 1.0 / 20.0
+	if _input_accum < interval:
+		return
+	# Keep the remainder: throwing it away makes the rate drift below 20 Hz on
+	# displays whose frame time does not divide the interval, and the host then
+	# walks the guest body slower than the guest walks its own.
+	_input_accum -= interval
+	guest.send_input(Input.get_vector("move_left", "move_right", "move_up", "move_down"), clock.time)
 
 ## Folds the player and everything else into the torus together, so the lap
 ## looks like walking and never like teleporting: every position moves by the
@@ -1509,6 +1598,9 @@ func begin_party_pause() -> void:
 	_pick_time_left = pick_seconds
 	clock.pause()
 	pause_reason = "cards"
+	# The guest cannot draw its own offers: they are host authority, so each
+	# remote picker gets its own set with the host's 20 s deadline already running.
+	_broadcast_offers()
 	screen = CardScreenModel.new()
 	var local_offers: Array[Dictionary] = []
 	local_offers.assign(_offers_by_member.get(1, []))
@@ -1546,6 +1638,22 @@ func _stop_pause_ticker() -> void:
 		_pause_ticker.queue_free()
 	_pause_ticker = null
 
+## One offers frame per remote picker. Member 1 is this machine and already has
+## its model; every other picker is a guest that cannot draw for itself.
+func _broadcast_offers() -> void:
+	if coop_host == null or coop_host.transport == null:
+		return
+	for raw_id in _offers_by_member.keys():
+		var id := int(raw_id)
+		if id == 1:
+			continue
+		var member := party.member(id) if party != null else null
+		if member == null or member.build == null:
+			continue
+		var message := CoopProtocol.offers_message(
+				id, _offers_by_member[raw_id], member.build.as_context(), clock.time)
+		coop_host.transport.send_unreliable(0, CoopProtocol.encode(message))
+
 ## Shows the current pause's offers to the local player. The guest sees the
 ## same shell without the draft toolbox: its pick is the only action it owns.
 func _bind_local_card_screen() -> void:
@@ -1559,6 +1667,56 @@ func _bind_local_card_screen() -> void:
 	_card_view.finalise_requested.connect(_on_finalise_requested)
 	_card_view.set_actions_visible(draft_actions_visible())
 	_card_view.bind(screen)
+
+## Opens the host's offer set on a guest. The card screen's pick is the only
+## action; reroll/banish/lock stay hidden and the host's forced pick is the only
+## close the guest can trust.
+func _open_guest_offers(offers: Array, build_state: Dictionary, _tick: float) -> void:
+	if _finished or not remote or offers.is_empty():
+		return
+	_close_guest_offers()
+	screen = CardScreenModel.new()
+	var typed: Array[Dictionary] = []
+	typed.assign(offers)
+	screen.open(typed, build_state, pick_seconds)
+	screen.picked.connect(_on_guest_card_picked)
+	# Deliberately no `timed_out` handler: the guest sends only a real press,
+	# and the host's `forced` frame closes a screen whose owner stayed idle.
+	clock.pause()
+	pause_reason = "cards"
+	if is_inside_tree():
+		get_tree().paused = true
+		_bind_local_card_screen()
+
+## Tears down whatever the guest's quiet pause showed. Safe with nothing open,
+## which is what lets every unpaused state frame call it unconditionally.
+func _close_guest_offers() -> void:
+	if screen == null and not is_instance_valid(_card_view):
+		return
+	if screen != null:
+		screen.resolved = true
+		if screen.picked.is_connected(_on_guest_card_picked):
+			screen.picked.disconnect(_on_guest_card_picked)
+	if is_instance_valid(_card_view):
+		_card_view.hide()
+		_card_view.queue_free()
+	_card_view = null
+	screen = null
+	pause_reason = ""
+	_stop_pause_ticker()
+	clock.resume()
+	if is_inside_tree():
+		get_tree().paused = false
+		process_mode = Node.PROCESS_MODE_INHERIT
+
+## The guest pressed one of the host's offers. The pick goes up; the close waits
+## for the host's forced frame or the first unpaused state, never for this node.
+func _on_guest_card_picked(card: Dictionary) -> void:
+	if _finished or guest == null or screen == null:
+		return
+	var index := screen.offers.find(card)
+	if index >= 0:
+		guest.send_pick(index, clock.time)
 
 ## The local player's card became a pick. A real session records it; a bare
 ## model (a test or a screen without a party) keeps the old single-player path.
@@ -1635,7 +1793,7 @@ func _force_picks() -> void:
 		if not submit_pick(id, index):
 			continue
 		if coop_host != null and coop_host.transport != null:
-			coop_host.transport.send_unreliable(0, CoopProtocol.encode(coop_host.forced_pick(id, index)))
+			coop_host.transport.send_unreliable(0, CoopProtocol.encode(coop_host.forced_pick(id, index, clock.time)))
 		if session.resolved():
 			break
 

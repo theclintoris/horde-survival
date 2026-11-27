@@ -59,3 +59,8 @@ class FakeTransport extends Transport:
 
 	func send_unreliable(_peer_id: int, bytes: PackedByteArray) -> void:
 		sent.append(bytes)
+
+	# A fake is always "connected": the join wait exists to catch a real ENet
+	# client that never reaches a host, not to break the seam tests.
+	func has_peer() -> bool:
+		return true

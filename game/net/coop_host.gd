@@ -79,10 +79,67 @@ func state_for(main: Main) -> Dictionary:
 			main.clock.paused,
 			main.pause_reason)
 
-func forced_pick(player_id: int, index: int) -> Dictionary:
+## Handles one inbound message from one peer. The host stays authoritative: the
+## peer only names an intent, and this class decides whether the member it maps
+## to may act. Every field is type-checked before it becomes a position or a
+## pick, and an unknown kind is ignored rather than answered.
+func on_message(main: Main, from_peer: int, message: Dictionary) -> bool:
+	if main == null or main.clock == null or message.is_empty():
+		return false
+	if main._finished:
+		return false
+	match CoopProtocol.kind_of(message):
+		CoopProtocol.KIND_INPUT:
+			return _apply_input(main, from_peer, message)
+		CoopProtocol.KIND_PICK:
+			return _apply_pick(main, from_peer, message)
+	return false
+
+func _apply_input(main: Main, from_peer: int, message: Dictionary) -> bool:
+	if main.clock.paused:
+		return false
+	var x: Variant = message.get("x")
+	var z: Variant = message.get("z")
+	if not CoopProtocol.is_number(x) or not CoopProtocol.is_number(z):
+		return false
+	var member := _member_for(main, from_peer)
+	if member == null or not member.is_alive() or not is_instance_valid(member.wizard):
+		return false
+	var step := 1.0 / send_hz if send_hz > 0.0 else 0.05
+	member.wizard.move(Vector2(float(x), float(z)).limit_length(1.0), step)
+	return true
+
+func _apply_pick(main: Main, from_peer: int, message: Dictionary) -> bool:
+	var claimed: Variant = message.get("player")
+	var index: Variant = message.get("index")
+	if not CoopProtocol.is_number(claimed) or not CoopProtocol.is_number(index):
+		return false
+	var member := _member_for(main, from_peer)
+	if member == null:
+		return false
+	# The peer -> member mapping is the authority, not the id the guest writes:
+	# an ENet unique id is not a party member id, and the host only ever submits
+	# the pick for the member this peer owns.
+	return main.submit_pick(member.id, int(index))
+
+## Peer id -> party member. A live session owns the mapping (the first peer is
+## member 2); bare tests with no session may address the member by peer id.
+func _member_for(main: Main, from_peer: int) -> PartyMember:
+	if main.party == null:
+		return null
+	var id := 0
+	if main.coop != null:
+		id = main.coop.member_id_for_peer(from_peer)
+	elif main.party.member(from_peer) != null:
+		id = from_peer
+	if id <= 0:
+		return null
+	return main.party.member(id)
+
+func forced_pick(player_id: int, index: int, tick := 0.0) -> Dictionary:
 	return {
 		"kind": CoopProtocol.KIND_FORCED,
-		"tick": 0.0,
+		"tick": tick,
 		"player": player_id,
 		"index": index,
 	}
@@ -93,6 +150,7 @@ func summary_for(main: Main, survived: bool) -> Dictionary:
 		"tick": main.clock.time,
 		"survived": survived,
 		"gold": main.bank_gold(),
+		"kills": main._kills,
 		"clock": main.clock.time,
 	}
 

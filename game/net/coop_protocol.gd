@@ -33,6 +33,7 @@ const KIND_PICK := "pick"
 const KIND_FORCED := "forced"
 const KIND_BUILD := "build"
 const KIND_SUMMARY := "summary"
+const KIND_HELLO := "hello"
 
 const STATE_ALIVE := 0
 const STATE_DOWNED := 1
@@ -47,9 +48,29 @@ static func decode(bytes: PackedByteArray) -> Dictionary:
 static func kind_of(state: Dictionary) -> String:
 	var kind := str(state.get("kind", ""))
 	match kind:
-		KIND_STATE, KIND_INPUT, KIND_OFFERS, KIND_PICK, KIND_FORCED, KIND_BUILD, KIND_SUMMARY:
+		KIND_STATE, KIND_INPUT, KIND_OFFERS, KIND_PICK, KIND_FORCED, KIND_BUILD, KIND_SUMMARY, KIND_HELLO:
 			return kind
 	return ""
+
+## True for a wire number this slice may act on. NaN and infinity survive JSON
+## and `var_to_bytes`, so an unchecked float can poison a position; every
+## receiver checks before converting.
+static func is_number(value: Variant) -> bool:
+	if not (value is int or value is float):
+		return false
+	return is_finite(float(value))
+
+static func input_message(move: Vector2, tick: float, seq: int) -> Dictionary:
+	return {"kind": KIND_INPUT, "tick": tick, "x": move.x, "z": move.y, "seq": seq}
+
+static func offers_message(picker: int, offers: Array, build: Dictionary, tick: float) -> Dictionary:
+	return {"kind": KIND_OFFERS, "tick": tick, "picker": picker, "offers": offers, "build": build}
+
+static func pick_message(player: int, index: int, tick: float) -> Dictionary:
+	return {"kind": KIND_PICK, "tick": tick, "player": player, "index": index}
+
+static func hello_message(class_id: String) -> Dictionary:
+	return {"kind": KIND_HELLO, "tick": 0.0, "class_id": class_id}
 
 static func player_row(
 	id: int,

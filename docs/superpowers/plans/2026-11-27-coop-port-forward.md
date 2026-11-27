@@ -1135,6 +1135,12 @@ git commit -m "feat: host or join a co-op run from the lobby"
 
 ---
 
+## Task 11: wire the units into one run (added 2026-11-28)
+
+The branch review of `20b3dc2..dc9dee9` found that Tasks 1–10 built and individually tested every unit of the co-op link but never connected them in the running game: `CoopHost.tick` had no caller, the guest sent no input and no pick, a level-up never reached the guest, and a second window could not join without a router-minted code. Task 11 closes that gap. Its contract is `.superpowers/sdd/2026-11-27-coop-port-forward/task-11-brief.md` (six RED tests, then host tick, guest input, pause round-trip, join robustness, peer-leave semantics, guest run end, guest class handshake, and a rewritten PLAYTEST checklist). Expected suite 439.
+
+---
+
 ## Self-Review Notes
 
 - Spec coverage: session shape (Task 10), authority (Tasks 5–9), wire format (Tasks 2, 6, 7), level-up pause and 20 s auto-pick (Task 8), two bodies (Task 5), revives/three deaths/all-dead (Tasks 4, 9), port opening + CGNAT + manual instruction (Task 3), disconnect (Task 10), testing plan (all tasks + Task 10 manual). Steam lobbies and 3–4 players stay out, as the spec says.

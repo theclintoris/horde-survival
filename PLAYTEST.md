@@ -4,47 +4,66 @@ Manual checks that need two real windows. Each entry records what was asked for
 and what was actually seen. An entry is only "passed" after the owner has run it
 and filled in the observations.
 
-## 2026-11-28 — Task 10: host or join a co-op run from the lobby
+## 2026-11-28 — Task 11: connect the two windows into one run
 
 **Status: not yet run by the owner.** The automated suite passes
-(`TESTS 433 passed 0 failed`), but nothing below has been observed in two real
+(`TESTS 439 passed 0 failed`), but nothing below has been observed in two real
 windows. Do not mark this entry passed until the checklist has answers.
 
 ### Launch
 
-From the repo root, in PowerShell:
+From the repo root, in PowerShell, open two windows:
 
 ```powershell
 & "D:\GameDev\bin\godot.cmd" --path game          # window 1 = host
 & "D:\GameDev\bin\godot.cmd" --path game          # window 2 = guest
 ```
 
+Two windows on one machine is the supported test: the guest's **Host address**
+is prefilled with `127.0.0.1`, so no router, code or second machine is needed.
+
 ### Host
 
 1. Window 1: pick a hero row (it highlights), then press **Host**.
-2. If the router accepts UPnP and reports a public address, the lobby shows a
-   room code (`ABCDE-12345`); press **Copy code**. If the router refuses, the
-   lobby shows the manual instruction naming UDP 7777 (and the LAN address) and
-   there is no code to copy — expected, and the host can still press
-   **Start run** and play alone.
-3. Press **Start run**.
+2. Leave the guest until it has joined, then press **Start run**.
+3. If the router accepted UPnP, the lobby also shows a room code
+   (`ABCDE-12345`) and **Copy code**. If it refused, the lobby shows the manual
+   instruction naming UDP 7777 instead; the same-machine path still works, and
+   the host can press **Start run** and play alone.
 
 ### Guest
 
 1. Window 2: pick a hero row, then press **Join**.
-2. Paste the host's code into **Paste the room code**, press **Join**.
+2. Leave **Host address** at `127.0.0.1` (same machine) or type the host's LAN
+   address, then press **Join**.
+3. For a friend on another network: clear **Host address**, paste the host's
+   copied room code into **Paste the room code**, then press **Join**.
+
+A join that nobody answers reports a failure in the lobby instead of opening a
+run over a host that never replied.
 
 ### Checklist for the first run
 
-- [ ] Both bodies move: the host steers its own body, the guest steers its own.
+- [ ] Both bodies move: the host steers its own body, the guest steers its own,
+      and each window sees the other's body move too.
 - [ ] Damage is shared: an enemy hitting one body removes health from that body
       on both windows.
-- [ ] A level-up pauses both windows; each window draws its own cards.
+- [ ] The guest can choose the same hero class as the host; its body is built as
+      that class on the host's window.
+- [ ] A level-up pauses both windows. The host's window shows the full card
+      screen with Reroll/Banish/Lock; the guest's window shows the host's three
+      offers with no draft buttons and a running 20 s countdown.
+- [ ] Both picks resolve the pause in both windows; the guest's chosen card
+      changes that guest's own build on the host.
+- [ ] If the guest never picks, the host's 20 s deadline forces a random card
+      and the guest's screen closes on that forced card.
 - [ ] A downed partner shows the revive bar on the host; standing next to the
       downed body for 5 s revives it at half health.
 - [ ] The guest's third death hides its body, and it stops being offered cards.
 - [ ] Closing the host's window sends the guest back to the hero select with
       nothing left to resume.
+- [ ] Closing the guest's window removes its body on the host without adding a
+      death, and the host can finish the run alone.
 - [ ] (If UPnP refused) the lobby text names UDP 7777 and the host can still
       start and play alone.
 
@@ -54,12 +73,9 @@ Record the answers in this entry. Any item that fails needs its own defect note.
 
 These are visible in the code that ships with this entry, not test results:
 
-- The guest's movement and card picks are not sent to the host yet: the wire
-  constants exist (`KIND_INPUT`, `KIND_PICK`) but no sender or handler is
-  wired. The guest's window walks its own body and the host corrects it back to
-  the host's copy, so "both bodies move" and "a level-up pauses both" are the
-  first items likely to need a follow-up task.
-- The guest's class is the default `cleric`; there is no class message yet.
 - The room code is only produced when the router both accepts the mapping and
-  reports a public address. A CGNAT address shows the warning instead.
-- The hero screen now selects first: solo play is the **Play solo** button.
+  reports a public address. A CGNAT address shows the warning instead; use the
+  typed address or the manual UDP 7777 instruction in that case.
+- Enemy spawning, XP, cards and the run clock stay host authority. The guest
+  mirrors the host's snapshot, so its HUD can trail the host by one frame.
+- The hero screen selects first: solo play is the **Play solo** button.

@@ -39,6 +39,9 @@ var _missing_at: Dictionary = {}
 var _missing_for: Dictionary = {}
 var _remote_bodies: Dictionary = {}
 var _actor_root: Node3D = null
+## The guest's own input sequence, so the host can tell a late datagram from a
+## fresh one even though the slice does not yet reorder them.
+var _seq := 0
 
 func attach(main_node: Main, t: Transport) -> void:
 	main = main_node
@@ -280,6 +283,84 @@ func interpolate(delta: float) -> void:
 	# The frame clock is what expires a hidden enemy, so a body disappears even
 	# when no new state arrives to run the check.
 	_expire_missing()
+
+## True while the guest's own body may be driven locally: the local body is
+## alive and the host has not paused the run. A guest whose body is downed or
+## out still watches the host's camera but cannot steer.
+func local_move_allowed() -> bool:
+	if main == null or main.party == null or main.party.members.is_empty():
+		return false
+	if paused or (main.clock != null and main.clock.paused):
+		return false
+	var mine := main._local_member()
+	return mine != null and mine.is_alive()
+
+## Sends the guest's steering intent. The host clamps it again; the client-side
+## limit only keeps an obviously bad vector off the wire.
+func send_input(move: Vector2, tick: float) -> void:
+	if transport == null:
+		return
+	_seq += 1
+	var clamped := move.limit_length(1.0)
+	transport.send_unreliable(0, CoopProtocol.encode(CoopProtocol.input_message(clamped, tick, _seq)))
+
+## Sends the guest's card choice. The host accepts it only for the member this
+## peer owns and only while that member's own offers are pending.
+func send_pick(index: int, tick := 0.0) -> void:
+	if transport == null:
+		return
+	var id := _my_id()
+	if id <= 0:
+		return
+	transport.send(0, CoopProtocol.encode(CoopProtocol.pick_message(id, index, tick)))
+
+## Opens the host's offers in a pick-only card screen. Returns false for a
+## message that is not for this guest or is malformed, so `Main` can ignore it
+## without changing the run.
+func on_offers(main_node: Main, message: Dictionary) -> bool:
+	if main_node == null or CoopProtocol.kind_of(message) != CoopProtocol.KIND_OFFERS:
+		return false
+	_adopt_transport_id()
+	var picker: Variant = message.get("picker")
+	var offers_row: Variant = message.get("offers")
+	if not CoopProtocol.is_number(picker) or not (offers_row is Array):
+		return false
+	if int(picker) != _my_id():
+		return false
+	var offers: Array = []
+	for offer in offers_row:
+		if offer is Dictionary:
+			offers.append(offer)
+	if offers.is_empty():
+		return false
+	var build_row: Variant = message.get("build", {})
+	var build: Dictionary = build_row if build_row is Dictionary else {}
+	var tick_row: Variant = message.get("tick", 0.0)
+	var tick := float(tick_row) if CoopProtocol.is_number(tick_row) else 0.0
+	main_node._open_guest_offers(offers, build, tick)
+	return true
+
+## The host forced this pick (its own twenty second deadline). The guest does
+## not apply the card itself: the host's state carries the result. This only
+## closes the pause the guest is looking at, so the run can resume.
+func on_forced(main_node: Main, message: Dictionary) -> bool:
+	if main_node == null or CoopProtocol.kind_of(message) != CoopProtocol.KIND_FORCED:
+		return false
+	var player: Variant = message.get("player")
+	var index: Variant = message.get("index")
+	if not CoopProtocol.is_number(player) or not CoopProtocol.is_number(index):
+		return false
+	if int(player) != _my_id():
+		return false
+	main_node._close_guest_offers()
+	return true
+
+func _my_id() -> int:
+	if local_id > 0:
+		return local_id
+	if main != null and main.party != null and not main.party.members.is_empty():
+		return main.party.members[0].id
+	return 0
 
 func correction_for(_id: int, local_position: Vector3, host_position: Vector3) -> Vector3:
 	var flat := Vector2(host_position.x - local_position.x, host_position.z - local_position.z)

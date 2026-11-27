@@ -11,8 +11,15 @@ class_name CoopSession
 signal run_ready(host_class: String, guest_class: String)
 signal started()
 signal left(reason: String)
+## A join attempt that never reached a host. The lobby shows the reason; a
+## failed attempt leaves no half-open session behind.
+signal failed(reason: String)
 
 const DEFAULT_GUEST_CLASS := "cleric"
+## How long `join_session_with` waits for the transport to connect before it
+## reports failure. A LAN host answers in milliseconds; the timeout is for a
+## closed port or a wrong address, where ENet would otherwise sit silently.
+var join_timeout := 5.0
 
 var transport: Transport = null
 var host: CoopHost = null
@@ -38,6 +45,9 @@ var _peers: Array[int] = []
 var _peer_members: Dictionary = {}
 var _upnp: Object = null
 var _stopped := true
+## Set by the transport's `failed` while `join_session_with` is waiting, so the
+## wait can stop before its own deadline and report the transport's reason.
+var _join_failure := ""
 
 func _init() -> void:
 	# The transport must keep answering while the tree is paused (a party pause
@@ -63,6 +73,7 @@ func host_session_with(port: int, upnp: Object = null) -> String:
 	transport.host(port)
 	transport.peer_joined.connect(_on_peer_joined)
 	transport.peer_left.connect(_on_peer_left)
+	transport.received.connect(_on_lobby_message)
 	host = CoopHost.new()
 	host.attach(transport)
 	_stopped = false
@@ -83,12 +94,67 @@ func join_session_with(t: Transport, ip: String, port: int) -> bool:
 	role = "guest"
 	remote = true
 	error = ""
+	_join_failure = ""
 	transport = t if t != null else EnetTransport.new()
 	guest = CoopGuest.new()
 	transport.peer_left.connect(_on_peer_left)
+	if not transport.failed.is_connected(_on_transport_failed):
+		transport.failed.connect(_on_transport_failed)
 	_stopped = false
 	transport.join(ip, port)
+	# A join is not a success until the socket is connected: the lobby's Start
+	# would otherwise build a run over a host that never answered.
+	if not _wait_for_connection():
+		var reason := _join_failure if _join_failure != "" else "No host answered."
+		stop()
+		error = reason
+		failed.emit(reason)
+		return false
 	return true
+
+func _wait_for_connection() -> bool:
+	if transport == null:
+		return false
+	var deadline := Time.get_ticks_msec() + int(maxf(join_timeout, 0.0) * 1000.0)
+	while true:
+		transport.poll()
+		if transport.has_peer():
+			return true
+		if _join_failure != "":
+			return false
+		if Time.get_ticks_msec() >= deadline:
+			return false
+		OS.delay_msec(10)
+	return false
+
+func _on_transport_failed(reason: String) -> void:
+	if role == "guest" and _join_failure == "":
+		_join_failure = reason if reason != "" else "No host answered."
+
+## The host learns the guest's class before (or shortly after) the body exists.
+## Hello may arrive while the host is still in the lobby, so this stores the
+## class even when there is no run to spawn into yet.
+func _on_lobby_message(peer_id: int, bytes: PackedByteArray) -> void:
+	if role != "host":
+		return
+	var decoded := CoopProtocol.decode(bytes)
+	if not bool(decoded.get("ok", false)):
+		return
+	var msg: Dictionary = decoded.get("state", {})
+	if CoopProtocol.kind_of(msg) != CoopProtocol.KIND_HELLO:
+		return
+	learn_guest_class(peer_id, str(msg.get("class_id", "")))
+
+## Validates the guest's claimed class against the class table and adopts it.
+## An unknown id falls back to the default; the host never trusts a class name
+## from the wire enough to build from it unchecked.
+func learn_guest_class(peer_id: int, class_id: String) -> void:
+	var rows := ClassRegistry.load_all("res://classes/classes.json")
+	var chosen := class_id if rows.has(class_id) else DEFAULT_GUEST_CLASS
+	guest_class = chosen
+	var member_id := member_id_for_peer(peer_id)
+	if member_id > 0 and is_instance_valid(_main) and _main.party != null:
+		_main.respawn_guest_body(member_id, chosen)
 
 ## What the lobby shows: the code when the router mapped the port, otherwise the
 ## manual instruction. Either way it names the port the friend must reach.
@@ -101,9 +167,18 @@ func lobby_text() -> String:
 ## Called by the lobby when the player commits: the host starts its own run, the
 ## guest asks to render the host's. `Main` decides what to do with the pair.
 func start(host_class: String, guest_class_name: String) -> void:
-	guest_class = guest_class_name
+	# A guest that joined before the host pressed Start has already said which
+	# class it brought. The lobby's default must not overwrite a real hello; an
+	# explicit non-default choice still wins.
+	if remote or guest_class_name != DEFAULT_GUEST_CLASS or guest_class == DEFAULT_GUEST_CLASS:
+		guest_class = guest_class_name
 	local_class = guest_class if remote else host_class
 	run_ready.emit(host_class, guest_class_name)
+	# A guest tells the host which class it brought. `Main` is already attached
+	# by `run_ready`, but the host may still be in its lobby: the session stores
+	# the class and spawns the body when its own run starts.
+	if remote and transport != null and transport.has_peer():
+		transport.send(0, CoopProtocol.encode(CoopProtocol.hello_message(guest_class)))
 
 ## Hands the transport and the streamer/replica to a live run.
 func attach_run(main: Main) -> void:
