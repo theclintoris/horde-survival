@@ -18,6 +18,11 @@ var _peer_ids: Array[int] = []
 
 func host(port: int) -> void:
 	_peer_ids.clear()
+	# A second host()/join() is a fresh session: local_id is 0 until this
+	# session is actually ready (ruling R1), and the transition is announced.
+	_announced = false
+	_last_status = MultiplayerPeer.CONNECTION_DISCONNECTED
+	local_id = 0
 	_peer = ENetMultiplayerPeer.new()
 	if _peer.create_server(port, MAX_PEERS - 1) != OK:
 		_peer = null
@@ -29,6 +34,9 @@ func host(port: int) -> void:
 
 func join(ip: String, port: int) -> void:
 	_peer_ids.clear()
+	_announced = false
+	_last_status = MultiplayerPeer.CONNECTION_DISCONNECTED
+	local_id = 0
 	_peer = ENetMultiplayerPeer.new()
 	if _peer.create_client(ip, port) != OK:
 		_peer = null
@@ -49,19 +57,40 @@ func _attach_peer_signals() -> void:
 		_peer.peer_disconnected.connect(_on_peer_left)
 
 func poll() -> void:
-	if _peer == null:
+	var peer := _peer
+	if peer == null:
 		return
-	_peer.poll()
-	var status := _peer.get_connection_status()
+	peer.poll()
+	# A peer_joined/peer_connected handler may have closed or replaced the peer.
+	if _peer != peer:
+		return
+	var status := peer.get_connection_status()
 	if status != _last_status:
 		_last_status = status
 		_handle_status(status)
-	while _peer.get_available_packet_count() > 0:
-		var from := _peer.get_packet_peer()
-		received.emit(from, _peer.get_packet())
+		if _peer != peer:
+			return
+		if status == MultiplayerPeer.CONNECTION_DISCONNECTED:
+			# ENet closes a peer for good when no host answered or the host was
+			# lost; nothing is left to poll. Report the loss once (above) and
+			# drop the socket - otherwise every later poll()/send() hits ENet's
+			# "The multiplayer instance isn't currently active." guard.
+			_peer = null
+			_peer_ids.clear()
+			local_id = 0
+			_last_status = MultiplayerPeer.CONNECTION_DISCONNECTED
+			_announced = false
+			return
+	while peer.get_available_packet_count() > 0:
+		var from := peer.get_packet_peer()
+		received.emit(from, peer.get_packet())
+		# A received handler may have closed or replaced the peer; stop rather
+		# than draining a dead (or foreign) socket.
+		if _peer != peer:
+			return
 
 func send(peer_id: int, bytes: PackedByteArray) -> void:
-	if _peer == null:
+	if _peer == null or _peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
 		return
 	_peer.set_target_peer(peer_id)
 	_peer.put_packet(bytes)
