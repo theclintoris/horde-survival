@@ -322,12 +322,62 @@ func test_remaining_counts_down() -> void:
 - Test: `game/tests/test_aura.gd`
 
 **Interfaces:**
-- Produces: `class_name Aura`; `func configure(radius: float, interval: float) -> void`; `func tick(delta: float, center: Vector3, targets: Array) -> Array` — returns the targets due for a pulse this tick.
+- Produces: `class_name Aura`; `func configure(radius: float, interval: float) -> void`; `func tick(delta: float, center: Vector3, targets: Array) -> Array` — returns the targets due for a pulse this tick (empty on a tick that does not pulse); `func pulses() -> int`.
 
-- [ ] **Step 1: Write the failing test** — a 6 m aura with a 1 s interval: `tick(0.5, ...)` returns `[]`; `tick(0.6, ...)` returns exactly the targets inside 6 m and not the one at 6.5 m; a target that walks in mid-interval is picked up on the next pulse.
+- [ ] **Step 1: Write the failing test** — four tests in `game/tests/test_aura.gd`; the accumulator starts at zero, so nothing pulses before one full interval has elapsed:
+
+```gdscript
+extends TestCase
+
+func _target(at: Vector3) -> Node3D:
+	var node := Node3D.new()
+	node.position = at
+	return node
+
+func test_waits_for_the_interval() -> void:
+	var aura := Aura.new()
+	aura.configure(6.0, 1.0)
+	var inside := _target(Vector3(0, 0, -2.0))
+	assert_eq(aura.tick(0.5, Vector3.ZERO, [inside]).size(), 0, "half an interval, no pulse")
+	assert_eq(aura.pulses(), 0, "nothing pulsed")
+	assert_eq(aura.tick(0.4, Vector3.ZERO, [inside]).size(), 0, "still short")
+	assert_eq(aura.tick(0.2, Vector3.ZERO, [inside]).size(), 1, "past the interval, one pulse")
+	inside.free()
+
+func test_pulses_inside_targets_only() -> void:
+	var aura := Aura.new()
+	aura.configure(6.0, 1.0)
+	var near := _target(Vector3(0, 0, -5.9))
+	var far := _target(Vector3(0, 0, -6.5))
+	var high := _target(Vector3(0, 40.0, -1.0))
+	var r := aura.tick(1.0, Vector3.ZERO, [near, far, high])
+	assert_eq(r.size(), 2, "near and directly above are inside the flat radius")
+	assert_true(r.has(near) and r.has(high), "inside the flat radius")
+	assert_true(not r.has(far), "outside the radius")
+	near.free()
+	far.free()
+	high.free()
+
+func test_a_new_target_is_picked_up_next_pulse() -> void:
+	var aura := Aura.new()
+	aura.configure(6.0, 1.0)
+	var late := _target(Vector3(2.0, 0, 0))
+	assert_eq(aura.tick(1.0, Vector3.ZERO, []).size(), 0, "nobody to pulse")
+	assert_eq(aura.tick(1.0, Vector3.ZERO, [late]).size(), 1, "late arrival caught")
+	late.free()
+
+func test_one_pulse_per_tick_even_on_a_long_frame() -> void:
+	var aura := Aura.new()
+	aura.configure(6.0, 1.0)
+	var inside := _target(Vector3(0, 0, -1.0))
+	assert_eq(aura.tick(2.5, Vector3.ZERO, [inside]).size(), 1, "a long frame pulses once, not twice")
+	assert_eq(aura.pulses(), 1, "one pulse recorded")
+	assert_eq(aura.tick(0.6, Vector3.ZERO, [inside]).size(), 1, "the remainder carries")
+	inside.free()
+```
 - [ ] **Step 2: Run it and watch it fail.**
-- [ ] **Step 3: Implement** with an accumulator; membership by flat distance.
-- [ ] **Step 4: Suite** — `TESTS 129 passed 0 failed`.
+- [ ] **Step 3: Implement** — an accumulator advanced by `delta`; when it reaches `interval`, subtract exactly one `interval`, increment `pulses()`, and return the targets whose **flat (XZ) distance** from `center` is `<= radius` (so a target directly overhead is inside). Never pulse more than once per `tick` call, even on a frame longer than the interval. Skip non-`Node3D` and queued-for-deletion targets.
+- [ ] **Step 4: Suite** — `TESTS 129 passed 0 failed` (125 → 129 is four tests).
 - [ ] **Step 5: Commit** — `git commit -m "feat: add the persistent aura emitter"`.
 
 ---
