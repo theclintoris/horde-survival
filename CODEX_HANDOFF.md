@@ -14,7 +14,9 @@ The **playable** game is still the phase-1 solo slice body: one hero chosen at t
 
 **What the arena does now:** the timeline's seven events all have bodies - a scroll offer at 3/6/9/12:00 appears as a three-button picker over the paused game and the pick stacks into the run; a miniboss at 5:00 and 10:00 and the boss at 15:00 are summoned onto the spawn ring with their own health multipliers; the boss bar shows its name and health; killing the final boss wins the run, and the clock no longer wins at 15:00 by itself. The horde stops spawning while the boss is alive (spec 6.4). `Game/classes/wizard.json` gives the wizard its ten abilities, and `RunModifiers.merge` means a live blessing reaches the cast.
 
-**What is still missing:** no seeded end-to-end probe proves a run start-to-finish (Task 25), and `builds/windows/HordeSurvival.exe` predates Tasks 20-24b, so it must be recut (Task 26).
+**Build:** `builds/windows/HordeSurvival.exe` was recut on 27 Nov 2026 (release, embedded pck) and smoke-tested for 6 s without a crash; a copy sits at `C:\Users\Clintoris\Desktop\Horde Survival.exe`. Export note: the preset's relative `export_path` resolves from `game/`, so pass an absolute path on the command line or the export fails with `Prepare Template: The given export path doesn't exist.`
+
+**What is still missing:** no seeded end-to-end probe proves a run start-to-finish by itself (Task 25), and `PLAYTEST.md` is not written (Task 26).
 
 Work in `D:\Deepseek Workspaces\horde survival` on `milestone/fifteen-minute-run`. The Codex task opened in a separate empty directory at `C:\Users\Clintoris\Documents\ChatGPT\Horde Survival`. The Git repo and the Godot project are on D:.
 
