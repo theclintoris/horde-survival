@@ -3,7 +3,7 @@
 **Status:** awaiting owner approval.
 **Date:** 2026-11-27.
 **Owner ask (m00999):** "I plan on releasing on steam eventually, so in the future we can work on that, for now finish the port forward option." Approved scope and sync model at m01008 ("go").
-**Owner amendments:** revives (m01051) — "dead players can be revived if the other player stands within pickup range of their corpse for 5 seconds"; three deaths each (m01056) — "limit to 3 deaths each per run. if all players die at same time the run ends".
+**Owner amendments:** 20-second random auto-pick on the card screen (m01119); revives (m01051) — "dead players can be revived if the other player stands within pickup range of their corpse for 5 seconds"; three deaths each (m01056) — "limit to 3 deaths each per run. if all players die at same time the run ends".
 
 ## What this is
 
@@ -18,7 +18,7 @@ The game is balanced around co-op but has never been played in it. `game/net/` a
 - Two players, one run, host-authoritative, in the existing arena.
 - Host picks a class; guest picks a class in the lobby; both bodies exist and can be hurt, healed, shielded and killed independently.
 - Enemies, damage, XP, levels, cards, gems, scrolls, the boss and the run outcome are decided once, by the host, and shown identically to both players.
-- Level-up is a party pause: both players see the screen, each picks their own card, the clock resumes when both have picked (or a picker has left).
+- Level-up is a party pause: both players see the screen, each picks their own card, and the clock resumes when both have picked. The screen auto-picks a random offer after 20 seconds, so nobody can hold the party hostage.
 - Host opens UDP 7777 automatically where the router allows it (UPnP), and the lobby shows a copy-paste invite code plus, when UPnP is refused, the exact port and where to open it.
 - A guest's own movement feels local (predicted) and is corrected by the host, not rubber-banded constantly.
 - Downed players can be brought back: a living player who stands within pickup range of the corpse for five continuous seconds revives them at half their maximum health.
@@ -116,6 +116,7 @@ Two message kinds, both on the existing ENet channel, both prefixed by `Snapshot
 - Guest: shows `CardScreen` with its offers; a pick sends `{"kind": "pick", "index": 3}`; the host validates it against the stored offers (index in range, that player has not picked) and calls `RunHost.handle_pick`.
 - Guest leaving mid-pause: `RunHost.handle_player_left` already removes them and resolves.
 - A downed player is still a picker: they are revived later, so the pause waits for them. A player who is `out` (three deaths) is removed from the wait the same way a leaver is.
+- **Twenty-second auto-pick:** the pick screen shows a 20-second countdown and then takes a random one of that player's own offers. The countdown runs on real time, not the paused run clock (`RunClock` is stopped during the pause; `CardScreenModel`'s existing timer at `game/ui/card_screen_model.gd:22-24` is the same shape and moves from 30 s to 20 s for solo as well). In co-op the host owns the timer: at 20 s it picks a random unpicked index per player, calls `RunHost.handle_pick`, and sends `{"kind": "forced", "player": id, "index": n}` so the guest shows the same card. The guest's own screen may count down but never decides; a guest that lags into the deadline loses nothing, because the host's pick will already have landed.
 - The guest's clock must not advance while paused: it does not run a clock at all, but its HUD time is the snapshot `tick`, so the two agree automatically.
 
 ### Two bodies in one run
@@ -152,6 +153,7 @@ Each player has a `deaths` counter that starts at 0 and a `state` of `alive`, `d
 - Two-peer in one process: a `SceneTree` headless harness that starts an ENet server on 127.0.0.1 and a client, exchanges one state and one input packet, asserts both decode. This is the only honest way to test transport without a second machine.
 - Replication: a host-only `Main` with a stubbed `Transport` records what it would send; assert the enemy table's ids are stable across two snapshots and that a gem appears exactly once.
 - Authority: assert the guest's `Main` never calls `Spawner.tick` or `Ability.tick` (a flag + a test that the guest's enemy count only changes when a snapshot arrives).
+- Auto-pick: a pause with one picker idle for 20 s resolves and the low-level `SessionModel` records a pick; in solo `CardScreenModel` auto-picks at 20 s, and `game/ui/card_screen_model.gd:22-24` is the one place to change.
 - Revival: a host-only harness drives two bodies — down one, stand the other inside `pickup_radius()`, step 5 s in 0.1 s ticks, assert `state` returns to `alive` at half health; step out at 3 s and assert the progress resets; kill the same body three times and assert `out` (and that it stops blocking the level-up wait); down both and assert the run ends.
 - Manual, two processes on one machine, then two machines on the LAN, then one machine outside via the forwarded port. `PLAYTEST.md` records each step's date and result; `docs/testing-results.csv` gets the row.
 
@@ -162,7 +164,7 @@ A fresh builder read this document and asked eight questions. Each is answered h
 1. **Packets move as raw datagrams, not RPCs.** `Transport` gains `send(bytes: PackedByteArray)` and a `received(bytes)` signal, implemented in `EnetTransport` over `MultiplayerPeer.put_packet`/`get_packet` on the peer's default channel, polled from `Main`'s tick. No `@rpc`: RPCs are addressed by node path, they honour `get_tree().paused` (which the scroll screen uses), and the two-peer harness would need identical scene trees on both sides. The `Snapshot` dictionary is the only wire format.
 2. **The player row is complete, per player.** `[id, class_id, x, z, health, max_health, shield, level, xp_fraction, state, deaths, revive_progress, ability_line]` where `ability_line` is the HUD string the host already builds (`_ability_line()`). The build itself (ability ids/levels, imbue, stat values) travels once when it changes — in the `offers` packet's `build` field and in a `resume` packet — and the guest applies it to a mirror `BuildState`. The guest keeps its own `DraftActions` object but only `pick` is reachable from the remote UI.
 3. **The horde anchors to the players' centroid and retargets.** `Spawner` receives the centroid of living players as its `target` for the spawn ring; each `Enemy` re-checks the nearest living player every 0.5 s (one distance pass over a two-entry array per enemy is cheaper than it sounds, and it is the behaviour that keeps both players in the game). The straggler cull uses the same centroid.
-4. **The guest's draft screen is pick-only.** Reroll, banish, lock and finalise stay host-only: they change the offer set, and re-sending offers after each action is a second protocol. The guest's `CardScreenModel` auto-pick timer is disabled in remote mode and the host's 60-second timeout is authoritative; the guest shows the host's countdown.
+4. **The guest's draft screen is pick-only.** Reroll, banish, lock and finalise stay host-only: they change the offer set, and re-sending offers after each action is a second protocol. The guest's `CardScreenModel` auto-pick timer is disabled in remote mode; the host's **20-second** auto-pick is authoritative and sends the forced index so the guest's screen closes on the same card.
 5. **Death is a count, not an exit.** A dead player is `downed` and stays in `SessionModel.players` (they still draft, because they are coming back), is dropped from enemy targeting and collision, and their camera follows their own corpse. The host counts `revive_progress` while a living player is inside that body's `pickup_radius()`; five continuous seconds restores the body to `alive` at half health. The third death makes the player `out`: removed from the level-up wait, body hidden, still watching. If no player is alive when a death resolves, the run ends immediately.
 6. **Scroll picks are a party pause.** The host's existing scroll screen already pauses; the snapshot carries `paused: true` with `reason: "scroll"`, and the guest shows a "Host is choosing a scroll" overlay. No second UI, no second timer.
 7. **The guest predicts through enemies.** Guest-side enemy bodies are collision-disabled for the local `Wizard` only; the host remains the collision authority and corrects with the 0.75 m threshold. Rubber-banding against a 100 ms-stale enemy would feel worse than clipping a body that the host will have moved anyway.
@@ -177,7 +179,7 @@ A fresh builder read this document and asked eight questions. Each is answered h
 | Host CPU carrying two players and 60 enemies | Measured in the probe: host tick time budget 16 ms; if exceeded, lower `alive_cap` for co-op runs first. |
 | Desync of entity ids after a drop | Ids are assigned once and never reused; a missing id is hidden and a new snapshot resolves it. |
 | Guest feels laggy | Predicted own-body movement; 100 ms interpolation for the rest; the tuning constant is one value, not scattered. |
-| Card pause deadlocks (guest never picks) | `SessionModel` already has the sentinel and the leave path; the host also times out after 60 s and picks for the guest. |
+| Card pause held hostage | Every picker auto-picks a random offer at 20 s; the host decides the forced pick and the guest only draws the result, so the two cannot disagree. |
 | Revive encourages both players to die | The reviver has to stand still inside the horde for five seconds; a downed body cannot be revived while the other is downed, so a bad position still costs the run. The three-death cap keeps it finite. |
 | Revive progress disagrees between host and guest | Only the host accumulates it; the guest draws the host's `revive_progress` bar. No local timer exists to drift. |
 | Snapshot exceeds 64 KiB | Host asserts size and falls back to a coarser table (drop gems, distance-limited enemies) rather than sending a truncated state. |
