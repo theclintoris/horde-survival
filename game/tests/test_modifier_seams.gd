@@ -60,4 +60,7 @@ func test_stacked_mults_compose() -> void:
 	a.apply_modifiers(m)
 	assert_almost_eq(a.area(), 2.0 * 1.56, 0.001, "area multipliers multiply")
 	assert_almost_eq(a.cadence(1.0), 1.0 / 1.25, 0.0001, "cast speed divides")
+	a.cast_speed_multiplier = 1.10
+	a.apply_modifiers(m)
+	assert_almost_eq(a.cadence(1.0), 1.0 / 1.375, 0.0001, "stat and scroll compose")
 	a.free()

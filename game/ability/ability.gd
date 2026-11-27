@@ -26,12 +26,12 @@ func tick(delta: float, enemies: Array) -> void:
 	var target := _nearest(enemies)
 	if target == null:
 		return
-	var cadence := definition.cadence / cast_speed_multiplier
-	_cooldown = cadence
+	var step := cadence(definition.cadence)
+	_cooldown = step
 	casts += 1
 	last_target = _position_of(target)
 	var base := DamageModel.ability_base(definition.base_1, level)
-	last_damage = DamageModel.hit(character_dps, cadence, base, damage_bonus, 0.0)
+	last_damage = DamageModel.hit(character_dps, step, base, damage_bonus, 0.0)
 	if _rng.randf() < clampf(crit_chance, 0.0, DamageModel.CRIT_CAP):
 		last_damage *= 2.0 + crit_damage
 	var aim := last_target
@@ -43,7 +43,6 @@ func tick(delta: float, enemies: Array) -> void:
 func apply_modifiers(mods: RunModifiers) -> void:
 	bonus_area = mods.mult("area_mult")
 	_bonus_cast_speed = mods.mult("cast_speed_mult") - 1.0
-	cast_speed_multiplier = 1.0 + _bonus_cast_speed
 
 func area() -> float:
 	return definition.area * bonus_area
@@ -52,7 +51,7 @@ func emitter_kind() -> String:
 	return definition.emitter if definition != null else ""
 
 func cadence(base: float) -> float:
-	return base / (1.0 + _bonus_cast_speed)
+	return base / (cast_speed_multiplier * (1.0 + _bonus_cast_speed))
 
 func bonus_cast_speed() -> float:
 	return _bonus_cast_speed
