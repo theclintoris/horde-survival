@@ -49,6 +49,9 @@ var _kills := 0
 var _debug_element_index := -1
 var _class_damage := 100.0
 var _class_base_health := Wizard.BASE_HEALTH
+## The heal-side multiplier the class's own `heal_upgrade_mult` innate grants:
+## 1.0 for a class with no heal affinity, 1.2 for the cleric.
+var _class_heal_affinity := 1.0
 ## Hit points per second the hero restores while the run is live. Zero until a
 ## class row or a meta stat supplies a rate.
 var _regen := 0.0
@@ -137,6 +140,12 @@ func start_run(hero_id: String = "wizard") -> void:
 		row = ClassRegistry.load_all("res://classes/classes.json").get(hero_id, {})
 	_class_damage = float(row.get("class_damage", 100.0))
 	_class_base_health = float(row.get("max_hp", Wizard.BASE_HEALTH))
+	_class_heal_affinity = 1.0
+	# The affinity is the class's own innate, not a meta stat, so it is read once
+	# per run from the same row that supplies the health and the damage.
+	for innate in row.get("innates", []):
+		if innate is Dictionary and str(innate.get("effect", "")) == "heal_upgrade_mult":
+			_class_heal_affinity = float(innate.get("value", 1.0))
 	if player != null and player.rig != null:
 		player.rig.set_model(ActorVisual.Model.CLERIC if hero_id == "cleric"
 			else ActorVisual.Model.WIZARD)
@@ -279,8 +288,40 @@ func resolve_cast(origin: Vector3, target: Vector3, damage: float, index: int = 
 		"blessing":
 			blessing.apply(str(row.get("id", "")), float(row.get("duration", 0.0)),
 					blessing_entries(row))
+		"nova":
+			# The burst lands where the cast was aimed. A tick emits its own
+			# origin, but a direct call must not fall back to the last one.
+			who.origin = origin
+			_nova(who, damage)
 		_:
 			cast_at(origin, target, damage)
+
+## A nova is a burst around the caster: one hit on everything inside its radius,
+## then whatever its kit row heals or cleanses lands on the hero. `damage` is
+## the number `cast_fired` carried, so a targetless heal cast arrives as 0 and
+## never wounds anyone; a direct call must pass the number it means.
+func _nova(ability: Ability, damage: float) -> void:
+	if ability == null or ability.definition == null:
+		return
+	var def := ability.definition
+	if damage > 0.0 and spawner != null:
+		var caught := MeleeArc.hits(ability.origin, Vector3.RIGHT, ability.area(), 360.0,
+				spawner.get_children())
+		for body in caught:
+			if body is Enemy:
+				CombatWiring.resolve_hit(body, damage, "", "hit")
+	if player == null:
+		return
+	if def.base_heal > 0.0:
+		player.heal(HealMath.landing(def, heal_mult(), player.max_health - player.health,
+				_in_own_zone(), 0))
+	if not def.cleanse.is_empty():
+		player.statuses.assign(Healing.cleanses(player.statuses))
+
+## Whether the hero stands in a friendly aura or rune. Task 9 fills this in; no
+## zone exists until then, so every heal takes the solo 50% rate.
+func _in_own_zone() -> bool:
+	return false
 
 func blessing_entries(row: Dictionary) -> Array:
 	var entries: Array = []
@@ -312,6 +353,11 @@ func effective_mods() -> RunModifiers:
 	if blessing == null:
 		return mods
 	return mods.merge(blessing.mods())
+
+## The heal-side curve in one number: the class's affinity, the slot-0 level and
+## every live heal scroll. `HealMath` owns the arithmetic; this only feeds it.
+func heal_mult() -> float:
+	return HealMath.mult(_class_heal_affinity, build.ability_level, effective_mods())
 
 func handle_event(event: Dictionary) -> void:
 	match str(event.get("kind", "")):
@@ -527,11 +573,7 @@ func tick(delta: float) -> void:
 
 	# Every slot ticks, and a cast is only wanted when its own rule agrees. The
 	# context is what lets the heal rules see the missing health the cast would
-	# land on; the landing itself is Task 6's `HealMath.landing`.
-	var context := {
-		"missing_hp": player.max_health - player.health,
-		"landing_heal": 0.0,
-	}
+	# land on and what that landing would actually restore for this ability.
 	for who in abilities:
 		who.origin = player.global_position if player.is_inside_tree() else player.position
 		if who.definition != null:
@@ -539,6 +581,12 @@ func tick(delta: float) -> void:
 			if level > 0:
 				who.level = level
 		who.apply_modifiers(effective_mods())
+		var missing := player.max_health - player.health
+		var context := {
+			"missing_hp": missing,
+			"landing_heal": HealMath.landing(who.definition, heal_mult(), missing,
+					_in_own_zone(), 0) if who.definition != null else 0.0,
+		}
 		who.tick(delta, spawner.get_children(), context)
 	blessing.tick(delta)
 	# The bar follows the fight: one tick of the boss's own health. An Enemy

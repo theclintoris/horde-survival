@@ -12,6 +12,9 @@ var health := BASE_HEALTH
 var max_health := BASE_HEALTH
 var speed_multiplier := 1.0
 var arena_limit := 0.0
+## Debuffs the hero is carrying, as ids a cleanse can answer ("burn", "poison",
+## "chilled"). Nothing else on the run reads this yet.
+var statuses: Array[String] = []
 var facing := Vector3.BACK
 var rig: ActorVisual
 var _cast_time := 0.0
@@ -73,3 +76,14 @@ func take_damage(amount: float) -> void:
 	_hurt_time = 0.18
 	if health == 0.0:
 		defeated.emit()
+
+## Restores health without ever passing the maximum. Callers hand in the amount
+## `HealMath.landing` already capped at the missing health; the clamp here is
+## the last word so a heal can never be a revive or an overheal.
+func heal(amount: float) -> void:
+	health = clampf(health + amount, 0.0, max_health)
+
+## Adds a debuff by id. Statuses are a set, so the same id twice is one entry.
+func apply_status(id: String) -> void:
+	if not statuses.has(id):
+		statuses.append(id)
