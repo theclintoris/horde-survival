@@ -34,3 +34,4 @@ task,date,commit,tests,red_passed,red_failed,defects,note
 33,2026-11-27,608d90c,150,144,6,1,"scroll pool filters tier, element and taken; Fisher-Yates over the passed rng"
 34,2026-11-27,26e2bca,156,150,6,0,"run profile derives hp, speed, gold and bulwark reduction from the stack"
 35,2026-11-27,392ea44,163,156,7,1,"blink, last stand and echo hooks"
+36,2026-11-27,6eac6e8,171,163,8,1,"D62 Boss cannot extend Enemy (configure signature clash) - made RefCounted; hud show_boss renamed new_name for the shadow warning; spawner spawning guard above the interval"

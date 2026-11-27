@@ -41,7 +41,8 @@ One row per completed task: the cumulative passing count at that task's green HE
 | 33 | 2026-11-27 | `608d90c` | 150 | 144 passed / 6 failed | 1 | scroll pool filters tier, element and taken; Fisher-Yates over the passed rng |
 | 34 | 2026-11-27 | `26e2bca` | 156 | 150 passed / 6 failed | 0 | run profile derives hp, speed, gold and bulwark reduction from the stack |
 | 35 | 2026-11-27 | `392ea44` | 163 | 156 passed / 7 failed | 1 | blink, last stand and echo hooks |
+| 36 | 2026-11-27 | `6eac6e8` | 171 | 163 passed / 8 failed | 1 | D62 Boss cannot extend Enemy (configure signature clash) - made RefCounted; hud show_boss renamed new_name for the shadow warning; spawner spawning guard above the interval |
 
-**35 tasks logged, 163 passing tests at the latest HEAD, 64 defects surfaced.**
+**36 tasks logged, 171 passing tests at the latest HEAD, 65 defects surfaced.**
 
 ![Testing progress](testing-progress.png)
