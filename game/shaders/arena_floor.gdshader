@@ -32,8 +32,8 @@ void fragment() {
 	float edge = abs(ground.y - curve) + noise(ground * 0.54) * 0.8;
 	float path = (1.0 - smoothstep(0.38, 1.40, edge)) * 0.76;
 	vec3 earth = mix(vec3(0.26, 0.212, 0.092), vec3(0.41, 0.326, 0.145), patch);
-	float boundary = smoothstep(38.5, 45.5, length(ground));
-	vec3 wild_grass = vec3(0.063, 0.122, 0.035) * mix(0.70, 1.18, patch);
-	ALBEDO = mix(mix(grass, earth, path), wild_grass, boundary * 0.87);
+	// No arena edge: the map loops, so a radial "outside the arena" band would draw a
+	// hard circle in the middle of an endless field (m07204).
+	ALBEDO = mix(grass, earth, path);
 	ROUGHNESS = 1.0;
 }
