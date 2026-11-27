@@ -46,13 +46,8 @@ static func _ability_offer(state: Dictionary, pool: Array, luck: int, rng: Rando
 	for id in candidates:
 		if not owned.has(str(id)):
 			fresh.append(str(id))
-	var slots: int = int(state.get("slots", 4))
-	var has_room := held.size() < slots
-	# A new ability is only coin-flipped against an upgrade while a slot is free.
-	# With every slot taken and something still upgradable, the deck must upgrade.
-	# When nothing can be upgraded, a fresh ability is the only ability progress
-	# left, so it is offered even in a full build (replacement is Task 15's job).
-	var make_new := not fresh.is_empty() and (upgradable.is_empty() or (has_room and rng.randf() < 0.5))
+	var has_room: bool = held.size() < int(state.get("slots", 4))
+	var make_new := has_room and not fresh.is_empty() and (upgradable.is_empty() or rng.randf() < 0.5)
 	if make_new:
 		var id: String = str(fresh[rng.randi_range(0, fresh.size() - 1)])
 		var card := _roll({"id": "ability_" + id, "kind": "ability", "ability_id": id}, luck, rng)

@@ -25,6 +25,7 @@ func test_a_free_slot_can_offer_a_new_ability() -> void:
 		assert_eq(str(cards[0]["replaces"]), "", "a new ability")
 		assert_true(POOL.has(str(cards[0]["ability_id"])), "from the pool")
 		assert_true(str(cards[0]["ability_id"]) != "arcane_bolt" and str(cards[0]["ability_id"]) != "zap", "not one already held")
+		assert_eq(int(cards[0]["new_level"]), Rarity.ability_levels(int(cards[0]["rarity"])), "starts at its rolled level")
 
 func test_a_full_build_only_offers_replacements() -> void:
 	var rng := RandomNumberGenerator.new()
@@ -58,13 +59,14 @@ func test_a_pool_of_owned_abilities_offers_no_new_card() -> void:
 		for card in _ability_cards(CardDeck.offers(state, rng, ["hit"], held)):
 			assert_true(str(card["replaces"]) != "", "every card is a replacement")
 
-func test_a_capped_build_is_offered_no_upgrade() -> void:
+func test_a_capped_full_build_is_offered_no_ability_card() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 13
 	var state := _state([["arcane_bolt", 15], ["zap", 15], ["heal", 15], ["guard", 15]])
 	for i in 20:
-		for card in _ability_cards(CardDeck.offers(state, rng, ["hit"], POOL)):
-			assert_eq(int(card["new_level"]), Rarity.ability_levels(int(card["rarity"])), "a new ability starts at its rolled level")
+		var offers := CardDeck.offers(state, rng, ["hit"], POOL)
+		assert_eq(_ability_cards(offers).size(), 0, "nothing left to offer")
+		assert_eq(offers.size(), 3, "the screen still fills")
 
 func test_the_deck_keeps_three_distinct_offers() -> void:
 	var rng := RandomNumberGenerator.new()
