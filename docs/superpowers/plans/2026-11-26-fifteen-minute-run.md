@@ -2168,6 +2168,24 @@ func test_killing_the_boss_wins_the_run() -> void:
 
 ---
 
+### Task 25: The seeded end-to-end probe
+
+**Files:**
+- Create: `game/tests/test_run_outcome.gd`, `game/run/tuning.json`
+- Modify: `game/scenes/main.gd`
+- Test: itself
+
+**Interfaces:**
+- Consumes: everything above; `tuning.json` holds every pacing number (spawn rates, HP keys, elite share, boss multipliers).
+
+- [ ] **Step 1: Write the failing test** — drive `Main` headless with a fixed seed and a scripted autopilot at 60 Hz. Two contracts: **fresh profile reaches the boss at 15:00 and loses**; **a mid-tier profile (60% of the shop) kills the boss**. The test asserts the clock reaches 900, the boss exists, and the outcome flag matches.
+- [ ] **Step 2: Run it and watch it fail** — it will fail on the boss timeout first.
+- [ ] **Step 3: Make it pass** by tuning `tuning.json`, not by relaxing the assertions.
+- [ ] **Step 4: Suite** — `TESTS 228 passed 0 failed`.
+- [ ] **Step 5: Commit** — `git commit -m "test: pin the fifteen-minute pacing with a seeded run"`.
+
+---
+
 ### Task 26: Record the milestone
 
 **Files:**
@@ -2193,22 +2211,4 @@ func test_killing_the_boss_wins_the_run() -> void:
 
 **Proportion.** 24 tasks against a 3× -slice spec; the plan is longer than the spec because every task carries its own test contract, but no task transcribes an implementation.
 
-
-### Task 25: The seeded end-to-end probe
-
-**Files:**
-- Create: `game/tests/test_run_outcome.gd`, `game/run/tuning.json`
-- Modify: `game/scenes/main.gd`
-- Test: itself
-
-**Interfaces:**
-- Consumes: everything above; `tuning.json` holds every pacing number (spawn rates, HP keys, elite share, boss multipliers).
-
-- [ ] **Step 1: Write the failing test** — drive `Main` headless with a fixed seed and a scripted autopilot at 60 Hz. Two contracts: **fresh profile reaches the boss at 15:00 and loses**; **a mid-tier profile (60% of the shop) kills the boss**. The test asserts the clock reaches 900, the boss exists, and the outcome flag matches.
-- [ ] **Step 2: Run it and watch it fail** — it will fail on the boss timeout first.
-- [ ] **Step 3: Make it pass** by tuning `tuning.json`, not by relaxing the assertions.
-- [ ] **Step 4: Suite** — `TESTS 228 passed 0 failed`.
-- [ ] **Step 5: Commit** — `git commit -m "test: pin the fifteen-minute pacing with a seeded run"`.
-
----
 
