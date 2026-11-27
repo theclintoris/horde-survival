@@ -73,6 +73,21 @@ func apply(card: Dictionary) -> void:
 			if stat_name == "Luck":
 				luck = int(stats[stat_name])
 
+func replace_ability(replaces: String, id: String, level: int) -> int:
+	if finalised:
+		return -1
+	var slot := slot_of(replaces)
+	if slot < 0 or slot_of(id) >= 0:
+		return -1
+	var arriving := maxi(1, level - ceili(0.2 * float(level)))
+	var old: Dictionary = abilities[slot]
+	var first := str(old.get("imbue", "")) if arriving >= 10 else ""
+	var second := str(old.get("second_imbue", "")) if arriving >= 15 else ""
+	abilities[slot] = {"ability_id": id, "level": arriving, "imbue": first, "second_imbue": second}
+	if slot == 0:
+		imbue = first
+	return arriving
+
 func as_context() -> Dictionary:
 	var totals := {}
 	for key in stats:
