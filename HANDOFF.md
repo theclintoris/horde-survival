@@ -2197,3 +2197,19 @@ The owner's `~/.dsh/AGENTS.md` mandates the Superpowers skill collection. The ac
 - Numbers are argued with, not praised. Push back with a specific counter-number.
 - Keep design content in Data/resources later, not in scripts: elements, stat curves, card pools.
 - GDScript only (standard Godot build, no .NET).
+
+## Cleric sustain (decided 2026-11-27, owner)
+
+- **No self-heal from his own spells.** Mend, Absolution and every heal that targets
+  a body other than himself skip the cleric. The one exception is standing inside his
+  own aura (Hymn of Renewal, Sanctuary), which is the reward for holding ground.
+- **Higher natural regeneration.** His class row's `regen` is raised above every other
+  class (wizard 0, cleric 0.3 -> the "higher" value is set when the healing pass lands);
+  regen is his floor, not his engine.
+- **He heals others, he does not out-heal the horde.** Incoming damage must exceed his
+  throughput by design; the job is to keep a player who is playing well alive through a
+  spike - a few seconds of relief, not immortality. Concretely: a heal is worth roughly
+  one second of contact damage from the crowd around the target, and a cooldown of
+  several seconds, so a second spike cannot be covered immediately.
+- **Solo consequence:** with no allies and no aura, the cleric's only sustain is regen,
+  so his solo power budget sits in the mace and the damaging half of Absolution.
