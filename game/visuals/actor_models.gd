@@ -189,6 +189,57 @@ static func guard() -> Dictionary:
 		_part(parts, _side("leg", side), Vector3(side * 0.31, 0.66, 0), leg)
 	return parts
 
+static func cleric() -> Dictionary:
+	var parts := {}
+	var robe := Color("#3a3060")
+	var deep := Color("#2a2247")
+	var stole := Color("#efe2c2")
+	var trim := Color("#d9b364")
+	var skin := Color("#e3aa83")
+	# Robe: wider at the hem and longer than the wizard's, with a stole down the front.
+	var cloth := LowPolyMesh.new()
+	cloth.taper(Vector3(0, 0.62, 0), 0.52, 0.30, 0.84, robe, 10)
+	cloth.taper(Vector3(0, 0.22, 0), 0.52, 0.50, 0.10, trim, 10)
+	cloth.taper(Vector3(0, 1.14, 0), 0.30, 0.40, 0.46, robe)
+	cloth.box(Vector3(-0.10, 0.92, 0.275), Vector3(0.075, 0.50, 0.03), stole)
+	cloth.box(Vector3(0.10, 0.92, 0.275), Vector3(0.075, 0.50, 0.03), stole)
+	cloth.oval(Vector3(0, 1.335, 0.04), Vector3(0.70, 0.22, 0.58), stole)
+	cloth.box(Vector3(0, 1.315, 0.315), Vector3(0.10, 0.10, 0.03), trim, Vector3(0, 0, PI / 4.0))
+	_part(parts, &"body", Vector3.ZERO, cloth)
+
+	var head := LowPolyMesh.new()
+	head.oval(Vector3(0, 0.04, 0), Vector3(0.45, 0.46, 0.42), skin)
+	for side: float in [-1.0, 1.0]:
+		head.oval(Vector3(side * 0.145, 0.02, 0.17), Vector3(0.075, 0.10, 0.05), Color("#2a2135"))
+	# Mitre: flat-topped, tall, with a vertical gold band - never a wizard cone.
+	head.taper(Vector3(0, 0.28, 0), 0.30, 0.44, 0.40, stole, 8)
+	head.taper(Vector3(0, 0.50, 0), 0.26, 0.30, 0.20, deep, 8)
+	head.box(Vector3(0, 0.30, 0.205), Vector3(0.085, 0.42, 0.03), trim)
+	head.oval(Vector3(0, -0.10, -0.14), Vector3(0.30, 0.20, 0.16), stole)
+	_part(parts, &"head", Vector3(0, 1.44, 0), head)
+
+	for side: float in [-1.0, 1.0]:
+		var arm := LowPolyMesh.new()
+		arm.taper(Vector3(0, -0.20, 0), 0.155, 0.135, 0.46, robe, 8)
+		arm.oval(Vector3(0, -0.44, 0), Vector3(0.15, 0.17, 0.15), skin)
+		if side > 0.0:
+			# Mace in the right hand: short haft, blocky flanged head.
+			arm.taper(Vector3(0.02, -0.52, 0.10), 0.05, 0.05, 0.40, Color("#5a4632"), 6)
+			arm.box(Vector3(0.02, -0.50, 0.33), Vector3(0.17, 0.17, 0.17), STEEL)
+			arm.box(Vector3(0.02, -0.50, 0.33), Vector3(0.21, 0.07, 0.07), trim)
+			arm.box(Vector3(0.02, -0.50, 0.33), Vector3(0.07, 0.21, 0.07), trim)
+		_part(parts, StringName("arm_%s" % ("right" if side > 0.0 else "left")),
+			Vector3(side * 0.30, 1.24, 0.0), arm)
+
+	for side: float in [-1.0, 1.0]:
+		var leg := LowPolyMesh.new()
+		leg.taper(Vector3(0, -0.20, 0), 0.17, 0.15, 0.44, deep, 6)
+		leg.box(Vector3(0, -0.42, 0.05), Vector3(0.17, 0.10, 0.24), Color("#3a2f2a"))
+		_part(parts, StringName("leg_%s" % ("right" if side > 0.0 else "left")),
+			Vector3(side * 0.15, 0.46, 0.0), leg)
+
+	return parts
+
 static func _side(part: String, side: float) -> StringName:
 	return StringName(part + ("_left" if side < 0.0 else "_right"))
 

@@ -1,7 +1,7 @@
 extends Node3D
 class_name ActorVisual
 
-enum Model { WIZARD, BONE_RAIDER, BRAMBLE_HOUND, BRIAR_GUARD }
+enum Model { WIZARD, CLERIC, BONE_RAIDER, BRAMBLE_HOUND, BRIAR_GUARD }
 
 static var _models: Dictionary = {}
 static var _surface: ShaderMaterial
@@ -30,6 +30,8 @@ func _ready() -> void:
 		match model:
 			Model.WIZARD:
 				_models[model] = ActorModels.wizard()
+			Model.CLERIC:
+				_models[model] = ActorModels.cleric()
 			Model.BONE_RAIDER:
 				_models[model] = ActorModels.raider()
 			Model.BRAMBLE_HOUND:
@@ -136,3 +138,14 @@ static func _prepare_materials() -> void:
 	_shadow_material.shader = preload("res://shaders/contact_shadow.gdshader")
 	_shadow_mesh = QuadMesh.new()
 	_shadow_mesh.size = Vector2(1.57, 1.57)
+
+## Swaps the body for another one, used when the player picks a class. Children are
+## freed rather than reused because each model has a different part set.
+func set_model(new_model: Model) -> void:
+	if new_model == model:
+		return
+	for child in get_children():
+		child.queue_free()
+	model = new_model
+	_parts.clear()
+	_ready()

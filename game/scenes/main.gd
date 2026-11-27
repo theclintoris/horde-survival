@@ -129,6 +129,9 @@ func start_run(class_id: String = "wizard") -> void:
 		row = ClassRegistry.load_all("res://classes/classes.json").get(class_id, {})
 	_class_damage = float(row.get("class_damage", 100.0))
 	_class_base_health = float(row.get("max_hp", Wizard.BASE_HEALTH))
+	if player != null and player.rig != null:
+		player.rig.set_model(ActorVisual.Model.CLERIC if class_id == "cleric"
+			else ActorVisual.Model.WIZARD)
 	clock = RunClock.new()
 	xp = XpPool.new(SLICE_XP_SCALE)
 	gems = GemField.new()
