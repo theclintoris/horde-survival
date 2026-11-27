@@ -33,6 +33,10 @@ var draft := DraftActions.new()
 var player: Wizard
 var kill_times: Array[float] = []
 var _finished := false
+var class_id := "wizard"
+## One live instance per build slot, in slot order. `ability` stays the alias
+## for slot 0, which is what every single-ability seam in the run still reads.
+var abilities: Array[Ability] = []
 var ability: Ability = null
 var screen: CardScreenModel = null
 var rng := RandomNumberGenerator.new()
@@ -45,6 +49,9 @@ var _kills := 0
 var _debug_element_index := -1
 var _class_damage := 100.0
 var _class_base_health := Wizard.BASE_HEALTH
+## Hit points per second the hero restores while the run is live. Zero until a
+## class row or a meta stat supplies a rate.
+var _regen := 0.0
 var _hero_select: HeroSelect = null
 var _shop: Shop = null
 var mods: RunModifiers = null
@@ -121,16 +128,17 @@ func _on_hero_chosen(class_id: String) -> void:
 	# Draft actions are per run: one of each, plus whatever the meta stats grant.
 	draft.bind(1 + int(build.stat_total("Reroll")), 1 + int(build.stat_total("Banish")), 1 + int(build.stat_total("Lock")))
 
-func start_run(class_id: String = "wizard") -> void:
+func start_run(hero_id: String = "wizard") -> void:
 	if spawner != null:
 		return
-	var row := ClassRegistry.get_class_row(class_id)
+	class_id = hero_id
+	var row := ClassRegistry.get_class_row(hero_id)
 	if row.is_empty():
-		row = ClassRegistry.load_all("res://classes/classes.json").get(class_id, {})
+		row = ClassRegistry.load_all("res://classes/classes.json").get(hero_id, {})
 	_class_damage = float(row.get("class_damage", 100.0))
 	_class_base_health = float(row.get("max_hp", Wizard.BASE_HEALTH))
 	if player != null and player.rig != null:
-		player.rig.set_model(ActorVisual.Model.CLERIC if class_id == "cleric"
+		player.rig.set_model(ActorVisual.Model.CLERIC if hero_id == "cleric"
 			else ActorVisual.Model.WIZARD)
 	clock = RunClock.new()
 	xp = XpPool.new(SLICE_XP_SCALE)
@@ -172,26 +180,64 @@ func start_run(class_id: String = "wizard") -> void:
 	add_child(player)
 	player.set_max_health(_class_base_health)
 	var openers: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://classes/class_openers.json"))
-	build.abilities[0]["ability_id"] = str(openers.get(class_id, "arcane_bolt"))
+	build.abilities[0]["ability_id"] = str(openers.get(hero_id, "arcane_bolt"))
 	for stat in meta.levels:
 		build.stats[stat] = meta.bonus(stat)
 	build.luck = int(build.stat_total("Luck"))
-	kit_row = ClassKit.row(class_id, str(build.abilities[0]["ability_id"]))
 	ability_pool = []
-	for entry in ClassKit.rows_for(class_id):
+	for entry in ClassKit.rows_for(hero_id):
 		if entry is Dictionary and str(entry.get("id", "")) != "":
 			ability_pool.append(str(entry["id"]))
 	rig = RIG_SCENE.instantiate()
 	add_child(rig)
-	ability = Ability.new()
-	ability.definition = ClassKit.definition_for(class_id, str(build.abilities[0]["ability_id"]))
-	ability.cast_fired.connect(resolve_cast)
-	add_child(ability)
+	_sync_abilities()
 	hud = HUD_SCENE.instantiate()
 	add_child(hud)
 	hud.bind(clock, xp, player, build)
 	hud.restart_requested.connect(_restart)
 	_sync_build_stats()
+
+## Rebuilds the live ability instances from the build. An instance whose id did
+## not change is reused, so its cooldown and cast count survive a resync; a slot
+## that was replaced gets a fresh instance. `ability` stays the slot-0 alias the
+## rest of the run reads, and `kit_row` follows it, because a swapped-in Mend
+## would otherwise still resolve as the opener's weapon.
+func _sync_abilities() -> void:
+	var next: Array[Ability] = []
+	for i in build.abilities.size():
+		var entry: Dictionary = build.abilities[i]
+		var def := ClassKit.definition_for(class_id, str(entry.get("ability_id", "")))
+		var who: Ability = null
+		if i < abilities.size() and is_instance_valid(abilities[i]):
+			var held := abilities[i]
+			if held.definition != null and held.definition.id == def.id:
+				who = held
+			else:
+				held.queue_free()
+		if who == null:
+			who = Ability.new()
+			add_child(who)
+		who.definition = def
+		who.level = int(entry.get("level", 1))
+		who.origin = player.global_position if player.is_inside_tree() else player.position
+		# A reused instance keeps its one listener; a new one gets its own.
+		if who.cast_fired.get_connections().is_empty():
+			who.cast_fired.connect(_on_ability_cast.bind(who))
+		next.append(who)
+	for i in range(build.abilities.size(), abilities.size()):
+		if is_instance_valid(abilities[i]):
+			abilities[i].queue_free()
+	abilities = next
+	ability = abilities[0] if not abilities.is_empty() else null
+	kit_row = ClassKit.row(class_id, ability.definition.id) if ability != null else {}
+
+## The hud's one-line kit summary: display names and levels, in slot order.
+func _ability_line() -> String:
+	var parts := PackedStringArray()
+	for who in abilities:
+		if who.definition != null:
+			parts.append("%s %d" % [who.definition.display_name, who.level])
+	return " · ".join(parts)
 
 func apply_scroll(row: Dictionary) -> void:
 	scrolls.append(row)
@@ -207,24 +253,31 @@ func apply_scroll(row: Dictionary) -> void:
 		mods.add(str(row.get("id", "")))
 	ability.apply_modifiers(effective_mods())
 
-func resolve_cast(origin: Vector3, target: Vector3, damage: float) -> void:
-	if _finished:
+func _on_ability_cast(origin: Vector3, target: Vector3, damage: float, who: Ability) -> void:
+	resolve_cast(origin, target, damage, maxi(abilities.find(who), 0))
+
+func resolve_cast(origin: Vector3, target: Vector3, damage: float, index: int = 0) -> void:
+	if _finished or abilities.is_empty():
 		return
+	var who: Ability = abilities[index] if index >= 0 and index < abilities.size() else ability
 	# The kit row and the AbilityDef are the same JSON row in a real run; a test
 	# can hand over a different row, so the row names the emitter when present.
-	var emitter := str(kit_row.get("emitter", ability.emitter_kind()))
+	# Slot 0 keeps using `kit_row`, which is the seam the single-ability tests
+	# reach; every other slot reads its own definition's row.
+	var row := kit_row if who == ability else ClassKit.row(class_id, who.definition.id)
+	var emitter := str(row.get("emitter", who.emitter_kind()))
 	match emitter:
 		"weapon":
 			# resolve_weapon reads the cast's damage from the ability, exactly as
 			# it was emitted; keep the direct call and the signal in agreement.
-			ability.last_damage = damage
+			who.last_damage = damage
 			var facing := target - origin
 			if facing.is_zero_approx():
 				facing = player.facing if player != null else Vector3.FORWARD
-			CombatWiring.resolve_weapon(ability, spawner.get_children(), mods, origin, facing)
+			CombatWiring.resolve_weapon(who, spawner.get_children(), mods, origin, facing)
 		"blessing":
-			blessing.apply(str(kit_row.get("id", "")), float(kit_row.get("duration", 0.0)),
-					blessing_entries(kit_row))
+			blessing.apply(str(row.get("id", "")), float(row.get("duration", 0.0)),
+					blessing_entries(row))
 		_:
 			cast_at(origin, target, damage)
 
@@ -471,10 +524,21 @@ func tick(delta: float) -> void:
 	if gem_view != null:
 		gem_view.sync(gems.gems)
 
-	ability.level = build.ability_level
-	ability.origin = player.global_position if player.is_inside_tree() else player.position
-	ability.apply_modifiers(effective_mods())
-	ability.tick(delta, spawner.get_children())
+	# Every slot ticks, and a cast is only wanted when its own rule agrees. The
+	# context is what lets the heal rules see the missing health the cast would
+	# land on; the landing itself is Task 6's `HealMath.landing`.
+	var context := {
+		"missing_hp": player.max_health - player.health,
+		"landing_heal": 0.0,
+	}
+	for who in abilities:
+		who.origin = player.global_position if player.is_inside_tree() else player.position
+		if who.definition != null:
+			var level := build.level_of(who.definition.id)
+			if level > 0:
+				who.level = level
+		who.apply_modifiers(effective_mods())
+		who.tick(delta, spawner.get_children(), context)
 	blessing.tick(delta)
 	# The bar follows the fight: one tick of the boss's own health. An Enemy
 	# keeps `health`/`max_health`, not the definition's `hp_fraction`.
@@ -657,11 +721,12 @@ func _apply_and_resume(card: Dictionary) -> void:
 func _sync_build_stats() -> void:
 	player.speed_multiplier = 1.0 + build.stat_total("Move Speed") / 100.0
 	player.set_max_health(_class_base_health * (1.0 + build.stat_total("Max HP") / 100.0))
-	ability.cast_speed_multiplier = 1.0 + build.stat_total("Cast Speed") / 100.0
-	ability.character_dps = DamageModel.char_dps(WIZARD_DAMAGE)
-	ability.damage_bonus = build.stat_total("Damage") / 100.0
-	ability.crit_chance = BASE_CRIT_CHANCE + build.stat_total("Critical Chance") / 100.0
-	ability.crit_damage = build.stat_total("Critical Damage") / 100.0
+	for who in abilities:
+		who.cast_speed_multiplier = 1.0 + build.stat_total("Cast Speed") / 100.0
+		who.character_dps = DamageModel.char_dps(WIZARD_DAMAGE)
+		who.damage_bonus = build.stat_total("Damage") / 100.0
+		who.crit_chance = BASE_CRIT_CHANCE + build.stat_total("Critical Chance") / 100.0
+		who.crit_damage = build.stat_total("Critical Damage") / 100.0
 
 func cast_at(origin: Vector3, target: Vector3, damage: float) -> void:
 	if _finished:
