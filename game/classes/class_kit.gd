@@ -36,8 +36,17 @@ static func _def_from_row(row: Dictionary) -> AbilityDef:
 	def.id = str(row.get("id", "arcane_bolt"))
 	def.display_name = str(row.get("name", "Arcane Bolt"))
 	def.emitter = str(row.get("emitter", "projectile"))
-	def.base_1 = float(row.get("base", def.base_1))
+	def.base_1 = float(row["base"]) if row.has("base") else 0.0
+	def.base_heal = float(row.get("base_heal", 0.0))
+	def.duration = float(row.get("duration", 0.0))
+	def.shield = float(row.get("shield", 0.0))
+	def.reduction = float(row.get("reduction", 0.0))
+	def.instant = bool(row.get("instant", false))
+	if row.has("cleanse"):
+		def.cleanse.assign(row["cleanse"])
 	def.cadence = float(row.get("cooldown", def.cadence))
 	def.area = float(row.get("radius", def.area))
 	def.arc_degrees = float(row.get("arc_degrees", def.arc_degrees))
+	if def.emitter == "weapon":
+		def.range_m = def.area
 	return def
