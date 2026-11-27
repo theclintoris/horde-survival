@@ -85,6 +85,9 @@ var _input_accum := 0.0
 var rng := RandomNumberGenerator.new()
 var rig: CameraRig
 var hud: Hud
+## The floating combat text for this machine's own hits and hurts. A guest runs
+## one too: it draws what the guest deals and takes, never the host's blows.
+var numbers: DamageNumbers
 var _rig_attached := false
 var _pending_drafts := 0
 ## The last alive count the enemy roster was refreshed for, so a death is one
@@ -422,6 +425,7 @@ func start_run(hero_id: String = "wizard") -> void:
 	# A death is the party's business now, not the run's: the member goes down,
 	# and only the verdict that nobody is left standing ends the run.
 	player.defeated.connect(_on_member_defeated.bind(member.id))
+	player.damaged.connect(_on_body_damaged)
 	add_child(player)
 	build = member.build
 	draft = member.draft
@@ -436,6 +440,8 @@ func start_run(hero_id: String = "wizard") -> void:
 			ability_pool.append(str(entry["id"]))
 	rig = RIG_SCENE.instantiate()
 	add_child(rig)
+	numbers = DamageNumbers.new()
+	add_child(numbers)
 	_sync_abilities()
 	hud = HUD_SCENE.instantiate()
 	add_child(hud)
@@ -652,6 +658,26 @@ func _ability_line() -> String:
 		line += "  /  " + " / ".join(elements)
 	return line
 
+## Advances the floating numbers by one clamped step. A run built without a view
+## (an off-tree test) simply has none.
+func _tick_numbers(delta: float) -> void:
+	if is_instance_valid(numbers):
+		numbers.tick(delta)
+
+## Where a landed hit prints. Only this machine's own blows come through here,
+## which is why a guest never sees the host's numbers on its screen.
+func _report_dealt(at: Vector3, amount: float, crit: bool) -> void:
+	if is_instance_valid(numbers):
+		numbers.show_hit(at, amount, crit)
+
+## The local body lost health or fed its shield. The number is printed over the
+## body that took it, in red for health and blue for what the shield absorbed.
+func _on_body_damaged(lost: float, absorbed: float) -> void:
+	if not is_instance_valid(numbers) or player == null:
+		return
+	var at := player.global_position if player.is_inside_tree() else player.position
+	numbers.show_taken(at, lost, absorbed)
+
 func apply_scroll(row: Dictionary) -> void:
 	scrolls.append(row)
 	var entries: Array = row.get("entries", [])
@@ -714,7 +740,7 @@ func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target
 			if facing.is_zero_approx():
 				var body := _body_of(member)
 				facing = body.facing if body != null else Vector3.FORWARD
-			CombatWiring.resolve_weapon(who, spawner.get_children(), mods, origin, facing)
+			CombatWiring.resolve_weapon(who, spawner.get_children(), mods, origin, facing, _report_dealt)
 		"blessing":
 			blessing.apply(str(row.get("id", "")), float(row.get("duration", 0.0)),
 					blessing_entries(row))
@@ -730,14 +756,14 @@ func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target
 			# Consecration is a ground effect: the cast's own damage rides along
 			# and a targetless self-cast emits 0, which `_place_rune` fills in
 			# with the levelled base.
-			_place_rune(who.definition, origin, damage, who.level)
+			_place_rune(who.definition, origin, damage, who.level, who.last_crit)
 		"nova":
 			# The burst lands where the cast was aimed. A tick emits its own
 			# origin, but a direct call must not fall back to the last one.
 			who.origin = origin
 			_nova(who, damage, member)
 		_:
-			cast_at(origin, target, damage, _body_of(member))
+			cast_at(origin, target, damage, _body_of(member), who.last_crit)
 
 ## The body a member acts through. A null member means the local hero, which is
 ## what every no-argument seam passes.
@@ -782,7 +808,8 @@ func _nova(ability: Ability, damage: float, member: PartyMember = null) -> void:
 				spawner.get_children())
 		for body in caught:
 			if body is Enemy:
-				CombatWiring.resolve_area(body, damage, "", "hit", effective_mods())
+				CombatWiring.resolve_area(body, damage, "", "hit", effective_mods(),
+						ability.last_crit, _report_dealt)
 	var caster := _body_of(member)
 	if caster == null:
 		return
@@ -858,10 +885,11 @@ func _tick_auras(step: float) -> void:
 ## Consecration's rune: a ground circle that burns for the cast and restores the
 ## owner in full on each pulse while they stand in it. A direct caller passes the
 ## damage it means; a targetless cast emits 0 and the levelled base fills in.
-func _place_rune(def: AbilityDef, at: Vector3, damage := 0.0, level := 1) -> void:
+func _place_rune(def: AbilityDef, at: Vector3, damage := 0.0, level := 1, crit := false) -> void:
 	if def == null:
 		return
 	var rune := PlacedRune.new()
+	rune.crit = crit
 	var burn := damage if damage > 0.0 else DamageModel.ability_base(def.base_1, level)
 	rune.setup(def.area, def.duration, burn, def.base_heal)
 	rune.definition = def
@@ -887,7 +915,8 @@ func _tick_runes(step: float) -> void:
 		var reported := rune.tick(step, spawner.get_children(), player)
 		for body in reported.get("damaged", []):
 			if body is Enemy:
-				CombatWiring.resolve_area(body, rune.damage, "", "hit", effective_mods())
+				CombatWiring.resolve_area(body, rune.damage, "", "hit", effective_mods(),
+						rune.crit, _report_dealt)
 		if bool(reported.get("owner_inside", false)) and rune.definition != null:
 			player.heal(HealMath.landing(rune.definition, heal_mult(rune.level),
 					player.max_health - player.health, true, 0))
@@ -1362,6 +1391,9 @@ func tick(delta: float) -> void:
 		# local pick while the tree is paused, and this seam lets a caller (or
 		# an in-tree process that still ticks) drive the party-wide deadline.
 		tick_pick_timer(delta)
+		# Numbers keep rising while the world holds: a paused card screen must not
+		# leave the last hit hanging over a frozen body.
+		_tick_numbers(delta)
 		return
 	# Reduction rides on each living body, refreshed every frame: an enemy's own
 	# hit then needs no knowledge of whose aura it stepped into, and Sanctuary
@@ -1396,6 +1428,7 @@ func tick(delta: float) -> void:
 	# frame must not buy extra movement or regen, and must not expire a barrier
 	# before the clock has actually spent its duration.
 	var step := minf(delta, RunClock.MAX_STEP)
+	_tick_numbers(step)
 	var movement := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	# A downed body stays where it fell: input is for the living, and a body that
 	# is dead on this machine must not walk while its host says it is down.
@@ -1483,6 +1516,7 @@ func tick(delta: float) -> void:
 ## spawner, abilities and XP all belong to the host and are never touched here.
 func _remote_tick(delta: float) -> void:
 	var step := minf(delta, RunClock.MAX_STEP)
+	_tick_numbers(step)
 	var movement := Vector2.ZERO
 	# A guest only walks while the host says its own body may: a paused pause, a
 	# downed body or a lost run all stop the input at the source.
@@ -2079,7 +2113,8 @@ func _sync_build_stats_for(member: PartyMember) -> void:
 ## Fires a bolt from `origin` toward `target` on behalf of `caster`. The element
 ## is the host's imbue for this slice: the run has one card deck, so a guest's
 ## casts inherit the host's element until per-member imbues land.
-func cast_at(origin: Vector3, target: Vector3, damage: float, caster: Wizard = null) -> void:
+func cast_at(origin: Vector3, target: Vector3, damage: float, caster: Wizard = null,
+		crit := false) -> void:
 	if _finished:
 		return
 	var body := caster if caster != null else player
@@ -2090,22 +2125,24 @@ func cast_at(origin: Vector3, target: Vector3, damage: float, caster: Wizard = n
 	var aim := target + Vector3.UP * BOLT_HEIGHT
 	if start.is_equal_approx(aim):
 		aim += body.facing
-	var projectile := _spawn_bolt(start, aim, damage, element)
-	projectile.hit.connect(_on_bolt_hit.bind(damage, element))
+	var projectile := _spawn_bolt(start, aim, damage, element, crit)
+	projectile.hit.connect(_on_bolt_hit.bind(damage, element, crit))
 	body.cast_at(target - origin)
 
-func _on_bolt_hit(victim: Enemy, impact: Vector3, damage: float, element: String) -> void:
+func _on_bolt_hit(victim: Enemy, impact: Vector3, damage: float, element: String,
+		crit := false) -> void:
 	if _finished:
 		return
 	var origin := victim.global_position
 	_spawn_impact(impact, element)
-	var result := CombatWiring.resolve_hit(victim, damage, element, "hit")
+	var result := CombatWiring.resolve_hit(victim, damage, element, "hit", crit, _report_dealt)
 	for position: Vector3 in result.get("chain_targets", []):
 		position += Vector3.UP * BOLT_HEIGHT
 		_spawn_bolt(origin + Vector3.UP * BOLT_HEIGHT, position, 0.0, element)
 		_spawn_impact(position, element)
 
-func _spawn_bolt(origin: Vector3, target: Vector3, damage: float, element: String) -> Projectile:
+func _spawn_bolt(origin: Vector3, target: Vector3, damage: float, element: String,
+		crit := false) -> Projectile:
 	var projectile: Projectile = PROJECTILE_SCENE.instantiate()
 	add_child(projectile)
 	projectile.launch(origin, target, damage)

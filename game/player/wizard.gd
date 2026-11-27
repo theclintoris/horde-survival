@@ -2,6 +2,9 @@ extends CharacterBody3D
 class_name Wizard
 
 signal defeated
+## Emitted after a hit lands: `lost` is the health it took, `absorbed` the share
+## a shield ate. A fully soaked hit emits (0.0, hit).
+signal damaged(lost: float, absorbed: float)
 
 const SPEED := 5.0
 const BODY_RADIUS := 0.38
@@ -91,6 +94,9 @@ func take_damage(amount: float) -> void:
 	shield -= soak
 	health = maxf(0.0, health - (hit - soak))
 	_hurt_time = 0.18
+	# What the hit cost the body and what the shield took for it, so the run can
+	# float the two numbers without the body knowing a HUD exists.
+	damaged.emit(maxf(0.0, hit - soak), soak)
 	if health == 0.0:
 		defeated.emit()
 

@@ -11,6 +11,9 @@ var origin := Vector3.ZERO
 var casts := 0
 var last_target := Vector3.ZERO
 var last_damage := 0.0
+## Whether the cast behind `last_damage` rolled a crit, so the damage view can
+## read the same roll the number did.
+var last_crit := false
 var cast_speed_multiplier := 1.0
 var bonus_area := 1.0
 var _bonus_cast_speed := 0.0
@@ -66,8 +69,10 @@ func _cast_damage(step: float) -> float:
 	var base := DamageModel.ability_base(definition.base_1, level)
 	var dps := character_dps if definition.emitter == "weapon" else 0.0
 	var damage := DamageModel.hit(dps, step, base, damage_bonus, 0.0)
+	last_crit = false
 	if _rng.randf() < clampf(crit_chance, 0.0, DamageModel.CRIT_CAP):
 		damage *= 2.0 + crit_damage
+		last_crit = true
 	return damage
 
 ## How ready the spell is: 1.0 the moment it can cast, falling to 0.0 right

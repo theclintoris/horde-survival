@@ -19,6 +19,9 @@ var damage := 0.0
 ## The row's raw heal. Main lands the real amount through `HealMath` on each
 ## pulse, so a heal card picked mid-rune scales the next one.
 var heal := 0.0
+## Whether the cast that placed this rune rolled a crit, so its burn prints as
+## one on every pulse.
+var crit := false
 var time_left := 0.0
 ## Set by Main before the rune starts ticking; the landing recomputes from these
 ## every pulse rather than freezing the number at cast time.
