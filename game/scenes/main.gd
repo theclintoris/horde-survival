@@ -88,7 +88,6 @@ func _show_hero_select() -> void:
 	add_child(_hero_select)
 	_hero_select.bind(ClassRegistry.load_all("res://classes/classes.json"))
 	_hero_select.hero_chosen.connect(_on_hero_chosen)
-	_hero_select.shop_requested.connect(open_shop)
 
 ## Opens the between-runs shop over the hero screen. Purchases write the profile
 ## immediately, so a crash after a purchase cannot lose the gold.
