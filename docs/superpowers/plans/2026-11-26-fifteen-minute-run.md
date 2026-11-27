@@ -932,7 +932,7 @@ var ability_level: int:
 - An ability card carries `{"kind": "ability", "ability_id": String, "replaces": String, "new_level": int, "levels_gained": int}`. `replaces == ""` means "new ability"; otherwise it names the held ability being upgraded.
 - The pool resolves as `pool` when non-empty, else `state.get("pool", ["arcane_bolt"])`, so a state built by `BuildState.as_context()` with no pool still upgrades the wizard's bolt exactly as today.
 - Held abilities resolve from `state["abilities"]`; when that key is missing, fall back to the single `ability_id`/`ability_level` pair.
-- Rule: a **new** ability is only offered while a slot is free and the pool holds an unowned id; an **upgrade** is only offered for a held ability below level 15. When both are possible the deck picks by `rng.randf() < 0.5`; when neither is, no ability card is added.
+- Rule: a **new** ability is only offered while a slot is free and the pool holds an unowned id. With all four slots taken the deck only ever offers **replacements** (`replaces` names the ability it overwrites); with nothing left to upgrade and no free slot it adds **no ability card at all**, and the screen fills with stat cards. When both a new ability and an upgrade are possible the deck picks by `rng.randf() < 0.5`.
 
 **Test — `game/tests/test_ability_cards.gd`** (six functions; 179 + 6 = 185):
 
@@ -964,6 +964,7 @@ func test_a_free_slot_can_offer_a_new_ability() -> void:
 		assert_eq(str(cards[0]["replaces"]), "", "a new ability")
 		assert_true(POOL.has(str(cards[0]["ability_id"])), "from the pool")
 		assert_true(str(cards[0]["ability_id"]) != "arcane_bolt" and str(cards[0]["ability_id"]) != "zap", "not one already held")
+		assert_eq(int(cards[0]["new_level"]), Rarity.ability_levels(int(cards[0]["rarity"])), "starts at its rolled level")
 
 func test_a_full_build_only_offers_replacements() -> void:
 	var rng := RandomNumberGenerator.new()
@@ -997,13 +998,14 @@ func test_a_pool_of_owned_abilities_offers_no_new_card() -> void:
 		for card in _ability_cards(CardDeck.offers(state, rng, ["hit"], held)):
 			assert_true(str(card["replaces"]) != "", "every card is a replacement")
 
-func test_a_capped_build_is_offered_no_upgrade() -> void:
+func test_a_capped_full_build_is_offered_no_ability_card() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 13
 	var state := _state([["arcane_bolt", 15], ["zap", 15], ["heal", 15], ["guard", 15]])
 	for i in 20:
-		for card in _ability_cards(CardDeck.offers(state, rng, ["hit"], POOL)):
-			assert_eq(int(card["new_level"]), Rarity.ability_levels(int(card["rarity"])), "a new ability starts at its rolled level")
+		var offers := CardDeck.offers(state, rng, ["hit"], POOL)
+		assert_eq(_ability_cards(offers).size(), 0, "nothing left to offer")
+		assert_eq(offers.size(), 3, "the screen still fills")
 
 func test_the_deck_keeps_three_distinct_offers() -> void:
 	var rng := RandomNumberGenerator.new()
@@ -1038,7 +1040,8 @@ static func _ability_offer(state: Dictionary, pool: Array, luck: int, rng: Rando
 	for id in candidates:
 		if not owned.has(str(id)):
 			fresh.append(str(id))
-	var make_new := not fresh.is_empty() and (upgradable.is_empty() or rng.randf() < 0.5)
+	var has_room: bool = held.size() < int(state.get("slots", 4))
+	var make_new := has_room and not fresh.is_empty() and (upgradable.is_empty() or rng.randf() < 0.5)
 	if make_new:
 		var id: String = str(fresh[rng.randi_range(0, fresh.size() - 1)])
 		var card := _roll({"id": "ability_" + id, "kind": "ability", "ability_id": id}, luck, rng)
