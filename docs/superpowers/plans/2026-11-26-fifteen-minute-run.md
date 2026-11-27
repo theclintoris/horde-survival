@@ -218,7 +218,7 @@ func test_stacked_mults_compose() -> void:
 
 **Files:**
 - Create: `game/ability/melee_arc.gd`
-- Modify: `game/ability/ability.gd`
+- Modify: `game/ability/ability.gd`, `game/ability/ability_def.gd`
 - Test: `game/tests/test_melee_arc.gd`
 
 **Interfaces:**
@@ -259,12 +259,58 @@ Free the three `Enemy` nodes at the end of every test (`front.free()` etc.); the
 - Test: `game/tests/test_blessing.gd`
 
 **Interfaces:**
-- Produces: `class_name Blessing`; `func apply(id: String, duration: float, mods: Array) -> void`; `func tick(delta: float) -> void`; `func mods() -> RunModifiers`; `func has(id: String) -> bool`; `func remaining(id: String) -> float`.
+- Produces: `class_name Blessing`; `func apply(id: String, duration: float, entries: Array) -> void` where each entry is `{"kind": String, "value": float}`; `func tick(delta: float) -> void`; `func mods() -> RunModifiers` (a fresh stack built from the live entries); `func has(id: String) -> bool`; `func remaining(id: String) -> float`; `func clear() -> void`.
 
-- [ ] **Step 1: Write the failing test** — apply a blessing with `damage_mult 1.20` for 5 s: `mods().mult("damage_mult")` is 1.20; `tick(5.0)` removes it and the multiplier returns to 1.0; re-applying the same id refreshes the timer instead of stacking; two different ids stack multiplicatively.
+- [ ] **Step 1: Write the failing test** — five tests in `game/tests/test_blessing.gd`, none of which sits on a float boundary:
+
+```gdscript
+extends TestCase
+
+const DAMAGE := [{"kind": "damage_mult", "value": 1.20}]
+const SPEED := [{"kind": "cast_speed_mult", "value": 1.15}]
+
+func test_apply_sets_the_multiplier() -> void:
+	var b := Blessing.new()
+	b.apply("zeal", 5.0, DAMAGE)
+	assert_true(b.has("zeal"), "held")
+	assert_almost_eq(b.mods().mult("damage_mult"), 1.20, 0.0001, "applied")
+	assert_almost_eq(b.mods().mult("area_mult"), 1.0, 0.0001, "untouched kind is neutral")
+
+func test_expiry_removes_the_effect() -> void:
+	var b := Blessing.new()
+	b.apply("zeal", 5.0, DAMAGE)
+	b.tick(4.9)
+	assert_true(b.has("zeal"), "still live just before the end")
+	b.tick(0.2)
+	assert_true(not b.has("zeal"), "expired past the end")
+	assert_almost_eq(b.mods().mult("damage_mult"), 1.0, 0.0001, "multiplier gone")
+
+func test_reapply_refreshes_without_stacking() -> void:
+	var b := Blessing.new()
+	b.apply("zeal", 5.0, DAMAGE)
+	b.tick(3.0)
+	b.apply("zeal", 5.0, DAMAGE)
+	assert_almost_eq(b.remaining("zeal"), 5.0, 0.001, "timer refreshed")
+	assert_almost_eq(b.mods().mult("damage_mult"), 1.20, 0.0001, "not stacked to 1.44")
+
+func test_two_blessings_stack_multiplicatively() -> void:
+	var b := Blessing.new()
+	b.apply("zeal", 5.0, DAMAGE)
+	b.apply("swiftness", 5.0, SPEED)
+	assert_almost_eq(b.mods().mult("damage_mult"), 1.20, 0.0001, "damage")
+	assert_almost_eq(b.mods().mult("cast_speed_mult"), 1.15, 0.0001, "speed")
+	assert_almost_eq(b.remaining("swiftness"), 5.0, 0.001, "both live")
+
+func test_remaining_counts_down() -> void:
+	var b := Blessing.new()
+	b.apply("zeal", 5.0, DAMAGE)
+	b.tick(2.0)
+	assert_almost_eq(b.remaining("zeal"), 3.0, 0.001, "three seconds left")
+	assert_almost_eq(b.remaining("absent"), 0.0, 0.001, "unknown id is zero")
+```
 - [ ] **Step 2: Run it and watch it fail.**
-- [ ] **Step 3: Implement** — a small ordered dictionary of `{mods, time_left}`; `mods()` builds a fresh `RunModifiers` from every live entry. Positive modifiers are not statuses on the player (the status system belongs to `Enemy`), so this class is the player's buff container.
-- [ ] **Step 4: Suite** — `TESTS 125 passed 0 failed`.
+- [ ] **Step 3: Implement** — a dictionary of `id -> {entries: Array, time_left: float}`. `apply` replaces an existing id (refresh, never stack) and ignores a non-positive `duration`; `tick` subtracts and erases entries at or below zero; `mods()` builds a **fresh** `RunModifiers` and adds every live entry with `add_entry`, so a caller cannot mutate the blessing through the returned stack; `clear()` empties it. Positive modifiers are not statuses on the player (the status system belongs to `Enemy`), so this class is the player's buff container.
+- [ ] **Step 4: Suite** — `TESTS 125 passed 0 failed`. 120 → 125 is five tests; the fifth pins `remaining()`, which the earlier draft of this task forgot to test.
 - [ ] **Step 5: Commit** — `git commit -m "feat: add the blessing buff container"`.
 
 ---
