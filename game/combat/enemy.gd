@@ -36,6 +36,7 @@ var health := BASE_HEALTH
 var target: Node3D = null
 var family := "undead"
 var is_elite := false
+var is_boss := false
 var element := ""
 var statuses: Array[String] = []
 var _effects: Dictionary = {}

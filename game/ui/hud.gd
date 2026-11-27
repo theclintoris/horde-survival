@@ -19,6 +19,8 @@ var clock: RunClock
 var xp: XpPool
 var player: Wizard
 var build: BuildState
+var boss_name := ""
+var boss_fraction := 0.0
 
 func bind(new_clock: RunClock, new_xp: XpPool, new_player: Wizard, new_build: BuildState) -> void:
 	clock = new_clock
@@ -49,6 +51,29 @@ func show_result(survived: bool, kills: int) -> void:
 	result_detail.text = "%s survived  ·  %d enemies defeated" % [clock_label.text, kills]
 	result.show()
 	restart.grab_focus()
+
+func show_boss(new_name: String, fraction: float) -> void:
+	boss_name = new_name
+	boss_fraction = fraction
+	var boss := get_node_or_null("Top/Boss") as Label
+	if boss != null:
+		boss.text = new_name
+		boss.show()
+	var bar := get_node_or_null("Top/BossBar") as ProgressBar
+	if bar != null:
+		bar.value = fraction
+		bar.show()
+
+func hide_boss() -> void:
+	boss_name = ""
+	boss_fraction = 0.0
+	var boss := get_node_or_null("Top/Boss") as Label
+	if boss != null:
+		boss.text = ""
+		boss.hide()
+	var bar := get_node_or_null("Top/BossBar") as ProgressBar
+	if bar != null:
+		bar.hide()
 
 func _on_restart_pressed() -> void:
 	restart_requested.emit()

@@ -19,7 +19,7 @@ static func resolve_hit(foe: Enemy, base_damage: float, element: String, event_k
 	if rule.has("chains"):
 		var targets := _chain(foe, int(rule["chains"]), damage * float(rule["damage"]))
 		return {"damage": damage, "statuses": applied, "chain_targets": targets}
-	elif rule.has("execute_threshold") and foe.health > 0.0 and foe.max_health > 0.0:
+	elif rule.has("execute_threshold") and not foe.is_boss and foe.health > 0.0 and foe.max_health > 0.0:
 		if foe.health / foe.max_health < float(rule["execute_threshold"]):
 			foe.take_damage(foe.health)
 	return {"damage": damage, "statuses": applied}

@@ -43,8 +43,8 @@ func _next_element() -> String:
 	_element_index += 1
 	return element
 
-func tick(delta: float, kill_rate: float, paused: bool, hp_multiplier: float, target: Node3D) -> int:
-	if paused or enemy_scene == null or target == null:
+func tick(delta: float, kill_rate: float, paused: bool, hp_multiplier: float, target: Node3D, spawning: bool = true) -> int:
+	if not spawning or paused or enemy_scene == null or target == null:
 		return 0
 	_interval_left = maxf(0.0, _interval_left - minf(delta, 0.10))
 	if _interval_left > 0.0:
