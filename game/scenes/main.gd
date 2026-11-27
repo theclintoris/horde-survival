@@ -58,9 +58,12 @@ var _regen := 0.0
 ## Seconds left on the current barrier. Warding Light sets it from the row's
 ## duration; at zero the shield it granted is spent.
 var _shield_time := 0.0
-## Live auras, one record per ability id. Task 9 owns ticking and healing; for
-## now a record is what makes Sanctuary's reduction real.
+## Live auras, one record per ability id. The record carries the circle, its
+## clock, its reduction and the heal one pulse lands for the ability's level.
 var auras: Dictionary = {}
+## Runes on the ground. One node each; Main resolves the hits they catch and
+## frees them when their own clock runs out.
+var runes: Array[PlacedRune] = []
 var _hero_select: HeroSelect = null
 var _shop: Shop = null
 var mods: RunModifiers = null
@@ -301,6 +304,14 @@ func resolve_cast(origin: Vector3, target: Vector3, damage: float, index: int = 
 			# Warding Light is a self-cast: the shield lands on the hero and the
 			# ability's own row owns how long it lasts.
 			_cast_barrier(who.definition)
+		"aura":
+			# Hymn of Renewal and Sanctuary stand where the cast happened. The
+			# firing ability's level rides along so a later pulse scales with it.
+			_apply_aura(who.definition, origin, who.level)
+		"placed_rune":
+			# Consecration is a ground effect: a targetless self-cast emits no
+			# damage, and `_place_rune` fills in the row's own base for that case.
+			_place_rune(who.definition, origin, 0.0, who.level)
 		"nova":
 			# The burst lands where the cast was aimed. A tick emits its own
 			# origin, but a direct call must not fall back to the last one.
@@ -340,18 +351,84 @@ func _cast_barrier(def: AbilityDef) -> void:
 	player.shield = maxf(player.shield, def.shield)
 	_shield_time = def.duration
 
-## Aura records are introduced here in their minimal form: enough for Sanctuary's
-## reduction to be real. Task 9 completes pulsing and healing. One record per id
-## means a re-cast refreshes the timer rather than stacking.
-func _apply_aura(def: AbilityDef, at: Vector3) -> void:
+## Aura records: one per ability id, so a re-cast refreshes the timer and the
+## centre rather than stacking. The record keeps the ability's level because
+## every pulse scales off it, and its own `Aura` owns the pulse rhythm.
+func _apply_aura(def: AbilityDef, at: Vector3, level := 1) -> void:
 	if def == null:
 		return
+	var pulse := Aura.new()
+	pulse.configure(def.area, 1.0)
 	auras[def.id] = {
+		"id": def.id,
 		"center": at,
 		"radius": def.area,
 		"time_left": def.duration,
+		"interval": 1.0,
+		"heal": def.base_heal,
 		"reduction": def.reduction,
+		"level": level,
+		"def": def,
+		"aura": pulse,
 	}
+
+## One clamped step for every aura: its timer, its pulse and the heal that pulse
+## lands on the hero while they stand inside. An expired record is erased before
+## it can pulse, so a duration of N seconds really is N seconds of pulses.
+func _tick_auras(step: float) -> void:
+	for id in auras.keys():
+		var record: Dictionary = auras[id]
+		record["time_left"] = float(record["time_left"]) - step
+		if float(record["time_left"]) <= 0.0:
+			auras.erase(id)
+			continue
+		if player == null:
+			continue
+		var pulse: Aura = record.get("aura")
+		if pulse == null:
+			continue
+		var center: Vector3 = record.get("center", Vector3.ZERO)
+		if pulse.tick(step, center, [player]).is_empty():
+			continue
+		var def: AbilityDef = record.get("def")
+		if def == null or float(record.get("heal", 0.0)) <= 0.0:
+			continue
+		player.heal(HealMath.landing(def, heal_mult(int(record.get("level", 1))),
+				player.max_health - player.health, true, 0))
+
+## Consecration's rune: a ground circle that burns for the cast and restores the
+## owner in full on each pulse while they stand in it. A direct caller passes the
+## damage it means; a targetless cast emits 0 and the row's own base fills in.
+func _place_rune(def: AbilityDef, at: Vector3, damage := 0.0, level := 1) -> void:
+	if def == null:
+		return
+	var rune := PlacedRune.new()
+	var burn := damage if damage > 0.0 else def.base_1
+	rune.setup(def.area, def.duration, burn, def.base_heal * heal_mult(level))
+	rune.position = at
+	add_child(rune)
+	runes.append(rune)
+
+## Runes tick on the same clamped step as auras. Damage goes through
+## `CombatWiring` so a rune and a weapon hit obey the same rules; the owner's
+## heal is full while they stand inside. A rune whose clock has emptied is
+## removed and freed.
+func _tick_runes(step: float) -> void:
+	for i in range(runes.size() - 1, -1, -1):
+		var rune := runes[i]
+		if not is_instance_valid(rune):
+			runes.remove_at(i)
+			continue
+		var reported := rune.tick(step, spawner.get_children(), player)
+		for body in reported.get("damaged", []):
+			if body is Enemy:
+				CombatWiring.resolve_hit(body, rune.damage, "", "hit")
+		var healed := float(reported.get("healed", 0.0))
+		if healed > 0.0:
+			player.heal(healed)
+		if rune.expired():
+			runes.remove_at(i)
+			rune.queue_free()
 
 ## Incoming damage is reduced by every live aura the hero stands in, clamped so
 ## overlapping ground can never make the hero untouchable.
@@ -377,9 +454,24 @@ func _damage_taken(amount: float) -> void:
 		return
 	player.take_damage(amount * (1.0 - _reduction()))
 
-## Whether the hero stands in a friendly aura or rune. Task 9 fills this in; no
-## zone exists until then, so every heal takes the solo 50% rate.
+## Whether the hero stands in a friendly aura or rune. A zone heal lands in
+## full; a targeted heal outside one takes the solo 50% rate (or misses when an
+## ally is present). Containment is the same flat torus test `_reduction()` uses.
 func _in_own_zone() -> bool:
+	if player == null:
+		return false
+	for id in auras:
+		var aura: Dictionary = auras[id]
+		if float(aura.get("time_left", 0.0)) <= 0.0:
+			continue
+		var center: Vector3 = aura.get("center", Vector3.ZERO)
+		if Torus.wrap_point(player.position - center).length() <= float(aura.get("radius", 0.0)):
+			return true
+	for rune in runes:
+		if not is_instance_valid(rune) or rune.expired():
+			continue
+		if Torus.wrap_point(player.position - rune.position).length() <= rune.radius:
+			return true
 	return false
 
 func blessing_entries(row: Dictionary) -> Array:
@@ -630,6 +722,10 @@ func tick(delta: float) -> void:
 		if _shield_time <= 0.0:
 			_shield_time = 0.0
 			player.shield = 0.0
+	# Ground effects share the same clamped step as movement: a long frame buys
+	# them exactly one pulse, never a burst of catch-up healing or damage.
+	_tick_auras(step)
+	_tick_runes(step)
 	if player.is_inside_tree():
 		rig.global_position = player.global_position
 		if not _rig_attached:

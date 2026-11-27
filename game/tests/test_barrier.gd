@@ -25,6 +25,26 @@ func test_a_second_barrier_refreshes_without_stacking() -> void:
 	assert_almost_eq(main.player.shield, 40.0, 0.001, "back to full, never 50")
 	main.free()
 
+func test_a_long_frame_does_not_expire_the_barrier_early() -> void:
+	var main := _cleric()
+	main._cast_barrier(ClassKit.definition_for("cleric", "warding_light"))
+	main.tick(9.0)
+	assert_almost_eq(main.player.shield, 40.0, 0.001, "one long frame is still one clamped step")
+	main.free()
+
+func test_a_recast_restarts_the_barrier_timer() -> void:
+	var main := _cleric()
+	var def := ClassKit.definition_for("cleric", "warding_light")
+	main._cast_barrier(def)
+	for i in 79:
+		main.tick(RunClock.MAX_STEP)
+	main.player.take_damage(30.0)
+	main._cast_barrier(def)
+	for i in 10:
+		main.tick(RunClock.MAX_STEP)
+	assert_almost_eq(main.player.shield, 40.0, 0.001, "the timer restarted with the shield")
+	main.free()
+
 func test_sanctuary_reduces_damage_only_while_inside() -> void:
 	var main := _cleric()
 	main._apply_aura(ClassKit.definition_for("cleric", "sanctuary"), main.player.position)
