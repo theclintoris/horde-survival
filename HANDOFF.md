@@ -467,8 +467,16 @@ Cost curve per stat (tier base × 1.5^(n-1), rounded):
 | B | 90 | 135 | 200 | 305 | 455 | 685 | 1025 | 1540 | 2310 | 3465 | 10,210 |
 | C | 130 | 195 | 290 | 440 | 660 | 990 | 1480 | 2225 | 3335 | 5000 | 14,745 |
 
-- **Whole shop ≈ 234,618 gold** (219,884 + Minion Damage's 14,734 at tier C: 130 base, same curve).
-- At 500 gold/run that is 469 runs / **117 hours** — too long; ~1,400 gold/run lands near **42 hours**.
+- **Whole shop ≈ 234,618 gold** for the design's 21 stats (219,884 + Minion Damage's 14,734 at tier C: 130 base, same curve).
+- **The shipped shop is the sixteen live rows = 173,414 gold** — computed with the formula the code actually
+  runs, `roundi(base × 1.5^level)` (round half up), which gives A 6,801 / B 10,201 / C 14,734 per stat:
+  5 × 6,801 (`Exp Gain`, `Bounty`, `Reroll`, `Banish`, `Lock`) + 5 × 10,201 (defence) + 6 × 14,734 (offence).
+  The four locked rows (`Pickup Range`, and the revive trio) cost nothing because nothing is behind them yet,
+  so the sixteen-row total is the number the run payout is tuned against. The table above quotes the older
+  hand-computed curve (6,805 / 10,210 / 14,745, i.e. 219,884 for 21 stats); the shipped code is authoritative
+  and the workbook sheet still carries the older arithmetic — regenerate it from the code before the next
+  tuning pass. `Reroll`, `Banish` and `Lock` are tier A utility rows, not tier C.
+- At 500 gold/run that is 347 runs / **87 hours**; ~1,400 gold/run lands near **31 hours**.
   **Run payout is the dial, not the cost curve.**
 - **Minion Damage is its own stat, not a rename of Damage** (owner, m00947): minions scale with Minion Damage and
   **not** with the player's Damage stat, which is what makes it a separate purchase rather than a second name for the

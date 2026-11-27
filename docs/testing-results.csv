@@ -43,3 +43,5 @@ task,date,commit,tests,red_passed,red_failed,defects,note
 42,2026-11-27,364c627,208,204,4,0,"Task 18 class registry: wizard and cleric stat blocks plus three-slot innates; martyrs grip marked deferred"
 43,2026-11-27,d103f9b,213,208,5,0,"Task 19 hero select and class-aware start_run; two stale test expectations realigned to HANDOFF 5.10 (wizard 90 HP) and the new boot flow"
 44,2026-11-27,5e71b83,217,213,4,0,"Task 20 cleric weapon path; Zeal values are multiplicative (1.30) not additive (0.30) - RunModifiers.mult has no +1 base"
+45,2026-11-27,3741933,222,217,5,0,"Task 21 MetaProgress: payouts, 1.5^level costs, user:// persistence with the quiet JSON parser"
+46,2026-11-27,1eb1d12,226,222,4,2,"Task 22 shop: 20 rows 16 live; two follow-ups (Lock/Reroll/Banish moved to tier A, Rows wrapped in a ScrollContainer)"

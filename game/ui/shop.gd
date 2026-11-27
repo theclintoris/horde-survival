@@ -92,9 +92,9 @@ func purchase(index: int) -> bool:
 func _build_rows() -> void:
 	# `get_node` after the scene is instantiated, never `@onready`: the headless
 	# harness skips `_ready`, so an `@onready` field would still be null here.
-	if not has_node("Rows"):
+	if not has_node("Scroll/Rows"):
 		return
-	var box: VBoxContainer = get_node("Rows")
+	var box: VBoxContainer = get_node("Scroll/Rows")
 	for child in box.get_children():
 		box.remove_child(child)
 		child.queue_free()

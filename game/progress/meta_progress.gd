@@ -28,9 +28,6 @@ const OFFENCE_STATS := [
 	"Ability Size",
 	"Critical Chance",
 	"Luck",
-	"Reroll",
-	"Banish",
-	"Lock",
 ]
 const DEFENCE_STATS := [
 	"Max HP",
@@ -42,6 +39,9 @@ const DEFENCE_STATS := [
 const UTILITY_STATS := [
 	"Exp Gain",
 	"Bounty",
+	"Reroll",
+	"Banish",
+	"Lock",
 ]
 
 const MINIBOSS_BONUS := 250

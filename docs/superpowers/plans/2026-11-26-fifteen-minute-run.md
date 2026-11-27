@@ -1937,7 +1937,7 @@ func test_a_purchase_deducts_the_row_cost() -> void:
 - Modify: `HANDOFF.md`, `CODEX_HANDOFF.md`, `docs/testing-results.csv`, `docs/testing-progress.png`, `docs/superpowers/specs/2026-11-26-fifteen-minute-run-design.md`
 
 - [ ] **Step 1: Append the test-log row** and regenerate the chart with `tools/testing_report.py`.
-- [ ] **Step 2: Update `HANDOFF.md`** — new elements, new systems list (14 → the actual count), the shop's recomputed total, the resolved open questions, and the next milestone.
+- [ ] **Step 2: Update `HANDOFF.md`** — new elements, new systems list (14 → the actual count), the shop's recomputed total (**189,280 gold** for the sixteen live rows; §5.5), the resolved open questions, and the next milestone.
 - [ ] **Step 3: Update `CODEX_HANDOFF.md`** to the shipped state: controls, run length, classes, shop, known defects.
 - [ ] **Step 4: Cut the build** — `godot --export-debug` to `builds/windows/HordeSurvival.exe` — and note its size and headless exit.
 - [ ] **Step 5: Commit** — `git commit -m "docs: record the fifteen-minute run milestone"`.
