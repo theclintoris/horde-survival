@@ -8,7 +8,7 @@ func _model() -> CardScreenModel:
 
 func test_choose_resolves_once() -> void:
 	# The screen must render the offers and wire them. A bind that draws
-	# nothing still auto-picks after 30 s, so every model assertion below would
+	# nothing still auto-picks after 20 s, so every model assertion below would
 	# stay green on a screen the player cannot use. This block runs FIRST: if
 	# `bind` crashes, the failure lands before any earlier assertion has
 	# counted, so the zero-assertion guard reddens the run instead of letting
@@ -39,7 +39,7 @@ func test_choose_resolves_once() -> void:
 	assert_eq(_model().choose(-1), false, "negative index refused")
 	assert_eq(_model().choose(3), false, "past the end refused")
 
-func test_timer_autopicks_at_thirty_seconds() -> void:
+func test_timer_autopicks_at_twenty_seconds() -> void:
 	# The scene, not just the model, must drive the timer: deleting
 	# `model.tick(delta)` from `_process` otherwise leaves every test green
 	# because nothing else calls `tick` on a real screen.
@@ -51,7 +51,7 @@ func test_timer_autopicks_at_thirty_seconds() -> void:
 	var auto := []
 	driven.timed_out.connect(func(card): auto.append(card))
 	screen.bind(driven)
-	screen._process(30.0)
+	screen._process(20.0)
 	assert_eq(auto.size(), 1, "screen drives the timer")
 	assert_true(driven.resolved, "resolved by the screen tick")
 	screen.free()
@@ -59,10 +59,10 @@ func test_timer_autopicks_at_thirty_seconds() -> void:
 	var model := _model()
 	var again := []
 	model.timed_out.connect(func(card): again.append(card))
-	model.tick(29.0)
+	model.tick(19.0)
 	assert_eq(again.size(), 0, "not yet")
-	# 29.0 and 1.0 are binary-exact, so the countdown lands on exactly 0.0 and
-	# pins `<=` against `<`. Do NOT use 29.9 + 0.1: that leaves +1.4e-15 and
+	# 19.0 and 1.0 are binary-exact, so the countdown lands on exactly 0.0 and
+	# pins `<=` against `<`. Do NOT use 19.9 + 0.1: that leaves +1.4e-15 and
 	# neither comparison fires, which failed the plan's own test on 4.7.2.
 	model.tick(1.0)
 	assert_eq(again.size(), 1, "fires at the boundary")

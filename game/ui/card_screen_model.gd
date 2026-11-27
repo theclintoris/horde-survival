@@ -6,10 +6,10 @@ signal timed_out(card: Dictionary)
 
 var offers: Array[Dictionary] = []
 var state: Dictionary = {}
-var seconds_left := 30.0
+var seconds_left := 20.0
 var resolved := false
 
-func open(new_offers: Array[Dictionary], new_state: Dictionary, seconds: float = 30.0) -> void:
+func open(new_offers: Array[Dictionary], new_state: Dictionary, seconds: float = 20.0) -> void:
 	offers = new_offers
 	state = new_state
 	seconds_left = seconds

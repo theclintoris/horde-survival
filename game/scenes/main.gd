@@ -52,6 +52,21 @@ var class_id := "wizard"
 var abilities: Array[Ability] = []
 var ability: Ability = null
 var screen: CardScreenModel = null
+## A party pause waits this many real seconds for every picker before forcing a
+## pick for anyone still idle. The run clock is stopped for the whole pause, so
+## this is real time, not run time.
+var pick_seconds := 20.0
+## Why the run is paused, as the snapshot tells a guest. A scroll says
+## "scroll"; an empty string means nothing on the guest's side has to change.
+var pause_reason := ""
+## One offer set per picker for the current party pause, keyed by member id.
+## The set stays readable after the pause resolves so a late timer or screen
+## cannot index an empty set; the next pause replaces it.
+var _offers_by_member: Dictionary = {}
+var _pick_time_left := 0.0
+## The host's streamer, when this run is hosted. A forced pick is echoed to the
+## guests through it so their screens close on the same card the host took.
+var coop_host: CoopHost = null
 var rng := RandomNumberGenerator.new()
 var rig: CameraRig
 var hud: Hud
@@ -203,6 +218,9 @@ func start_run(hero_id: String = "wizard") -> void:
 	kill_times.clear()
 	_finished = false
 	_pending_drafts = 0
+	_pick_time_left = 0.0
+	_offers_by_member.clear()
+	pause_reason = ""
 	_rig_attached = false
 	_last_alive = -1
 	spawner = Spawner.new()
@@ -217,6 +235,9 @@ func start_run(hero_id: String = "wizard") -> void:
 	session = SessionModel.new()
 	var member := _build_member(1, hero_id)
 	party.add(member)
+	# The vote only waits for players the session has been told about; without
+	# this line `resolved()` is trivially true and no pause would ever wait.
+	session.add_player(member.id)
 	player = member.wizard
 	player.defeated.connect(_finish.bind(false))
 	add_child(player)
@@ -301,6 +322,8 @@ func spawn_guest_body(id: int, member_class: String) -> Wizard:
 	else:
 		guest.position = at
 	party.add(member)
+	if session != null:
+		session.add_player(member.id)
 	_sync_member(member)
 	_sync_build_stats_for(member)
 	_refresh_enemy_targets()
@@ -878,6 +901,7 @@ func _show_scroll_offer() -> void:
 	_card_view = CARD_SCREEN_SCENE.instantiate()
 	add_child(_card_view)
 	_card_view.bind_scrolls(_offers, _on_scroll_picked)
+	pause_reason = "scroll"
 	clock.pause()
 	get_tree().paused = true
 
@@ -886,6 +910,7 @@ func _on_scroll_picked(index: int) -> void:
 	if is_instance_valid(_card_view):
 		_card_view.queue_free()
 		_card_view = null
+	pause_reason = ""
 	clock.resume()
 	if is_inside_tree():
 		get_tree().paused = false
@@ -953,6 +978,10 @@ func tick(delta: float) -> void:
 		_remote_tick(delta)
 		return
 	if clock.paused:
+		# A party pause is real time: the card screen's own timer covers the
+		# local pick while the tree is paused, and this seam lets a caller (or
+		# an in-tree process that still ticks) drive the party-wide deadline.
+		tick_pick_timer(delta)
 		return
 	clock.advance(delta)
 	_dispatch_events()
@@ -1099,6 +1128,9 @@ func _finish(survived: bool) -> void:
 	# no tree to pause and a HUD that never ran _ready, so neither is assumed.
 	if is_inside_tree():
 		get_tree().paused = true
+		# A finished run needs no pause driver; leave the node's normal mode so a
+		# restart scene does not inherit an always-processing Main.
+		process_mode = Node.PROCESS_MODE_INHERIT
 	if is_instance_valid(hud) and hud.is_inside_tree():
 		hud.show_result(survived, _kills)
 	run_finished.emit()
@@ -1151,27 +1183,185 @@ func open_level_up() -> void:
 	if screen != null or _pending_drafts <= 0:
 		return
 	_pending_drafts -= 1
-	var context := build.as_context()
+	begin_party_pause()
+
+## Every member who still draws a card at a party pause: alive and downed do,
+## an out member does not. Ascending so the host's own id leads the draw order.
+func picker_ids() -> Array[int]:
+	var ids: Array[int] = []
+	if party == null:
+		return ids
+	for member in party.members:
+		if member.state != PartyMember.State.OUT:
+			ids.append(member.id)
+	ids.sort()
+	return ids
+
+## Draws one offer set per picker, starts the vote and the real-time deadline,
+## and pauses the run. The local card screen is only built when a tree exists:
+## a headless run keeps the model and never touches the view.
+func begin_party_pause() -> void:
+	if party == null or session == null:
+		return
+	_offers_by_member.clear()
+	for id in picker_ids():
+		var member := party.member(id)
+		if member == null or member.build == null:
+			continue
+		var offers: Array[Dictionary] = []
+		# Player 1's locked cards are the only ones the draft can hold, so only
+		# that picker skips the draw.
+		if member.id == 1:
+			for card in draft.take_locked():
+				offers.append(card)
+		if offers.is_empty():
+			offers = _draw_offers(member.build.as_context())
+		_offers_by_member[member.id] = offers
+	# A member who is already out no longer drafts, and the vote only waits for
+	# pickers: leaving them in the session would wait forever on a pick that
+	# submit_pick refuses.
+	for id in session.players.duplicate():
+		if not _offers_by_member.has(id):
+			session.remove_player(id)
+	session.begin(_offers_by_member)
+	_pick_time_left = pick_seconds
+	clock.pause()
 	screen = CardScreenModel.new()
-	var locked := draft.take_locked()
-	var offers: Array[Dictionary] = []
-	if locked.is_empty():
-		offers = _draw_offers(context)
-	else:
-		for card in locked:
-			offers.append(card)
-	screen.open(offers, context)
-	screen.picked.connect(_apply_and_resume)
-	screen.timed_out.connect(_apply_and_resume)
+	screen.open(_offers_by_member.get(1, []), build.as_context(), pick_seconds)
+	screen.picked.connect(_on_local_card_picked)
+	screen.timed_out.connect(_on_local_card_picked)
+	if not is_inside_tree():
+		return
+	get_tree().paused = true
+	# A paused tree would stop this node's _physics_process, so the party-wide
+	# deadline would never advance once the local screen closed on its pick.
+	# Keep the run loop ticking (it only counts the pick timer while paused).
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_bind_local_card_screen()
+
+## Shows the current pause's offers to the local player. The guest sees the
+## same shell without the draft toolbox: its pick is the only action it owns.
+func _bind_local_card_screen() -> void:
+	if is_instance_valid(_card_view):
+		_card_view.queue_free()
 	_card_view = CARD_SCREEN_SCENE.instantiate()
 	add_child(_card_view)
 	_card_view.reroll_requested.connect(_on_reroll_requested)
 	_card_view.banish_requested.connect(_on_banish_requested)
 	_card_view.lock_requested.connect(_on_lock_requested)
 	_card_view.finalise_requested.connect(_on_finalise_requested)
+	_card_view.set_actions_visible(draft_actions_visible())
 	_card_view.bind(screen)
-	clock.pause()
-	get_tree().paused = true
+
+## The local player's card became a pick. A real session records it; a bare
+## model (a test or a screen without a party) keeps the old single-player path.
+func _on_local_card_picked(card: Dictionary) -> void:
+	if _finished:
+		return
+	var member := _local_member()
+	if member == null:
+		_apply_and_resume(card)
+		return
+	var offers: Array = _offers_by_member.get(member.id, [])
+	var index := offers.find(card)
+	if index < 0 and screen != null:
+		index = screen.offers.find(card)
+	if index >= 0 and submit_pick(member.id, index):
+		return
+	# A picker whose card could not be recorded (already picked, or an out
+	# member's empty screen) leaves the party pause to the other pickers. Only a
+	# session-less screen keeps the old immediate single-player resume.
+	if session == null or session.resolved():
+		_apply_and_resume(card)
+
+func pick_offers(id: int) -> Array:
+	return _offers_by_member.get(id, [])
+
+## Records one picker's choice. Refuses anything the picker could not have
+## chosen, and resolves the party's pause only once every pick is in.
+func submit_pick(id: int, index: int) -> bool:
+	if _finished or party == null or session == null:
+		return false
+	var member := party.member(id)
+	if member == null or member.state == PartyMember.State.OUT:
+		return false
+	var offers: Array = _offers_by_member.get(id, [])
+	if index < 0 or index >= offers.size():
+		return false
+	if not session.submit(id, index):
+		return false
+	if session.resolved():
+		_resolve_party_pause()
+	return true
+
+## Real time spent in the pause, so a hiccup frame does not buy a picker extra
+## seconds. Once the session has resolved there is no deadline left to run.
+func tick_pick_timer(delta: float) -> void:
+	if _finished or session == null or session.resolved():
+		return
+	_pick_time_left -= delta
+	if _pick_time_left <= 0.0:
+		_force_picks()
+
+## Twenty seconds is up: the owner's rule is a random card, not the auto-pick
+## heuristic. Every idle picker is recorded, and the host echoes the index to
+## the guests so their screens close on the same card.
+func _force_picks() -> void:
+	if _finished or session == null:
+		return
+	var idle: Array[int] = []
+	for id in picker_ids():
+		if int(session.picks.get(id, -1)) == -1:
+			idle.append(id)
+	for id in idle:
+		var offers: Array = _offers_by_member.get(id, [])
+		var index := randi() % maxi(1, offers.size())
+		if not submit_pick(id, index):
+			continue
+		if coop_host != null and coop_host.transport != null:
+			coop_host.transport.send_unreliable(0, CoopProtocol.encode(coop_host.forced_pick(id, index)))
+		if session.resolved():
+			break
+
+## Everyone has picked: apply each pick to its own member, close the local
+## screen, and either start the next draft or hand the clock back to the run.
+func _resolve_party_pause() -> void:
+	if _finished or session == null:
+		return
+	var picks := session.take_picks()
+	for key in picks.keys():
+		var id := int(key)
+		var index := int(picks[key])
+		var offers: Array = _offers_by_member.get(id, [])
+		if index < 0 or index >= offers.size():
+			continue
+		_apply_card_for(party.member(id), offers[index])
+	if is_instance_valid(_card_view):
+		_card_view.hide()
+		_card_view.queue_free()
+	_card_view = null
+	screen = null
+	if _pending_drafts > 0:
+		open_level_up()
+		return
+	clock.resume()
+	if is_inside_tree():
+		get_tree().paused = false
+		process_mode = Node.PROCESS_MODE_INHERIT
+
+## Applies one card to one member. A skipped card (a timeout with no offers)
+## applies nothing, and an out member is no longer drafting at all.
+func _apply_card_for(member: PartyMember, card: Dictionary) -> void:
+	if member == null or member.is_out() or card.is_empty() or member.build == null:
+		return
+	member.build.apply(card)
+	# The pick may have added or replaced a slot; a skipped card must not
+	# resync, so this stays inside the applied branch.
+	_sync_member(member)
+	_sync_build_stats_for(member)
+
+func draft_actions_visible() -> bool:
+	return not remote
 
 func _draw_offers(context: Dictionary) -> Array[Dictionary]:
 	# Banished ids never come back this run; keep drawing until three land so a
@@ -1192,9 +1382,16 @@ func _draw_offers(context: Dictionary) -> Array[Dictionary]:
 	return offers
 
 func _reroll_offers() -> void:
+	if screen == null:
+		return
 	var context := build.as_context()
-	screen.open(_draw_offers(context), context)
-	_card_view.bind(screen)
+	var offers := _draw_offers(context)
+	# The pause validates the host's pick against this set, so a reroll has to
+	# replace what the vote accepts, not just what the screen shows.
+	_offers_by_member[1] = offers
+	screen.open(offers, context, pick_seconds)
+	if is_instance_valid(_card_view):
+		_card_view.bind(screen)
 
 func _on_reroll_requested() -> void:
 	if _finished or screen == null or not is_instance_valid(_card_view):
@@ -1231,13 +1428,11 @@ func _on_finalise_requested() -> void:
 func _apply_and_resume(card: Dictionary) -> void:
 	if _finished:
 		return
+	_apply_card_for(_local_member(), card)
+	if is_instance_valid(_card_view):
+		_card_view.hide()
+		_card_view.queue_free()
 	_card_view = null
-	if not card.is_empty():
-		build.apply(card)
-		# The pick may have added or replaced a slot; a skipped card (a timeout)
-		# must not resync, so this stays inside the applied branch.
-		_sync_abilities()
-		_sync_build_stats()
 	screen = null
 	if _pending_drafts > 0:
 		open_level_up()
@@ -1247,6 +1442,7 @@ func _apply_and_resume(card: Dictionary) -> void:
 		# unpause; the run loop itself is not paused either.
 		if is_inside_tree():
 			get_tree().paused = false
+			process_mode = Node.PROCESS_MODE_INHERIT
 
 ## Applies the host's build stats. No-argument because every solo seam calls it
 ## that way; a guest goes through `_sync_build_stats_for`.

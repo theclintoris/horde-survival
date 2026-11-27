@@ -77,7 +77,7 @@ func state_for(main: Main) -> Dictionary:
 			boss,
 			main.take_net_events(),
 			main.clock.paused,
-			"")
+			main.pause_reason)
 
 func forced_pick(player_id: int, index: int) -> Dictionary:
 	return {

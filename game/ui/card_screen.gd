@@ -24,6 +24,14 @@ func bind(new_model: CardScreenModel) -> void:
 	_connect_actions()
 	_build_offers()
 
+## A guest only picks: the draft actions change the offer set, which the host
+## owns in co-op. Hiding the row leaves the buttons connected but unreachable.
+func set_actions_visible(visible: bool) -> void:
+	if not has_node("Actions"):
+		return
+	var actions: Control = get_node("Actions")
+	actions.visible = visible
+
 func _connect_actions() -> void:
 	# The scene's _ready does not fire in the headless harness, so the action
 	# buttons are wired here; a rebind must not connect them twice.
