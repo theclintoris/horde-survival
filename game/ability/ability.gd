@@ -48,6 +48,9 @@ func apply_modifiers(mods: RunModifiers) -> void:
 func area() -> float:
 	return definition.area * bonus_area
 
+func emitter_kind() -> String:
+	return definition.emitter if definition != null else ""
+
 func cadence(base: float) -> float:
 	return base / (1.0 + _bonus_cast_speed)
 
