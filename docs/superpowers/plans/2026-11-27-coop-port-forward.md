@@ -1,5 +1,13 @@
 # Co-op over a Forwarded Port Implementation Plan
 
+## Status: IMPLEMENTED, AWAITING THE OWNER'S TWO-WINDOW RUN (2026-11-28)
+
+Tasks 1–11 are implemented on `main` and the suite is **449 passed / 0 failed**. The slice was proven end-to-end twice in a real two-process headless run (a real `arena.tscn` host on UDP 7777, a guest joining `127.0.0.1` through the lobby with no explicit peer addressing, plus a wrong-port third process): state frames arrive and decode (≤1200 bytes), the guest's real input moves the host's member-2 body, a host `offers` frame opens the guest's pick-only screen and its pick resolves the pause, a forged summary is refused, a disconnect makes the member OUT without a death, and the guest's run end shows the host's numbers. What remains is a human check: `PLAYTEST.md` holds the launch commands and the checklist, and its status stays "not yet run by the owner" until the two windows have answered every item.
+
+Commit trail: `20b3dc2` (plan) → `b1e0cb7`/`b39d223`/`bf70626` (transport) → `03088fd`/`436ff24` (protocol) → `89df89b` (tick on every message) → `3183f6c`/`cb2fc63` (port + lobby model) → `8a6a60c`/`8d08ce7` (party) → `547b4c5`/`74238ce` (two bodies) → `097c76b` (snapshots) → `eeb33f6`/`95aa6f9` (guest render) → `02a0bae`/`3a80d4f` (party pause) → `240eeb9` (deaths/revives) → `dc9dee9` (lobby + session) → `6ae64ba` (integration) → `799c9c1` (wire fixes from the proof) → `9bc7384` (hostile input + rejoin).
+
+Known limits that the owner will meet in the first run (already in `PLAYTEST.md`): the room code only appears when UPnP mapped the port and the public address is not CGNAT, so two windows on one machine are the supported test; a lost `offers` frame costs that draft but cannot wedge the pause; a rejoin keeps the death count; the HUD trails the host by a frame; the hero screen selects first and **Play solo** starts a solo run.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A second player joins the real run over ENet through one UPnP-forwarded UDP port, sharing the clock, the horde, the XP and the cards, with downing, revives and a three-death cap.
