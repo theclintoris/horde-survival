@@ -1552,19 +1552,96 @@ and the JSON above. Test 3 calls `ClassRegistry.load_all(...)` first (via `get_c
 ### Task 19: Hero select and the run start
 
 **Files:**
-- Create: `game/ui/hero_select.tscn`, `game/ui/hero_select.gd`
-- Modify: `game/scenes/main.gd`, `game/scenes/arena.tscn`
+- Create: `game/ui/hero_select.gd`, `game/ui/hero_select.tscn`, `game/classes/class_openers.json`
+- Modify: `game/scenes/main.gd`
 - Test: `game/tests/test_hero_select.gd`
 
 **Interfaces:**
-- Produces: `class_name HeroSelect`; `signal hero_chosen(class_id: String)`; `func bind(rows: Dictionary) -> void`; `func choose(index: int) -> void`.
-- `Main.start_run(class_id := "wizard")` reads the class row, applies `max_hp`, `class_damage`, `move_speed`, and seeds slot 1 from the class's first ability.
+- `class_name HeroSelect extends Control`; `signal hero_chosen(class_id: String)`; `func bind(rows: Dictionary) -> void` builds one `Button` per class under a `VBoxContainer` named `Rows`, **sorted by id** so order is deterministic, with the button's `text` = the row's `name`; `func choose(index: int) -> void` emits the class id at that index, or does nothing when the index is out of range.
+- `game/classes/class_openers.json` — `{"wizard": "arcane_bolt", "cleric": "mace"}`, the ability slot 1 starts with per class.
+- `Main.start_run(class_id := "wizard")` loads the class row, sets `player.max_health` from `max_hp`, stores `class_damage` in `_class_damage` (default `100.0`), and rewrites `build.abilities[0]["ability_id"]` to the class opener. Existing one-argument calls keep working (wizard).
+- `Main._ready()` shows the hero select instead of starting immediately: instantiate `hero_select.tscn`, `bind(ClassRegistry.load_all("res://classes/classes.json"))`, connect `hero_chosen` to `start_run`, and free the screen once a hero is chosen. `Main.new()` (never added to the tree) must not require the screen, so the select lives in `_ready` only.
 
-- [ ] **Step 1: Write the failing test** — the screen exposes one button per class; choosing index 1 emits `cleric` exactly once; `Main.start_run("cleric")` leaves `build.abilities[0].ability_id == "mace"` and `player.max_health == 110.0`.
-- [ ] **Step 2: Run it and watch it fail.**
-- [ ] **Step 3: Implement** — the arena shows the select screen first; the run starts on choice.
+**Test — `game/tests/test_hero_select.gd`** (five functions; 208 + 5 = 213):
+
+```gdscript
+extends TestCase
+
+const SCREEN := preload("res://ui/hero_select.tscn")
+
+func _rows() -> Dictionary:
+	return ClassRegistry.load_all("res://classes/classes.json")
+
+func _screen() -> HeroSelect:
+	var screen: HeroSelect = SCREEN.instantiate()
+	return screen
+
+func test_the_screen_offers_one_row_per_class() -> void:
+	var screen := _screen()
+	screen.bind(_rows())
+	var rows: Node = screen.get_node("Rows")
+	assert_eq(rows.get_child_count(), 2, "wizard and cleric")
+	assert_eq(str((rows.get_child(0) as Button).text), "Wizard", "sorted by id")
+	assert_eq(str((rows.get_child(1) as Button).text), "Cleric", "the second row")
+	screen.free()
+
+func test_choosing_the_second_row_emits_the_cleric() -> void:
+	var screen := _screen()
+	screen.bind(_rows())
+	var seen: Array = []
+	screen.hero_chosen.connect(func(id: String) -> void: seen.append(id))
+	screen.choose(1)
+	assert_eq(seen, ["cleric"], "one signal, the right class")
+	screen.free()
+
+func test_an_out_of_range_choice_emits_nothing() -> void:
+	var screen := _screen()
+	screen.bind(_rows())
+	var seen: Array = []
+	screen.hero_chosen.connect(func(id: String) -> void: seen.append(id))
+	screen.choose(9)
+	assert_eq(seen.size(), 0, "nothing emitted")
+	screen.free()
+
+func test_the_cleric_starts_with_a_mace_and_110_health() -> void:
+	var main := Main.new()
+	main.start_run("cleric")
+	assert_eq(str(main.build.abilities[0]["ability_id"]), "mace", "the mace is slot one")
+	assert_almost_eq(main.player.max_health, 110.0, 0.001, "cleric health")
+	main.free()
+
+func test_the_wizard_still_starts_with_arcane_bolt() -> void:
+	var main := Main.new()
+	main.start_run("wizard")
+	assert_eq(str(main.build.abilities[0]["ability_id"]), "arcane_bolt", "the bolt is slot one")
+	assert_almost_eq(main.player.max_health, 90.0, 0.001, "wizard health")
+	main.free()
+```
+
+- [ ] **Step 1: Write the failing test** — as above; fails on the missing `hero_select.tscn`.
+- [ ] **Step 2: Run and watch it fail.**
+- [ ] **Step 3: Implement** — `hero_select.tscn` is a full-rect `Control` with a dim `ColorRect`, a centred `Title` label, and a `VBoxContainer` named `Rows` (centred, `theme_override_constants/separation = 12`); the script builds and connects the buttons in `bind`. In `game/scenes/main.gd`, change `func start_run() -> void:` to `func start_run(class_id: String = "wizard") -> void:`, and immediately inside, after the existing `if spawner != null: return` guard:
+
+```gdscript
+	var row := ClassRegistry.get_class_row(class_id)
+	if row.is_empty():
+		row = ClassRegistry.load_all("res://classes/classes.json").get(class_id, {})
+	_class_damage = float(row.get("class_damage", 100.0))
+```
+
+then after `player` is added and before `_sync_build_stats()`:
+
+```gdscript
+	player.set_max_health(float(row.get("max_hp", Wizard.BASE_HEALTH)))
+	var openers: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://classes/class_openers.json"))
+	build.abilities[0]["ability_id"] = str(openers.get(class_id, "arcane_bolt"))
+```
+
+`_sync_build_stats()` currently overwrites `max_health` from `Wizard.BASE_HEALTH`; change its health line to use the class base (`_class_base_health`, a new field set from the row in `start_run`, default `Wizard.BASE_HEALTH`) so the cleric keeps 110 after a stat sync. `_ready()` becomes: instantiate the select, bind it, connect `hero_chosen` to a small `_on_hero_chosen(id)` that frees the screen and calls `start_run(id)`. Do **not** call `start_run()` from `_ready` any more.
+
+Also: `Main.new()` in the tests is never added to the tree, so `_ready` does not run and `start_run` must work with no hero-select screen present.
 - [ ] **Step 4: Suite** — `TESTS 213 passed 0 failed`.
-- [ ] **Step 5: Commit** — `git commit -m "feat: choose a hero before the run starts"`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: choose a hero before the run starts"`
 
 ---
 
