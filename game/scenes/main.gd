@@ -55,6 +55,9 @@ var _class_heal_affinity := 1.0
 ## Hit points per second the hero restores while the run is live. Zero until a
 ## class row or a meta stat supplies a rate.
 var _regen := 0.0
+## Seconds left on the current barrier. Warding Light sets it from the row's
+## duration; at zero the shield it granted is spent.
+var _shield_time := 0.0
 var _hero_select: HeroSelect = null
 var _shop: Shop = null
 var mods: RunModifiers = null
@@ -163,6 +166,9 @@ func start_run(hero_id: String = "wizard") -> void:
 	scrolls = []
 	meta = MetaProgress.new()
 	meta.load_from(profile_path)
+	# Regen is HP per second and both sources are already in that unit, so the
+	# two are added directly rather than multiplied.
+	_regen = float(row.get("regen", 0.0)) + meta.bonus("Regen")
 	_catalogue = RunModifiers.load_catalogue(RunModifiers.CATALOGUE_PATH)
 	boss_defs = _load_boss_defs()
 	_rng.randomize()
@@ -557,6 +563,16 @@ func tick(delta: float) -> void:
 	spawner.tick(delta, kill_rate(), clock.paused, HpRamp.at(clock.time), player, _boss == null)
 	var movement := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	player.move(movement, minf(delta, RunClock.MAX_STEP))
+	# The class's regen rate credits in the same clamped step the movement uses,
+	# so a long frame cannot restore more than the clock advanced. A healed hero
+	# never passes `max_health`, which is what stops regen at the cap.
+	player.heal(_regen * minf(delta, RunClock.MAX_STEP))
+	# A barrier's shield lasts exactly its row's duration, then drops away.
+	if _shield_time > 0.0:
+		_shield_time -= delta
+		if _shield_time <= 0.0:
+			_shield_time = 0.0
+			player.shield = 0.0
 	if player.is_inside_tree():
 		rig.global_position = player.global_position
 		if not _rig_attached:

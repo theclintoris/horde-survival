@@ -10,6 +10,9 @@ const GROUND_Y := 0.0
 
 var health := BASE_HEALTH
 var max_health := BASE_HEALTH
+## Damage the hero can absorb before health is touched. A barrier grants it;
+## nothing here ticks it down, because `Main` owns its duration.
+var shield := 0.0
 var speed_multiplier := 1.0
 var arena_limit := 0.0
 ## Debuffs the hero is carrying, as ids a cleanse can answer ("burn", "poison",
@@ -69,10 +72,15 @@ func set_max_health(value: float) -> void:
 	health = clampf(health + value - max_health, 0.0, value)
 	max_health = value
 
+## Damage spends the shield before it reaches health, so a fully absorbed hit
+## leaves the hero untouched. The sheet is the first layer; reduction and armour
+## are applied by the caller, before this point.
 func take_damage(amount: float) -> void:
 	if health <= 0.0:
 		return
-	health = maxf(0.0, health - amount)
+	var soak := minf(shield, amount)
+	shield -= soak
+	health = maxf(0.0, health - (amount - soak))
 	_hurt_time = 0.18
 	if health == 0.0:
 		defeated.emit()
