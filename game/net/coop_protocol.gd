@@ -2,12 +2,17 @@ extends RefCounted
 class_name CoopProtocol
 
 # Wire protocol for the co-op slice. Everything on the wire is a Dictionary
-# that Snapshot encodes; `kind` is what the receiver switches on. Rows travel
-# as plain Arrays because a typed Array would not survive var_to_bytes as a
-# typed value anyway.
+# that Snapshot encodes; `kind` is what the receiver switches on.
 #
-# ROW INDICES ARE THE PROTOCOL. Appending a field at the end is safe; inserting
-# or reordering one silently reinterprets every peer's row, so don't.
+# Rows travel as plain Arrays because their indices are the contract: position
+# 4 is health on every peer, not "whichever field the sender appended". Appending
+# a field at the end is safe; inserting or reordering one silently reinterprets
+# every peer's row, so don't.
+#
+# Every message - state and the six non-state kinds alike - carries the host's
+# clock in `tick`. Snapshot.decode requires a numeric tick, so a tickless
+# message cannot be framed; the six non-state kinds frame exactly the way a
+# state does.
 #
 # Player row (13):
 #     0 id             1 class_id        2 x                3 z
