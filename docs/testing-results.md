@@ -42,7 +42,15 @@ One row per completed task: the cumulative passing count at that task's green HE
 | 34 | 2026-11-27 | `26e2bca` | 156 | 150 passed / 6 failed | 0 | run profile derives hp, speed, gold and bulwark reduction from the stack |
 | 35 | 2026-11-27 | `392ea44` | 163 | 156 passed / 7 failed | 1 | blink, last stand and echo hooks |
 | 36 | 2026-11-27 | `6eac6e8` | 171 | 163 passed / 8 failed | 1 | D62 Boss cannot extend Enemy (configure signature clash) - made RefCounted; hud show_boss renamed new_name for the shadow warning; spawner spawning guard above the interval |
+| 37 | 2026-11-27 | `0f89af7` | 179 | 171 passed / 8 failed | 0 | Task 13 four ability slots; ability_level became a property over abilities[0] so main/hud/tests kept working untouched |
+| 38 | 2026-11-27 | `f6e5503` | 190 | 185 passed / 5 failed | 0 | Task 14 hero-pool ability draft (fixed a wrong full-build rule: a full build can never be offered a new ability) |
+| 39 | 2026-11-27 | `f6e5503` | 190 | 185 passed / 5 failed | 0 | Task 15 replacement arithmetic: level travels at L - ceil(0.2L), imbues re-derived from the arriving level |
+| 40 | 2026-11-27 | `a145ace` | 196 | 190 passed / 6 failed | 1 | Task 16 draft actions: reroll/banish/lock/finalise + replacement cards + Apply routing |
+| 41 | 2026-11-27 | `f9f6393` | 204 | 196 passed / 8 failed | 0 | Task 17 cleric kit (nine rows, no Rally) plus the Healing helper |
+| 42 | 2026-11-27 | `364c627` | 208 | 204 passed / 4 failed | 0 | Task 18 class registry: wizard and cleric stat blocks plus three-slot innates; martyrs grip marked deferred |
+| 43 | 2026-11-27 | `d103f9b` | 213 | 208 passed / 5 failed | 0 | Task 19 hero select and class-aware start_run; two stale test expectations realigned to HANDOFF 5.10 (wizard 90 HP) and the new boot flow |
+| 44 | 2026-11-27 | `5e71b83` | 217 | 213 passed / 4 failed | 0 | Task 20 cleric weapon path; Zeal values are multiplicative (1.30) not additive (0.30) - RunModifiers.mult has no +1 base |
 
-**36 tasks logged, 171 passing tests at the latest HEAD, 65 defects surfaced.**
+**44 tasks logged, 217 passing tests at the latest HEAD, 66 defects surfaced.**
 
 ![Testing progress](testing-progress.png)
