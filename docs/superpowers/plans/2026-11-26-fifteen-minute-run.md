@@ -444,10 +444,16 @@ func test_share_and_lethal_hit() -> void:
 	foe.health = 4.0
 	var deaths := []
 	foe.died.connect(func(pos: Vector3) -> void: deaths.append(pos))
-	foe.take_damage(4.0, "Fire")
+	foe.take_damage(8.0, "Fire")
 	assert_eq(deaths.size(), 1, "a lethal hit kills even at half damage")
 	assert_almost_eq(foe.health, 0.0, 0.001, "health floored")
 	foe.free()
+	var spared := Enemy.new()
+	spared.make_elite("Fire")
+	spared.health = 4.0
+	spared.take_damage(4.0, "Fire")
+	assert_almost_eq(spared.health, 2.0, 0.001, "strict half damage")
+	spared.free()
 ```
 
 - [ ] **Step 2: Run it and watch it fail.**
@@ -469,9 +475,61 @@ func test_share_and_lethal_hit() -> void:
 - Event shape: `{"at": float, "kind": String, "payload": Dictionary}` with `kind ∈ {scroll, miniboss, boss, end}`.
 - `RunClock` gains `var events_fired: Array` and `func due_events(events: Array) -> Array` (events crossed since the last call).
 
-- [ ] **Step 1: Write the failing test** — the data file has **six** events at `180, 300, 360, 600, 720, 900`; `due_events` returns the 3:00 scroll exactly once when the clock crosses it and nothing on the next tick; a 15:00 clock crossing `900` fires `end` once; `RUN_END == 900.0`.
+- [ ] **Step 1: Write the failing test** — five tests in `game/tests/test_timeline.gd`:
+
+```gdscript
+extends TestCase
+
+const PATH := "res://run/timeline.json"
+
+func test_data_has_six_events() -> void:
+	var events := Timeline.load_events(PATH)
+	assert_eq(events.size(), 6, "six events")
+	var at := []
+	var kinds := []
+	for event in events:
+		at.append(event["at"])
+		kinds.append(event["kind"])
+	assert_eq(at, [180.0, 300.0, 360.0, 600.0, 720.0, 900.0], "times in order")
+	assert_eq(kinds, ["scroll", "miniboss", "scroll", "miniboss", "scroll", "boss"], "kinds in order")
+
+func test_a_scroll_fires_once_at_three_minutes() -> void:
+	var clock := RunClock.new()
+	var events := Timeline.load_events(PATH)
+	clock.advance(170.0)
+	assert_eq(clock.due_events(events).size(), 0, "nothing yet")
+	clock.advance(10.0)
+	var due := clock.due_events(events)
+	assert_eq(due.size(), 1, "one event")
+	assert_eq(due[0]["kind"], "scroll", "the scroll")
+	assert_eq(clock.due_events(events).size(), 0, "never twice")
+
+func test_a_long_jump_returns_every_crossed_event_in_order() -> void:
+	var clock := RunClock.new()
+	var events := Timeline.load_events(PATH)
+	clock.advance(610.0)
+	var due := clock.due_events(events)
+	assert_eq(due.size(), 4, "180, 300, 360 and 600 all crossed")
+	assert_almost_eq(due[0]["at"], 180.0, 0.001, "first crossed")
+	assert_almost_eq(due[3]["at"], 600.0, 0.001, "last crossed")
+
+func test_the_clock_stops_at_the_run_end() -> void:
+	assert_almost_eq(Timeline.RUN_END, 900.0, 0.001, "fifteen minutes")
+	var clock := RunClock.new()
+	clock.advance(899.0)
+	assert_almost_eq(clock.elapsed, 899.0, 0.01, "before the end")
+	clock.advance(5.0)
+	assert_almost_eq(clock.elapsed, 900.0, 0.001, "clamped at the end")
+	assert_true(clock.finished, "the run is over")
+
+func test_events_between_is_half_open() -> void:
+	var events := Timeline.load_events(PATH)
+	assert_eq(Timeline.events_between(events, 180.0, 360.0).size(), 2, "includes 180, excludes 360")
+	assert_eq(Timeline.events_between(events, 0.0, 180.0).size(), 0, "excludes the upper bound")
+```
+
 - [ ] **Step 2: Run it and watch it fail.**
-- [ ] **Step 3: Implement** — `timeline.json` carries the six events (scroll at 180/360/720, miniboss at 300/600, boss+end at 900), replacing `SLICE_END` with `RUN_END` in `run_clock.gd` and `main.gd`.
+- [ ] **Step 3: Implement** — `game/run/timeline.json` holds the six events in `{"at", "kind", "payload"}` shape (`scroll` at 180/360/720 with `payload: {"tier": 1}`, `miniboss` at 300/600 with `payload: {"tier": 2}`, `boss` at 900 with `payload: {}`). `Timeline.load_events` reads it with `FileAccess` and sorts by `at`; `Timeline.events_between(events, from_s, to_s)` returns `from_s < at <= to_s` in order. `RunClock` gains `var events_fired: Array`, `func due_events(events: Array) -> Array` returning every event with `from < at <= elapsed` that is not already in `events_fired` (then recording it), `var finished: bool` set when `elapsed` reaches `RUN_END`, and `RUN_END` replaces `SLICE_END` in both `run_clock.gd` and `main.gd`.
 - [ ] **Step 4: Suite** — `TESTS 139 passed 0 failed`.
 - [ ] **Step 5: Commit** — `git commit -m "feat: add the fifteen-minute timeline"`.
 
