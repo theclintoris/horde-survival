@@ -44,6 +44,7 @@ var blessing: Blessing = null
 var events: Array = []
 var scrolls: Array = []
 var meta: MetaProgress = null
+var kit_row := {}
 var profile_path := "user://meta.json"
 var _minibosses := 0
 var _boss_spawned := false
@@ -85,6 +86,7 @@ func start_run(class_id: String = "wizard") -> void:
 	scrolls = []
 	meta = MetaProgress.new()
 	meta.load_from(profile_path)
+	kit_row = {}
 	_last_event_at = 0.0
 	_minibosses = 0
 	_boss_spawned = false
@@ -105,11 +107,12 @@ func start_run(class_id: String = "wizard") -> void:
 	player.set_max_health(_class_base_health)
 	var openers: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://classes/class_openers.json"))
 	build.abilities[0]["ability_id"] = str(openers.get(class_id, "arcane_bolt"))
+	kit_row = ClassKit.row(class_id, str(build.abilities[0]["ability_id"]))
 	rig = RIG_SCENE.instantiate()
 	add_child(rig)
 	ability = Ability.new()
 	ability.definition = ClassKit.definition_for(class_id, str(build.abilities[0]["ability_id"]))
-	ability.cast_fired.connect(cast_at)
+	ability.cast_fired.connect(resolve_cast)
 	add_child(ability)
 	hud = HUD_SCENE.instantiate()
 	add_child(hud)
@@ -124,6 +127,39 @@ func apply_scroll(row: Dictionary) -> void:
 		if entry is Dictionary:
 			mods.add_entry(str(entry.get("kind", "")), float(entry.get("value", 0.0)))
 	ability.apply_modifiers(mods)
+
+func resolve_cast(origin: Vector3, target: Vector3, damage: float) -> void:
+	if _finished:
+		return
+	# The kit row and the AbilityDef are the same JSON row in a real run; a test
+	# can hand over a different row, so the row names the emitter when present.
+	var emitter := str(kit_row.get("emitter", ability.emitter_kind()))
+	match emitter:
+		"weapon":
+			# resolve_weapon reads the cast's damage from the ability, exactly as
+			# it was emitted; keep the direct call and the signal in agreement.
+			ability.last_damage = damage
+			var facing := target - origin
+			if facing.is_zero_approx():
+				facing = player.facing if player != null else Vector3.FORWARD
+			CombatWiring.resolve_weapon(ability, spawner.get_children(), mods, origin, facing)
+		"blessing":
+			blessing.apply(str(kit_row.get("id", "")), float(kit_row.get("duration", 0.0)),
+					blessing_entries(kit_row))
+		_:
+			cast_at(origin, target, damage)
+
+func blessing_entries(row: Dictionary) -> Array:
+	var entries: Array = []
+	if row.has("damage_bonus"):
+		entries.append({"kind": "damage_mult", "value": 1.0 + float(row["damage_bonus"])})
+	if row.has("cast_speed_bonus"):
+		entries.append({"kind": "cast_speed_mult", "value": 1.0 + float(row["cast_speed_bonus"])})
+	if row.has("speed_bonus"):
+		entries.append({"kind": "speed_mult", "value": 1.0 + float(row["speed_bonus"])})
+	if row.has("dodge_bonus"):
+		entries.append({"kind": "dodge_add", "value": float(row["dodge_bonus"])})
+	return entries
 
 func bank_gold() -> int:
 	var payout := meta.run_payout(_kills, 1.0 + build.stat_total("Bounty") / 100.0,
@@ -177,6 +213,7 @@ func tick(delta: float) -> void:
 	ability.level = build.ability_level
 	ability.origin = player.global_position if player.is_inside_tree() else player.position
 	ability.tick(delta, spawner.get_children())
+	blessing.tick(delta)
 
 func _finish(survived: bool) -> void:
 	if _finished:
