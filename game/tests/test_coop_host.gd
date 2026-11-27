@@ -1,0 +1,72 @@
+extends TestCase
+
+func _host() -> Main:
+	var main := Main.new()
+	main.profile_path = "user://test_meta_coop_host.json"
+	if FileAccess.file_exists(main.profile_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(main.profile_path))
+	main.start_run("wizard")
+	return main
+
+func test_a_second_body_is_spawned_and_registered() -> void:
+	var main := _host()
+	var guest: Wizard = main.spawn_guest_body(2, "cleric")
+	assert_true(guest != null, "guest body exists")
+	assert_eq(main.party.members.size(), 2, "two members")
+	assert_eq(main.party.member(2).wizard, guest, "registered")
+	assert_eq(main.members_alive(), 2, "both alive")
+	main.free()
+
+func test_each_body_carries_its_own_class_health() -> void:
+	var main := _host()
+	var guest: Wizard = main.spawn_guest_body(2, "cleric")
+	assert_almost_eq(guest.max_health, 110.0, 0.0001, "cleric max health")
+	# The wizard row's max_hp is 90, which `test_hero_select` already pins.
+	assert_almost_eq(main.player.max_health, 90.0, 0.0001, "wizard max health")
+	main.free()
+
+func test_enemies_target_the_nearest_living_body() -> void:
+	var main := _host()
+	var guest: Wizard = main.spawn_guest_body(2, "cleric")
+	var enemy := Enemy.new()
+	main.add_child(enemy)
+	enemy.position = Vector3(9.0, 0, 0)
+	main.player.position = Vector3(0, 0, 0)
+	guest.position = Vector3(10.0, 0, 0)
+	enemy.set_targets([main.player, guest])
+	enemy._pick_target()
+	assert_eq(enemy.target, guest, "chases the closer body")
+	main.free()
+
+func test_a_downed_body_is_skipped_by_targeting() -> void:
+	var main := _host()
+	var guest: Wizard = main.spawn_guest_body(2, "cleric")
+	main.party.on_defeated(2)
+	# Main zeroes a downed body's health when it applies a death (Task 9); the
+	# targeting rule only ever looks at health, so the fixture has to model that.
+	guest.health = 0.0
+	var enemy := Enemy.new()
+	main.add_child(enemy)
+	main.player.position = Vector3(0, 0, 0)
+	guest.position = Vector3(1.0, 0, 0)
+	enemy.set_targets([main.player, guest])
+	enemy._pick_target()
+	assert_eq(enemy.target, main.player, "downed body is not chased")
+	main.free()
+
+func test_the_spawn_ring_follows_the_centroid() -> void:
+	var main := _host()
+	var guest: Wizard = main.spawn_guest_body(2, "cleric")
+	# An off-tree Main measures local positions; the centroid reads the same.
+	main.player.position = Vector3(-10.0, 0, 0)
+	guest.position = Vector3(10.0, 0, 0)
+	assert_almost_eq(main.party.centroid().x, 0.0, 0.0001, "midpoint")
+	main.free()
+
+func test_a_drafted_card_reaches_only_the_picking_body() -> void:
+	var main := _host()
+	main.spawn_guest_body(2, "cleric")
+	main._apply_and_resume({"kind": "ability", "ability_id": "mend", "rarity": 0})
+	assert_true(main.build.level_of("mend") >= 1, "host took mend")
+	assert_eq(main.party.member(2).build.level_of("mend"), -1, "guest did not")
+	main.free()

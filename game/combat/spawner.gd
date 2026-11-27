@@ -43,16 +43,23 @@ func _next_element() -> String:
 	_element_index += 1
 	return element
 
-func tick(delta: float, kill_rate: float, paused: bool, hp_multiplier: float, target: Node3D, spawning: bool = true) -> int:
-	if not spawning or paused or enemy_scene == null or target == null:
+## Spawns around the party. `targets` accepts either the living roster the run
+## owns or one body, so the single-target callers from the solo slice keep
+## working; the ring and the straggler check use the roster's centroid.
+func tick(delta: float, kill_rate: float, paused: bool, hp_multiplier: float, targets: Variant, spawning: bool = true) -> int:
+	if not spawning or paused or enemy_scene == null:
 		return 0
+	var roster := _roster_of(targets)
+	if roster.is_empty():
+		return 0
+	var at := _centroid(roster)
 	_interval_left = maxf(0.0, _interval_left - minf(delta, 0.10))
 	if _interval_left > 0.0:
 		return 0
 	_interval_left = SPAWN_INTERVAL
 	var alive := get_child_count()
 	if player_relative_radius > 0.0 and alive == alive_cap and alive_cap > 0:
-		alive -= _retire_stragglers(target, spawn_count(kill_rate, SPAWN_INTERVAL))
+		alive -= _retire_stragglers(at, spawn_count(kill_rate, SPAWN_INTERVAL))
 	if not should_spawn(kill_rate, alive, SPAWN_INTERVAL):
 		return 0
 	var count: int = mini(spawn_count(kill_rate, SPAWN_INTERVAL), alive_cap - alive)
@@ -64,25 +71,56 @@ func tick(delta: float, kill_rate: float, paused: bool, hp_multiplier: float, ta
 		# The short circuit keeps the existing random stream when no elites can
 		# roll, so earlier minutes spawn exactly as they did before.
 		var elite := elite_chance > 0.0 and randf() < elite_chance
-		enemy.position = _spawn_position(target)
+		enemy.position = _spawn_position(at)
 		if elite:
 			enemy.make_elite(_next_element())
 			enemy.max_health *= hp_multiplier
 		else:
 			enemy.max_health = enemy.base_health * hp_multiplier
 		enemy.health = enemy.max_health
-		enemy.target = target
+		# The roster copy also makes the first target pick, so a freshly spawned
+		# enemy chases the nearest living player instead of standing still. A
+		# non-player body (the spawner's own tests use one) is handed the first
+		# roster entry so a single-target caller keeps its old `target`.
+		enemy.set_targets(roster)
+		if enemy.target == null:
+			enemy.target = roster[0]
 		enemy.died.connect(_on_enemy_died.bind(enemy))
 		add_child(enemy)
 		_spawned += 1
 	return count
 
-func _spawn_position(target: Node3D) -> Vector3:
+## Normalises the two accepted roster shapes into the list the spawner wants.
+func _roster_of(targets: Variant) -> Array[Node3D]:
+	var roster: Array[Node3D] = []
+	if targets is Array:
+		for node in targets:
+			if node is Node3D:
+				roster.append(node as Node3D)
+	elif targets is Node3D:
+		roster.append(targets as Node3D)
+	return roster
+
+## The middle of the living party. With one player this is that player, so the
+## solo ring is unchanged; with two it sits between them, which is where the
+## horde should come from.
+func _centroid(roster: Array[Node3D]) -> Vector3:
+	var total := Vector3.ZERO
+	var count := 0
+	for node in roster:
+		if node == null or not is_instance_valid(node):
+			continue
+		total += _position_of(node)
+		count += 1
+	if count == 0:
+		return arena_center
+	return total / float(count)
+
+func _spawn_position(at: Vector3) -> Vector3:
 	if player_relative_radius <= 0.0:
 		var angle := randf() * TAU
 		return arena_center + Vector3(cos(angle), 0.0, sin(angle)) * SPAWN_RADIUS
 
-	var at := _position_of(target)
 	var radius := randf_range(16.0, 22.0)
 	var angle := randf() * TAU
 	for i in 8:
@@ -93,8 +131,7 @@ func _spawn_position(target: Node3D) -> Vector3:
 		angle += TAU / 8.0
 	return at + (arena_center - at).normalized() * radius
 
-func _retire_stragglers(target: Node3D, quota: int) -> int:
-	var at := _position_of(target)
+func _retire_stragglers(at: Vector3, quota: int) -> int:
 	var retired := 0
 	for enemy: Node3D in get_children():
 		if retired >= quota:

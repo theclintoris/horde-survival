@@ -7,6 +7,9 @@ enum Archetype { BONE_RAIDER, BRAMBLE_HOUND, BRIAR_GUARD }
 
 const BASE_HEALTH := 30.0
 const FOLLOW_THROUGH := 0.26
+## How often a standing horde re-sorts itself. Looking twice a second is enough
+## to follow a party swap without paying for a sort on every physics frame.
+const RETARGET_SECONDS := 0.5
 const STATUS_COLORS := {
 	"burn": Color(0.95, 0.32, 0.08, 0.86),
 	"poison": Color(0.28, 0.67, 0.29, 0.87),
@@ -34,6 +37,10 @@ static var _marker_mesh: QuadMesh
 static var _marker_material: ShaderMaterial
 var health := BASE_HEALTH
 var target: Node3D = null
+## The bodies this enemy is allowed to choose from. The run refreshes it when a
+## member's alive state changes; an enemy that was handed a target directly (a
+## boss, or the single-target hit checks) keeps it because the list stays empty.
+var targets: Array[Node3D] = []
 var family := "undead"
 var is_elite := false
 var is_boss := false
@@ -43,6 +50,51 @@ var statuses: Array[String] = []
 var _effects: Dictionary = {}
 var _contact_cooldown := 0.0
 var _alive := true
+var _retarget_time := 0.0
+
+## The roster this enemy chases, copied so the run can rebuild its list without
+## pulling the ground out from under a moving enemy. The first pick is immediate
+## so a freshly spawned enemy is never targetless for a frame.
+func set_targets(list: Array[Node3D]) -> void:
+	targets.clear()
+	for node in list:
+		if node != null:
+			targets.append(node)
+	_retarget_time = 0.0
+	_pick_target()
+
+## Chooses the standing body closest to this enemy. Downed bodies stay in the
+## roster (they can be revived) but health zero means they are not a legal
+## target. An empty roster leaves a directly assigned target alone.
+func _pick_target() -> void:
+	if _retarget_time > 0.0:
+		return
+	if targets.is_empty():
+		return
+	_retarget_time = RETARGET_SECONDS
+	var best: Node3D = null
+	var best_gap := INF
+	for candidate in targets:
+		if not is_instance_valid(candidate):
+			continue
+		if not candidate is Wizard:
+			continue
+		var body := candidate as Wizard
+		if body.health <= 0.0:
+			continue
+		var gap := _place(self).distance_squared_to(_place(body))
+		if gap < best_gap:
+			best_gap = gap
+			best = body
+	# No legal body (an empty or all-downed roster) keeps the current target,
+	# which is how a directly assigned boss target survives a refresh.
+	if best != null:
+		target = best
+
+## A body's place on the meadow. A test builds its nodes outside the tree, where
+## `global_position` refuses to answer, so the local transform is the same value.
+func _place(node: Node3D) -> Vector3:
+	return node.global_position if node.is_inside_tree() else node.position
 
 func configure(kind: int) -> void:
 	archetype = kind
@@ -130,6 +182,8 @@ func _physics_process(delta: float) -> void:
 		var chill: Dictionary = _effects["chilled"][0]
 		speed *= 1.0 - float(chill["move_slow"])
 		attack_rate -= float(chill["attack_slow"])
+	_retarget_time = maxf(0.0, _retarget_time - step)
+	_pick_target()
 	if is_instance_valid(target):
 		_pursue(step, speed, attack_rate)
 	_update_pose(step)

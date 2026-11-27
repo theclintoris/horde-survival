@@ -31,6 +31,13 @@ var gem_view: GemView = null
 var build := BuildState.new()
 var draft := DraftActions.new()
 var player: Wizard
+## The players sharing this run. Member 0 is the local hero: `player`, `build`,
+## `draft`, `abilities` and `kit_row` stay aliases for that member, which is what
+## keeps every solo seam exactly where it was.
+var party: Party = null
+## The card-vote model for the run. It exists before the first level-up so a
+## co-op draft can be filled without the run waiting on a screen it never made.
+var session: SessionModel = null
 var kill_times: Array[float] = []
 var _finished := false
 var class_id := "wizard"
@@ -44,6 +51,9 @@ var rig: CameraRig
 var hud: Hud
 var _rig_attached := false
 var _pending_drafts := 0
+## The last alive count the enemy roster was refreshed for, so a death is one
+## retarget event rather than a per-frame walk over the horde.
+var _last_alive := -1
 var _card_view: CardScreen
 var _kills := 0
 var _debug_element_index := -1
@@ -143,18 +153,6 @@ func _on_hero_chosen(class_id: String) -> void:
 func start_run(hero_id: String = "wizard") -> void:
 	if spawner != null:
 		return
-	class_id = hero_id
-	var row := ClassRegistry.get_class_row(hero_id)
-	if row.is_empty():
-		row = ClassRegistry.load_all("res://classes/classes.json").get(hero_id, {})
-	_class_damage = float(row.get("class_damage", 100.0))
-	_class_base_health = float(row.get("max_hp", Wizard.BASE_HEALTH))
-	_class_heal_affinity = 1.0
-	# The affinity is the class's own innate, not a meta stat, so it is read once
-	# per run from the same row that supplies the health and the damage.
-	for innate in row.get("innates", []):
-		if innate is Dictionary and str(innate.get("effect", "")) == "heal_upgrade_mult":
-			_class_heal_affinity = float(innate.get("value", 1.0))
 	if player != null and player.rig != null:
 		player.rig.set_model(ActorVisual.Model.CLERIC if hero_id == "cleric"
 			else ActorVisual.Model.WIZARD)
@@ -164,7 +162,6 @@ func start_run(hero_id: String = "wizard") -> void:
 	gem_view = GemView.new()
 	add_child(gem_view)
 	gem_view.sync(gems.gems)
-	build = BuildState.new()
 	mods = RunModifiers.new()
 	hooks = RunHooks.new(mods)
 	blessing = Blessing.new()
@@ -172,6 +169,9 @@ func start_run(hero_id: String = "wizard") -> void:
 	scrolls = []
 	meta = MetaProgress.new()
 	meta.load_from(profile_path)
+	var row := ClassRegistry.get_class_row(hero_id)
+	if row.is_empty():
+		row = ClassRegistry.load_all("res://classes/classes.json").get(hero_id, {})
 	# Regen is HP per second and both sources are already in that unit, so the
 	# two are added directly rather than multiplied.
 	_regen = float(row.get("regen", 0.0)) + meta.bonus("Regen")
@@ -189,24 +189,31 @@ func start_run(hero_id: String = "wizard") -> void:
 	_finished = false
 	_pending_drafts = 0
 	_rig_attached = false
+	_last_alive = -1
 	spawner = Spawner.new()
 	spawner.enemy_scene = ENEMY_SCENE
 	spawner.player_relative_radius = SPAWN_RING
 	spawner.enemy_died.connect(on_enemy_died)
 	add_child(spawner)
-	player = WIZARD_SCENE.instantiate()
-	# The torus does the bounding; a hard wall here would stop the lap short.
-	player.arena_limit = 1000000.0
+	# One roster for the whole run. Member 0 is built exactly like a guest; the
+	# fields below are its aliases, so everything that reads `player`, `build`,
+	# `draft`, `abilities` or `kit_row` still means the local hero.
+	party = Party.new()
+	session = SessionModel.new()
+	var member := _build_member(0, hero_id)
+	party.add(member)
+	player = member.wizard
 	player.defeated.connect(_finish.bind(false))
 	add_child(player)
+	build = member.build
+	draft = member.draft
+	class_id = member.class_id
+	_class_damage = member.damage
+	_class_base_health = member.base_health
+	_class_heal_affinity = member.heal_mult
 	player.set_max_health(_class_base_health)
-	var openers: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://classes/class_openers.json"))
-	build.abilities[0]["ability_id"] = str(openers.get(hero_id, "arcane_bolt"))
-	for stat in meta.levels:
-		build.stats[stat] = meta.bonus(stat)
-	build.luck = int(build.stat_total("Luck"))
 	ability_pool = []
-	for entry in ClassKit.rows_for(hero_id):
+	for entry in ClassKit.rows_for(class_id):
 		if entry is Dictionary and str(entry.get("id", "")) != "":
 			ability_pool.append(str(entry["id"]))
 	rig = RIG_SCENE.instantiate()
@@ -218,20 +225,98 @@ func start_run(hero_id: String = "wizard") -> void:
 	_push_ability_line()
 	hud.restart_requested.connect(_restart)
 	_sync_build_stats()
+	_last_alive = members_alive()
 
-## Rebuilds the live ability instances from the build. An instance whose id did
-## not change is reused, so its cooldown and cast count survive a resync; a slot
-## that was replaced gets a fresh instance. `ability` stays the slot-0 alias the
-## rest of the run reads, and `kit_row` follows it, because a swapped-in Mend
-## would otherwise still resolve as the opener's weapon.
+## Builds one player's body, class numbers and starting build. The caller owns
+## adding the body to the scene and registering the member: `start_run` does that
+## for member 0 and `spawn_guest_body` for a second player.
+func _build_member(id: int, member_class: String) -> PartyMember:
+	var row := ClassRegistry.get_class_row(member_class)
+	if row.is_empty():
+		row = ClassRegistry.load_all("res://classes/classes.json").get(member_class, {})
+	var member := PartyMember.new()
+	member.id = id
+	member.class_id = member_class
+	member.damage = float(row.get("class_damage", 100.0))
+	member.base_health = float(row.get("max_hp", Wizard.BASE_HEALTH))
+	# The affinity is the class's own innate, not a meta stat, so each member
+	# reads it from the same row that supplies the health and the damage.
+	for innate in row.get("innates", []):
+		if innate is Dictionary and str(innate.get("effect", "")) == "heal_upgrade_mult":
+			member.heal_mult = float(innate.get("value", 1.0))
+	member.build = BuildState.new()
+	member.draft = DraftActions.new()
+	var openers: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://classes/class_openers.json"))
+	member.build.abilities[0]["ability_id"] = str(openers.get(member_class, "arcane_bolt"))
+	# Meta purchases belong to the person at this machine, so only member 0's
+	# build carries the profile; a guest runs on its class baseline for now.
+	if id == 0 and meta != null:
+		for stat in meta.levels:
+			member.build.stats[stat] = meta.bonus(stat)
+		member.build.luck = int(member.build.stat_total("Luck"))
+	member.wizard = WIZARD_SCENE.instantiate()
+	# The torus does the bounding; a hard wall here would stop the lap short.
+	member.wizard.arena_limit = 1000000.0
+	return member
+
+## The public builder the interface promises. It does not add or register the
+## body, so a caller that only wants a member (a future remote join) can use it.
+func make_member(id: int, member_class: String) -> PartyMember:
+	return _build_member(id, member_class)
+
+## Adds a second player's body just beside the host and registers it. The
+## meadow is flat, so the body is snapped to the ground plane.
+func spawn_guest_body(id: int, member_class: String) -> Wizard:
+	if party == null:
+		return null
+	var existing := party.member(id)
+	if existing != null:
+		return existing.wizard
+	var member := make_member(id, member_class)
+	if member == null or member.wizard == null:
+		return null
+	var guest := member.wizard
+	add_child(guest)
+	# A free-standing Main (tests) is not in a tree, where global coordinates
+	# refuse to answer; the local transform means the same thing there.
+	var host_at := player.global_position if player.is_inside_tree() else player.position
+	var at := Vector3(host_at.x + 1.5, 0.0, host_at.z)
+	if guest.is_inside_tree():
+		guest.global_position = at
+	else:
+		guest.position = at
+	party.add(member)
+	_sync_member(member)
+	_sync_build_stats_for(member)
+	_refresh_enemy_targets()
+	return guest
+
+func members_alive() -> int:
+	if party == null:
+		return 0
+	return party.alive_count()
+
+## Rebuilds member 0's live ability instances. Kept no-argument because every
+## solo seam calls it that way; any other member goes through `_sync_member`.
 func _sync_abilities() -> void:
+	if party == null or party.members.is_empty():
+		return
+	_sync_member(party.members[0])
+
+## Rebuilds one player's live ability instances from their build. An instance
+## whose id did not change is reused, so its cooldown and cast count survive a
+## resync; a slot that was replaced gets a fresh instance. Member 0 also feeds
+## the run's slot-0 aliases, because the solo seams still read those.
+func _sync_member(member: PartyMember) -> void:
+	if member == null or member.wizard == null or member.build == null:
+		return
 	var next: Array[Ability] = []
-	for i in build.abilities.size():
-		var entry: Dictionary = build.abilities[i]
-		var def := ClassKit.definition_for(class_id, str(entry.get("ability_id", "")))
+	for i in member.build.abilities.size():
+		var entry: Dictionary = member.build.abilities[i]
+		var def := ClassKit.definition_for(member.class_id, str(entry.get("ability_id", "")))
 		var who: Ability = null
-		if i < abilities.size() and is_instance_valid(abilities[i]):
-			var held := abilities[i]
+		if i < member.abilities.size() and is_instance_valid(member.abilities[i]):
+			var held := member.abilities[i] as Ability
 			if held.definition != null and held.definition.id == def.id:
 				who = held
 			else:
@@ -242,17 +327,20 @@ func _sync_abilities() -> void:
 		who.definition = def
 		who.level = int(entry.get("level", 1))
 		who.slot = i
-		who.origin = player.global_position if player.is_inside_tree() else player.position
+		who.origin = member.wizard.global_position if member.wizard.is_inside_tree() else member.wizard.position
 		# A reused instance keeps its one listener; a new one gets its own.
 		if who.cast_fired.get_connections().is_empty():
 			who.cast_fired.connect(_on_ability_cast.bind(who))
 		next.append(who)
-	for i in range(build.abilities.size(), abilities.size()):
-		if is_instance_valid(abilities[i]):
-			abilities[i].queue_free()
+	for i in range(member.build.abilities.size(), member.abilities.size()):
+		if is_instance_valid(member.abilities[i]):
+			(member.abilities[i] as Ability).queue_free()
+	member.abilities = next
+	if member.id != 0:
+		return
 	abilities = next
 	ability = abilities[0] if not abilities.is_empty() else null
-	kit_row = ClassKit.row(class_id, ability.definition.id) if ability != null else {}
+	kit_row = ClassKit.row(member.class_id, ability.definition.id) if ability != null else {}
 	# The HUD label follows the build, not the opener: a slot swapped by a card
 	# or a later ability added must refresh the line on the same sync.
 	_push_ability_line()
@@ -300,17 +388,43 @@ func apply_scroll(row: Dictionary) -> void:
 	ability.apply_modifiers(effective_mods())
 
 func _on_ability_cast(origin: Vector3, target: Vector3, damage: float, who: Ability) -> void:
+	if party != null:
+		for member in party.members:
+			if not member.abilities.has(who):
+				continue
+			# Member 0 keeps the exact old path: `kit_row` and the slot index are
+			# the seams the single-ability tests reach.
+			if member.id == 0:
+				resolve_cast(origin, target, damage, maxi(abilities.find(who), 0))
+			else:
+				resolve_cast_for(member, who, origin, target, damage)
+			return
 	resolve_cast(origin, target, damage, maxi(abilities.find(who), 0))
 
+## Member 0's cast entry point. The meaning is unchanged: slot `index` of the
+## local hero resolves through `kit_row` when it is slot 0.
 func resolve_cast(origin: Vector3, target: Vector3, damage: float, index: int = 0) -> void:
 	if _finished or abilities.is_empty():
 		return
 	var who: Ability = abilities[index] if index >= 0 and index < abilities.size() else ability
+	resolve_cast_for(_local_member(), who, origin, target, damage)
+
+func _local_member() -> PartyMember:
+	if party == null or party.members.is_empty():
+		return null
+	return party.members[0]
+
+## Resolves one player's cast. The emitter switch is the only part that ever
+## needed to know who cast: the kit row, the barrier, the nova's heal and the
+## projectile's caster all follow `member`.
+func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target: Vector3, damage: float) -> void:
+	if _finished or member == null or who == null or who.definition == null:
+		return
 	# The kit row and the AbilityDef are the same JSON row in a real run; a test
 	# can hand over a different row, so the row names the emitter when present.
-	# Slot 0 keeps using `kit_row`, which is the seam the single-ability tests
-	# reach; every other slot reads its own definition's row.
-	var row := kit_row if who == ability else ClassKit.row(class_id, who.definition.id)
+	# Slot 0 of member 0 keeps using `kit_row`; every other cast reads its own.
+	var local := member.id == 0 and who == ability
+	var row := kit_row if local else ClassKit.row(member.class_id, who.definition.id)
 	var emitter := str(row.get("emitter", who.emitter_kind()))
 	match emitter:
 		"weapon":
@@ -319,15 +433,16 @@ func resolve_cast(origin: Vector3, target: Vector3, damage: float, index: int = 
 			who.last_damage = damage
 			var facing := target - origin
 			if facing.is_zero_approx():
-				facing = player.facing if player != null else Vector3.FORWARD
+				var body := _body_of(member)
+				facing = body.facing if body != null else Vector3.FORWARD
 			CombatWiring.resolve_weapon(who, spawner.get_children(), mods, origin, facing)
 		"blessing":
 			blessing.apply(str(row.get("id", "")), float(row.get("duration", 0.0)),
 					blessing_entries(row))
 		"barrier":
-			# Warding Light is a self-cast: the shield lands on the hero and the
-			# ability's own row owns how long it lasts.
-			_cast_barrier(who.definition)
+			# Warding Light is a self-cast: the shield lands on the casting hero
+			# and the ability's own row owns how long it lasts.
+			_cast_barrier(who.definition, member)
 		"aura":
 			# Hymn of Renewal and Sanctuary stand where the cast happened. The
 			# firing ability's level rides along so a later pulse scales with it.
@@ -341,15 +456,45 @@ func resolve_cast(origin: Vector3, target: Vector3, damage: float, index: int = 
 			# The burst lands where the cast was aimed. A tick emits its own
 			# origin, but a direct call must not fall back to the last one.
 			who.origin = origin
-			_nova(who, damage)
+			_nova(who, damage, member)
 		_:
-			cast_at(origin, target, damage)
+			cast_at(origin, target, damage, _body_of(member))
+
+## The body a member acts through. A null member means the local hero, which is
+## what every no-argument seam passes.
+func _body_of(member: PartyMember) -> Wizard:
+	if member == null:
+		return player
+	return member.wizard
+
+## The bodies the horde may chase: only players still standing. A downed body
+## stays in the party (it can be revived) but is not a legal target, and it no
+## longer pulls the spawn ring toward a corpse.
+func _living_bodies() -> Array[Node3D]:
+	var bodies: Array[Node3D] = []
+	if party == null:
+		return bodies
+	for member in party.members:
+		if member.is_alive() and member.wizard != null:
+			bodies.append(member.wizard)
+	return bodies
+
+## Hands the current roster to every live enemy. Called when a member's alive
+## state changes rather than every frame, because an enemy only needs to look
+## again when the set of legal targets changed.
+func _refresh_enemy_targets() -> void:
+	if spawner == null:
+		return
+	var bodies := _living_bodies()
+	for child in spawner.get_children():
+		if child is Enemy:
+			(child as Enemy).set_targets(bodies)
 
 ## A nova is a burst around the caster: one hit on everything inside its radius,
 ## then whatever its kit row heals or cleanses lands on the hero. `damage` is
 ## the number `cast_fired` carried, so a targetless heal cast arrives as 0 and
 ## never wounds anyone; a direct call must pass the number it means.
-func _nova(ability: Ability, damage: float) -> void:
+func _nova(ability: Ability, damage: float, member: PartyMember = null) -> void:
 	if ability == null or ability.definition == null:
 		return
 	var def := ability.definition
@@ -359,21 +504,23 @@ func _nova(ability: Ability, damage: float) -> void:
 		for body in caught:
 			if body is Enemy:
 				CombatWiring.resolve_area(body, damage, "", "hit", effective_mods())
-	if player == null:
+	var caster := _body_of(member)
+	if caster == null:
 		return
 	if def.base_heal > 0.0:
-		player.heal(HealMath.landing(def, heal_mult(ability.level),
-				player.max_health - player.health, _in_own_zone(), 0))
+		caster.heal(HealMath.landing(def, heal_mult(ability.level, member),
+				caster.max_health - caster.health, _in_own_zone(member), 0))
 	if not def.cleanse.is_empty():
-		player.statuses.assign(Healing.cleanses(player.statuses))
+		caster.statuses.assign(Healing.cleanses(caster.statuses))
 
 ## Warding Light's shield: the stronger of what the hero already holds and the
 ## row's value, never a sum. A second cast refreshes the clock and re-tops the
 ## shield, so two overlapping barriers are one barrier.
-func _cast_barrier(def: AbilityDef) -> void:
-	if def == null or player == null:
+func _cast_barrier(def: AbilityDef, member: PartyMember = null) -> void:
+	var caster := _body_of(member)
+	if def == null or caster == null:
 		return
-	player.shield = maxf(player.shield, def.shield)
+	caster.shield = maxf(caster.shield, def.shield)
 	_shield_time = def.duration
 
 ## Aura records: one per ability id, so a re-cast refreshes the timer and the
@@ -496,8 +643,9 @@ func _sync_effect_visuals() -> void:
 
 ## Incoming damage is reduced by every live aura the hero stands in, clamped so
 ## overlapping ground can never make the hero untouchable.
-func _reduction() -> float:
-	if player == null:
+func _reduction(member: PartyMember = null) -> float:
+	var body := _body_of(member)
+	if body == null:
 		return 0.0
 	var total := 0.0
 	for id in auras:
@@ -505,7 +653,7 @@ func _reduction() -> float:
 		if float(aura.get("time_left", 0.0)) <= 0.0:
 			continue
 		var center: Vector3 = aura.get("center", Vector3.ZERO)
-		if Torus.wrap_point(player.position - center).length() > float(aura.get("radius", 0.0)):
+		if Torus.wrap_point(body.position - center).length() > float(aura.get("radius", 0.0)):
 			continue
 		total += float(aura.get("reduction", 0.0))
 	return clampf(total, 0.0, 0.5)
@@ -521,20 +669,21 @@ func _damage_taken(amount: float) -> void:
 ## Whether the hero stands in a friendly aura or rune. A zone heal lands in
 ## full; a targeted heal outside one takes the solo 50% rate (or misses when an
 ## ally is present). Containment is the same flat torus test `_reduction()` uses.
-func _in_own_zone() -> bool:
-	if player == null:
+func _in_own_zone(member: PartyMember = null) -> bool:
+	var body := _body_of(member)
+	if body == null:
 		return false
 	for id in auras:
 		var aura: Dictionary = auras[id]
 		if float(aura.get("time_left", 0.0)) <= 0.0:
 			continue
 		var center: Vector3 = aura.get("center", Vector3.ZERO)
-		if Torus.wrap_point(player.position - center).length() <= float(aura.get("radius", 0.0)):
+		if Torus.wrap_point(body.position - center).length() <= float(aura.get("radius", 0.0)):
 			return true
 	for rune in runes:
 		if not is_instance_valid(rune) or rune.expired():
 			continue
-		if Torus.wrap_point(player.position - rune.position).length() <= rune.radius:
+		if Torus.wrap_point(body.position - rune.position).length() <= rune.radius:
 			return true
 	return false
 
@@ -571,10 +720,13 @@ func effective_mods() -> RunModifiers:
 
 ## The heal-side curve in one number: the class's affinity, the firing ability's
 ## own level and every live heal scroll. `HealMath` owns the arithmetic; this
-## only feeds it. The level is a parameter because a heal drafted into a later
-## slot must scale off that slot, not off the opener.
-func heal_mult(level: int) -> float:
-	return HealMath.mult(_class_heal_affinity, level, effective_mods())
+## only feeds it. The member defaults to the local hero, so every no-argument
+## solo seam keeps its old number; a guest passes their own affinity.
+func heal_mult(level: int, member: PartyMember = null) -> float:
+	var affinity := _class_heal_affinity
+	if member != null:
+		affinity = member.heal_mult
+	return HealMath.mult(affinity, level, effective_mods())
 
 func handle_event(event: Dictionary) -> void:
 	match str(event.get("kind", "")):
@@ -713,7 +865,7 @@ func summon_boss(row: Dictionary) -> Node3D:
 		# A boss dropped at the arena centre is a straggler by the spawner's own
 		# rule and can be culled the moment the horde is at its cap; it arrives
 		# on the ring the horde uses instead.
-		boss.position = spawner._spawn_position(player)
+		boss.position = spawner._spawn_position(spawner._position_of(player))
 	boss.died.connect(_on_boss_died.bind(boss, bool(row.get("boss", false))))
 	_boss = boss
 	# The bar belongs to the final boss; a miniboss is summoned by the same
@@ -769,7 +921,13 @@ func tick(delta: float) -> void:
 
 	# The horde stops once the boss is alive. The fight is the boss's, and with
 	# spawning off the spawner's straggler cull cannot reach it either.
-	spawner.tick(delta, kill_rate(), clock.paused, HpRamp.at(clock.time), player, _boss == null)
+	# The ring still follows the living party, and a death changes who is a legal
+	# target, so the roster is refreshed on that edge rather than every frame.
+	var alive_now := members_alive()
+	if alive_now != _last_alive:
+		_last_alive = alive_now
+		_refresh_enemy_targets()
+	spawner.tick(delta, kill_rate(), clock.paused, HpRamp.at(clock.time), _living_bodies(), _boss == null)
 	# One clamped step for movement, regen and the shield clock: a long hitch
 	# frame must not buy extra movement or regen, and must not expire a barrier
 	# before the clock has actually spent its duration.
@@ -807,24 +965,32 @@ func tick(delta: float) -> void:
 	if gem_view != null:
 		gem_view.sync(gems.gems)
 
-	# Every slot ticks, and a cast is only wanted when its own rule agrees. The
-	# context is what lets the heal rules see the missing health and what the
-	# cast *would* land; the trigger compares the gap against that potential, so
-	# a heal is not spent on a gap smaller than the heal it would restore.
-	for who in abilities:
-		who.origin = player.global_position if player.is_inside_tree() else player.position
-		if who.definition != null:
-			var level := build.level_of(who.definition.id)
-			if level > 0:
-				who.level = level
-		who.apply_modifiers(effective_mods())
-		var missing := player.max_health - player.health
-		var context := {
-			"missing_hp": missing,
-			"landing_heal": HealMath.potential(who.definition, heal_mult(who.level),
-					_in_own_zone(), 0) if who.definition != null else 0.0,
-		}
-		who.tick(delta, spawner.get_children(), context)
+	# Every member's slots tick, and a cast is only wanted when that slot's own
+	# rule agrees. The context is that member's missing health and what their
+	# cast *would* land; the trigger then compares the gap against that
+	# potential, so a heal is not spent on a gap smaller than the heal itself.
+	if party != null:
+		for member in party.members:
+			var body := member.wizard
+			if body == null or not member.is_alive():
+				continue
+			for slot in member.abilities:
+				var who := slot as Ability
+				if who == null:
+					continue
+				who.origin = body.global_position if body.is_inside_tree() else body.position
+				if who.definition != null:
+					var level := member.build.level_of(who.definition.id)
+					if level > 0:
+						who.level = level
+				who.apply_modifiers(effective_mods())
+				var missing := body.max_health - body.health
+				var context := {
+					"missing_hp": missing,
+					"landing_heal": HealMath.potential(who.definition, heal_mult(who.level, member),
+							_in_own_zone(member), 0) if who.definition != null else 0.0,
+				}
+				who.tick(delta, spawner.get_children(), context)
 	blessing.tick(delta)
 	# The bar follows the fight: one tick of the boss's own health. An Enemy
 	# keeps `health`/`max_health`, not the definition's `hp_fraction`.
@@ -1012,27 +1178,50 @@ func _apply_and_resume(card: Dictionary) -> void:
 		if is_inside_tree():
 			get_tree().paused = false
 
+## Applies member 0's build stats. No-argument because every solo seam calls it
+## that way; a guest goes through `_sync_build_stats_for`.
 func _sync_build_stats() -> void:
-	player.speed_multiplier = 1.0 + build.stat_total("Move Speed") / 100.0
-	player.set_max_health(_class_base_health * (1.0 + build.stat_total("Max HP") / 100.0))
-	for who in abilities:
-		who.cast_speed_multiplier = 1.0 + build.stat_total("Cast Speed") / 100.0
-		who.character_dps = DamageModel.char_dps(WIZARD_DAMAGE)
-		who.damage_bonus = build.stat_total("Damage") / 100.0
-		who.crit_chance = BASE_CRIT_CHANCE + build.stat_total("Critical Chance") / 100.0
-		who.crit_damage = build.stat_total("Critical Damage") / 100.0
+	if party == null or party.members.is_empty():
+		return
+	_sync_build_stats_for(party.members[0])
 
-func cast_at(origin: Vector3, target: Vector3, damage: float) -> void:
+## Applies one member's build stats to that member's body and live abilities.
+## The character DPS uses the member's own class damage, so a cleric's kit does
+## not borrow the wizard's number.
+func _sync_build_stats_for(member: PartyMember) -> void:
+	if member == null or member.wizard == null or member.build == null:
+		return
+	var body := member.wizard
+	var stats_build := member.build
+	body.speed_multiplier = 1.0 + stats_build.stat_total("Move Speed") / 100.0
+	body.set_max_health(member.base_health * (1.0 + stats_build.stat_total("Max HP") / 100.0))
+	for slot in member.abilities:
+		var who := slot as Ability
+		if who == null:
+			continue
+		who.cast_speed_multiplier = 1.0 + stats_build.stat_total("Cast Speed") / 100.0
+		who.character_dps = DamageModel.char_dps(member.damage)
+		who.damage_bonus = stats_build.stat_total("Damage") / 100.0
+		who.crit_chance = BASE_CRIT_CHANCE + stats_build.stat_total("Critical Chance") / 100.0
+		who.crit_damage = stats_build.stat_total("Critical Damage") / 100.0
+
+## Fires a bolt from `origin` toward `target` on behalf of `caster`. The element
+## is member 0's imbue for this slice: the run has one card deck, so a guest's
+## casts inherit the host's element until per-member imbues land.
+func cast_at(origin: Vector3, target: Vector3, damage: float, caster: Wizard = null) -> void:
 	if _finished:
+		return
+	var body := caster if caster != null else player
+	if body == null:
 		return
 	var element := build.imbue
 	var start := origin + Vector3.UP * BOLT_HEIGHT
 	var aim := target + Vector3.UP * BOLT_HEIGHT
 	if start.is_equal_approx(aim):
-		aim += player.facing
+		aim += body.facing
 	var projectile := _spawn_bolt(start, aim, damage, element)
 	projectile.hit.connect(_on_bolt_hit.bind(damage, element))
-	player.cast_at(target - origin)
+	body.cast_at(target - origin)
 
 func _on_bolt_hit(victim: Enemy, impact: Vector3, damage: float, element: String) -> void:
 	if _finished:
