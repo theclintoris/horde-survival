@@ -36,13 +36,13 @@ func level_of(id: String) -> int:
 func is_full() -> bool:
 	return abilities.size() >= slots
 
-func add_ability(id: String) -> int:
+func add_ability(id: String, level := 1) -> int:
 	var held := slot_of(id)
 	if held >= 0:
 		return held
 	if is_full():
 		return -1
-	abilities.append({"ability_id": id, "level": 1, "imbue": "", "second_imbue": ""})
+	abilities.append({"ability_id": id, "level": maxi(1, level), "imbue": "", "second_imbue": ""})
 	return abilities.size() - 1
 
 func finalise() -> void:
@@ -55,12 +55,14 @@ func apply(card: Dictionary) -> void:
 			var slot := slot_of(id)
 			if slot < 0:
 				var replaces := str(card.get("replaces", ""))
-				if replaces != "" and slot_of(replaces) >= 0:
-					replace_ability(replaces, id, level_of(replaces))
-				else:
+				if replaces != "":
+					if slot_of(replaces) >= 0:
+						replace_ability(replaces, id, level_of(replaces))
+				elif not finalised:
 					# A new-ability card (CardDeck marks these with an empty
-					# `replaces`) takes the next free slot.
-					add_ability(id)
+					# `replaces`) takes the next free slot at its rolled level,
+					# the same one the card face prints.
+					add_ability(id, int(card.get("new_level", 1)))
 				return
 			var level := int(abilities[slot]["level"])
 			if card.has("new_level"):

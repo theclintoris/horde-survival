@@ -66,3 +66,30 @@ func test_a_picked_ability_card_becomes_live() -> void:
 	main._apply_and_resume({"kind": "ability", "ability_id": "mend"})
 	assert_eq(main.abilities.size(), 2, "the picked card is instantiated")
 	main.free()
+
+func test_a_new_ability_card_starts_at_its_rolled_level() -> void:
+	var main := _main()
+	var rarity := 1
+	var rolled := Rarity.ability_levels(rarity)
+	assert_true(rolled > 1, "the rarity rolls above level 1")
+	# The shape CardDeck._ability_offer builds for a brand-new ability.
+	var card := {
+		"id": "ability_mend",
+		"kind": "ability",
+		"ability_id": "mend",
+		"rarity": rarity,
+		"replaces": "",
+		"new_level": rolled,
+		"levels_gained": rolled,
+	}
+	main._apply_and_resume(card)
+	assert_eq(main.abilities.size(), 2, "the picked card is instantiated")
+	assert_eq(main.abilities[1].definition.id, "mend", "the instance is the card's ability")
+	assert_eq(main.build.level_of("mend"), rolled, "starts at its rolled level")
+	assert_eq(main.abilities[1].level, rolled, "and the live instance carries it")
+	# A finalised build refuses a new slot, exactly as `replace_ability` does.
+	main.build.finalise()
+	main._apply_and_resume({"kind": "ability", "ability_id": "zeal", "replaces": ""})
+	assert_eq(main.build.slot_of("zeal"), -1, "a finalised build refuses a new slot")
+	assert_eq(main.abilities.size(), 2, "and no instance appears")
+	main.free()
