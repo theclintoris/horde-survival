@@ -39,6 +39,34 @@ func _link_button(path: String, handler: Callable) -> void:
 	if not button.pressed.is_connected(handler):
 		button.pressed.connect(handler)
 
+func bind_scrolls(rows: Array, on_pick: Callable) -> void:
+	# A scroll is not a card: a catalogue row has no `stat`, `base` or `rarity`,
+	# so CardText.face would print `+0%` and the card model's auto-pick would
+	# emit an empty pick. The screen's shell is reused without a model, which
+	# also leaves `_process` and `_update_countdown` with nothing to tick.
+	var actions: Control = get_node("Actions")
+	actions.hide()
+	var countdown: Control = get_node("Countdown")
+	countdown.hide()
+	var title: Label = get_node("Title")
+	title.text = "Choose a scroll"
+	var box: HBoxContainer = get_node("Offers")
+	for child in box.get_children():
+		box.remove_child(child)
+		child.queue_free()
+	for i in rows.size():
+		var row: Dictionary = rows[i]
+		var button := Button.new()
+		button.text = "%s - %s %s" % [
+			str(row.get("name", "")),
+			str(row.get("kind", "")),
+			CardText.fmt(float(row.get("value", 0.0))),
+		]
+		box.add_child(button)
+		button.pressed.connect(on_pick.bind(i))
+		if i == 0 and button.is_inside_tree():
+			button.grab_focus()
+
 func _build_offers() -> void:
 	var box: HBoxContainer = get_node("Offers")
 	for child in box.get_children():

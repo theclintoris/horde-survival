@@ -202,6 +202,7 @@ func handle_event(event: Dictionary) -> void:
 		"scroll":
 			var payload: Dictionary = event.get("payload", {})
 			offer_scroll(int(payload.get("tier", 1)))
+			_show_scroll_offer()
 		"miniboss":
 			_boss_spawned = true
 			summon_boss(_miniboss_row(event))
@@ -249,6 +250,29 @@ func pick_scroll(index: int) -> bool:
 	_offers = []
 	return true
 
+func _show_scroll_offer() -> void:
+	# The screen pauses the world while it is up (process_mode = 3), and a run
+	# torn down outside the scene tree (a test driving Main directly) has no
+	# tree to pause, so the presence of the tree is checked, not assumed.
+	if _finished or _offers.is_empty() or not is_inside_tree():
+		return
+	if is_instance_valid(_card_view):
+		_card_view.queue_free()
+	_card_view = CARD_SCREEN_SCENE.instantiate()
+	add_child(_card_view)
+	_card_view.bind_scrolls(_offers, _on_scroll_picked)
+	clock.pause()
+	get_tree().paused = true
+
+func _on_scroll_picked(index: int) -> void:
+	pick_scroll(index)
+	if is_instance_valid(_card_view):
+		_card_view.queue_free()
+		_card_view = null
+	clock.resume()
+	if is_inside_tree():
+		get_tree().paused = false
+
 func summon_boss(row: Dictionary) -> Node3D:
 	if spawner == null or row.is_empty():
 		return null
@@ -266,6 +290,10 @@ func summon_boss(row: Dictionary) -> Node3D:
 		boss.position = spawner._spawn_position(player)
 	boss.died.connect(_on_boss_died.bind(boss, bool(row.get("boss", false))))
 	_boss = boss
+	# The bar belongs to the final boss; a miniboss is summoned by the same
+	# node but is not the run's ending, so it gets no bar of its own.
+	if bool(row.get("boss", false)) and is_instance_valid(hud):
+		hud.show_boss(str(row.get("name", "")), 1.0)
 	return boss
 
 func _on_boss_died(_position: Vector3, who: Node3D, is_final: bool) -> void:
@@ -275,6 +303,8 @@ func _on_boss_died(_position: Vector3, who: Node3D, is_final: bool) -> void:
 		_boss = null
 	if is_final:
 		_boss_killed = true
+		if is_instance_valid(hud):
+			hud.hide_boss()
 		_finish(true)
 	else:
 		_minibosses += 1
@@ -325,6 +355,13 @@ func tick(delta: float) -> void:
 	ability.apply_modifiers(effective_mods())
 	ability.tick(delta, spawner.get_children())
 	blessing.tick(delta)
+	# The bar follows the fight: one tick of the boss's own health. An Enemy
+	# keeps `health`/`max_health`, not the definition's `hp_fraction`.
+	if is_instance_valid(_boss) and is_instance_valid(hud):
+		var boss := _boss as Enemy
+		if boss != null:
+			hud.show_boss(boss.boss_name,
+					clampf(boss.health / maxf(boss.max_health, 1.0), 0.0, 1.0))
 
 func _finish(survived: bool) -> void:
 	if _finished:

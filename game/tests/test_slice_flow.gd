@@ -28,6 +28,8 @@ func test_the_clock_stops_at_fifteen_minutes() -> void:
 	main.clock.time = Timeline.RUN_END - 0.05
 	main.tick(0.10)
 	main.tick(0.10)
+	if is_instance_valid(main._card_view):
+		main._on_scroll_picked(0)
 	assert_eq(finished[0], 0, "the clock alone does not end the run")
 	assert_eq(main.clock.time, Timeline.RUN_END, "the clock stays at 15:00")
 	assert_true(main._boss != null, "the 15:00 boss is on the field")
