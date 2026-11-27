@@ -1166,17 +1166,135 @@ func replace_ability(replaces: String, id: String, level: int) -> int:
 
 **Files:**
 - Create: `game/ui/draft_actions.gd`
-- Modify: `game/ui/card_screen.gd`, `game/ui/card_screen_model.gd`, `game/scenes/main.gd`
+- Modify: `game/ui/card_screen.gd`, `game/ui/card_screen.tscn`, `game/cards/card_deck.gd`, `game/progress/build_state.gd`, `game/scenes/main.gd`
 - Test: `game/tests/test_draft_actions.gd`
 
 **Interfaces:**
-- Produces: `class_name DraftActions`; `func bind(reroll: int, banish: int, lock: int) -> void`; `func can(kind: String) -> bool`; `func spend(kind: String) -> bool`; `func banish_id(id: String) -> void`; `func locked_offers() -> Array`; `func set_locked(offers: Array) -> void`; `func finalise(build: BuildState) -> void`.
+- `class_name DraftActions extends RefCounted`. Charges are **per run**; `bind(reroll, banish, lock)` sets them (never below zero). `can(kind)` is true only while `kind` has a charge left and is one of `"reroll"`, `"banish"`, `"lock"`. `spend(kind)` returns false when `can` is false and never lets a charge go negative. `banish_id(id)` records the id in this run's banish set and `is_banished(id)` reads it. `set_locked(offers)` stores a **deep copy**; `locked_offers()` returns it; `take_locked()` returns it and clears it, so a lock is spent by the level-up that uses it. `finalise(build)` calls `build.finalise()`.
+- `CardDeck._ability_offer` gains the two missing draft shapes: **with a free slot** a new ability or an upgrade (coin flip); **with all four slots taken and the build not finalised**, a **replacement** card `{"kind": "ability", "ability_id": <unowned id>, "replaces": <held id>, "new_level": arriving level}` built with Task 15's arithmetic; **once finalised**, no replacement is ever offered — only upgrades. Replacements win the coin flip against upgrades half the time.
+- `BuildState.apply` routes a replacement: when the card's `ability_id` is not held and `replaces` is held, it calls `replace_ability(replaces, ability_id, level_of(replaces))` instead of falling through to the early return.
+- `CardScreen` gains four buttons — `Reroll`, `Banish`, `Lock`, `Finalise` — under an `Actions` node, and signals `reroll_requested`, `banish_requested`, `lock_requested`, `finalise_requested`. It tracks `hovered_index` (updated by each card view's `mouse_entered`) so Banish knows which card is being pointed at. Buttons are connected lazily inside `bind()` (the scene's `_ready` does not fire in the harness), each guarded by `is_connected`.
+- `Main` owns `var draft := DraftActions.new()`, binds it from the meta stats at `_ready` (`1 + int(build.stat_total("Reroll"))`, likewise `Banish` and `Lock`), and handles the four signals: reroll re-rolls the current model, banish removes `hovered_index`'s id and re-opens, lock stores the offers for the next level-up, finalise calls `draft.finalise(build)`. `open_level_up` uses `draft.take_locked()` when it holds offers, and passes `build.as_context()` (which now carries `finalised`) into `CardDeck.offers`.
 
-- [ ] **Step 1: Write the failing test** — a charge decrements and then refuses; banish removes that id from this run's pool; lock stores three offers and hands them back on the next level-up; finalise sets `build.finalised` and the card screen then hides the replacement row.
+**Test — `game/tests/test_draft_actions.gd`** (six functions; 190 + 6 = 196):
+
+```gdscript
+extends TestCase
+
+func test_a_charge_is_spent_once_then_refused() -> void:
+	var draft := DraftActions.new()
+	draft.bind(2, 1, 1)
+	assert_eq(draft.can("reroll"), true, "two charges")
+	assert_eq(draft.spend("reroll"), true, "first")
+	assert_eq(draft.spend("reroll"), true, "second")
+	assert_eq(draft.spend("reroll"), false, "third refused")
+	assert_eq(draft.can("reroll"), false, "none left")
+	assert_eq(draft.can("banish"), true, "banish untouched")
+
+func test_a_spend_never_goes_negative() -> void:
+	var draft := DraftActions.new()
+	draft.bind(0, 0, 0)
+	assert_eq(draft.spend("banish"), false, "refused")
+	assert_eq(draft.spend("lock"), false, "refused")
+	assert_eq(draft.can("nonsense"), false, "unknown kinds have no charge")
+	assert_eq(draft.spend("nonsense"), false, "and cannot be spent")
+
+func test_banish_records_the_id_for_the_run() -> void:
+	var draft := DraftActions.new()
+	draft.bind(0, 1, 0)
+	assert_eq(draft.is_banished("stat_Damage"), false, "not yet")
+	assert_eq(draft.spend("banish"), true, "spent")
+	draft.banish_id("stat_Damage")
+	assert_eq(draft.is_banished("stat_Damage"), true, "recorded")
+	assert_eq(draft.is_banished("stat_Max HP"), false, "only that id")
+
+func test_a_lock_hands_back_a_copy_once() -> void:
+	var draft := DraftActions.new()
+	draft.bind(0, 0, 1)
+	var offers: Array[Dictionary] = [{"id": "a"}, {"id": "b"}, {"id": "c"}]
+	draft.set_locked(offers)
+	offers[0]["id"] = "mutated"
+	assert_eq(str(draft.locked_offers()[0]["id"]), "a", "stored a copy")
+	var taken := draft.take_locked()
+	assert_eq(taken.size(), 3, "three offers")
+	assert_eq(draft.locked_offers().size(), 0, "the lock is spent")
+
+func test_finalise_flips_the_build() -> void:
+	var draft := DraftActions.new()
+	var build := BuildState.new()
+	assert_eq(build.finalised, false, "open")
+	draft.finalise(build)
+	assert_eq(build.finalised, true, "closed")
+
+func test_a_finalised_build_is_never_offered_a_replacement() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 23
+	var build := BuildState.new()
+	build.add_ability("zap")
+	build.add_ability("heal")
+	build.add_ability("guard")
+	var pool := ["arcane_bolt", "zap", "heal", "guard", "nova"]
+	var offers := CardDeck.offers(build.as_context(), rng, ["hit"], pool)
+	for card in offers:
+		if str(card.get("kind", "")) == "ability":
+			assert_eq(str(card["replaces"]), "arcane_bolt", "only an upgrade names what it replaces")
+	build.finalise()
+	offers = CardDeck.offers(build.as_context(), rng, ["hit"], pool)
+	for card in offers:
+		if str(card.get("kind", "")) == "ability":
+			assert_true(str(card["ability_id"]) != "nova", "a finalised build is never handed a new ability")
+```
+
+- [ ] **Step 1: Write the failing test** — `game/tests/test_draft_actions.gd` exactly as above; it fails because `DraftActions` does not exist.
 - [ ] **Step 2: Run it and watch it fail.**
-- [ ] **Step 3: Implement** — charges are per run; the card screen shows three buttons (`Reroll`, `Banish`, `Lock`) plus `Finalise build`.
+- [ ] **Step 3: Implement** — create `game/ui/draft_actions.gd`:
+
+```gdscript
+extends RefCounted
+class_name DraftActions
+
+const KINDS := ["reroll", "banish", "lock"]
+
+var _charges := {"reroll": 0, "banish": 0, "lock": 0}
+var _banished := {}
+var _locked: Array = []
+
+func bind(reroll: int, banish: int, lock: int) -> void:
+	_charges = {"reroll": maxi(0, reroll), "banish": maxi(0, banish), "lock": maxi(0, lock)}
+
+func can(kind: String) -> bool:
+	return KINDS.has(kind) and int(_charges.get(kind, 0)) > 0
+
+func spend(kind: String) -> bool:
+	if not can(kind):
+		return false
+	_charges[kind] = int(_charges[kind]) - 1
+	return true
+
+func banish_id(id: String) -> void:
+	_banished[id] = true
+
+func is_banished(id: String) -> bool:
+	return _banished.has(id)
+
+func set_locked(offers: Array) -> void:
+	_locked = offers.duplicate(true)
+
+func locked_offers() -> Array:
+	return _locked
+
+func take_locked() -> Array:
+	var taken := _locked
+	_locked = []
+	return taken
+
+func finalise(build: BuildState) -> void:
+	build.finalise()
+```
+
+Then the deck and build changes from the Interfaces, the four buttons and signals in `game/ui/card_screen.tscn` / `.gd`, and the `Main` wiring. `card_screen.tscn` needs an `Actions` `HBoxContainer` anchored below the countdown, with `Reroll`, `Banish`, `Lock`, `Finalise` buttons (`button.text` set in the scene, all `mouse_filter = 0`). `_build_offers` connects every card view's `mouse_entered` to `_on_hover.bind(i)`.
 - [ ] **Step 4: Suite** — `TESTS 196 passed 0 failed`.
-- [ ] **Step 5: Commit** — `git commit -m "feat: add reroll, banish, lock and finalise to the draft"`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: add reroll, banish, lock and finalise to the draft"`
 
 ---
 
