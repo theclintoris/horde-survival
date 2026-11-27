@@ -54,7 +54,9 @@ One row per completed task: the cumulative passing count at that task's green HE
 | 46 | 2026-11-27 | `1eb1d12` | 226 | 222 passed / 4 failed | 2 | Task 22 shop: 20 rows 16 live; two follow-ups (Lock/Reroll/Banish moved to tier A, Rows wrapped in a ScrollContainer) |
 | 47 | 2026-11-27 | `895828b` | 232 | 226 passed / 6 failed | 4 | Task 23 wiring: ClassKit, scrolls, timeline events, gold banking; four brief defects stopped it once (stale timeline test, non-hermetic gold test, unfreed Main, name key)
 48,2026-11-27,012af24,234,232,2,3,Task 23b emitter dispatch: weapon swings without a projectile |
+| 49 | 2026-11-27 | `107e667` | 240 | 234 passed / 6 failed | 6 | Task 24 arena: wizard kit, blessing merge, scroll offers and picks, miniboss/boss summons, boss owns the ending; the horde stops while the boss lives
+50,2026-11-27,0df6b32,242,240,2,2,Task 24b visible offer: scroll picker reuses the card screen shell |
 
-**47 tasks logged, 232 passing tests at the latest HEAD, 72 defects surfaced.**
+**48 tasks logged, 240 passing tests at the latest HEAD, 78 defects surfaced.**
 
 ![Testing progress](testing-progress.png)
