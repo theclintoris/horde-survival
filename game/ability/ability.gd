@@ -19,16 +19,27 @@ var crit_damage := 0.0
 var _cooldown := 0.0
 var _rng := RandomNumberGenerator.new()
 
-func tick(delta: float, enemies: Array) -> void:
+func tick(delta: float, enemies: Array, context: Dictionary = {}) -> void:
 	_cooldown = maxf(0.0, _cooldown - minf(delta, 0.10))
 	if _cooldown > 0.0:
 		return
 	var target := _nearest(enemies)
-	if target == null:
+	var probe := {
+		"enemy_in_range": target != null,
+		"missing_hp": float(context.get("missing_hp", 0.0)),
+		"landing_heal": float(context.get("landing_heal", 0.0)),
+	}
+	if not CastRules.wants(definition, true, probe):
 		return
 	var step := cadence(definition.cadence)
-	_cooldown = step
+	_cooldown = maxf(step, definition.duration) if definition.cadence <= 0.0 else step
 	casts += 1
+	if target == null:
+		# A persistent effect or a heal: it happens where the caster stands.
+		last_target = origin
+		last_damage = 0.0
+		cast_fired.emit(origin, origin, 0.0)
+		return
 	last_target = _position_of(target)
 	var base := DamageModel.ability_base(definition.base_1, level)
 	last_damage = DamageModel.hit(character_dps, step, base, damage_bonus, 0.0)
