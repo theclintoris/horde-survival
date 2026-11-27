@@ -696,16 +696,127 @@ func test_a_hold_restarts_from_zero_after_an_interrupt() -> void:
 
 **Files:**
 - Create: `game/run/boss_defs.json`, `game/run/boss.gd`
-- Modify: `game/combat/enemy.gd`, `game/combat/spawner.gd`, `game/scenes/main.gd`, `game/ui/hud.gd`
+- Modify: `game/combat/enemy.gd`, `game/combat/spawner.gd`, `game/scenes/combat_wiring.gd`, `game/ui/hud.gd`, `game/ui/hud.tscn`
 - Test: `game/tests/test_boss.gd`
 
 **Interfaces:**
-- Produces: `class_name Boss`; `func configure(def: Dictionary) -> void`; `func phase() -> int` (1, 2, 3 at 100–66%, 66–33%, below 33%); `func immune_to_execute() -> bool` (`true`); `func abilities() -> Array` (3 unique + 2 shared for the boss, 1 + 2 for a miniboss).
-- `Spawner.tick(...)` gains a `spawning: bool` parameter; `main.gd` passes `false` while a boss is alive.
+- Produces: `class_name Boss` (`extends RefCounted`, **not** an `Enemy` — see the note below); `func configure(def: Dictionary) -> void`; `var hp_fraction := 1.0`; `func phase() -> int`; `func immune_to_execute() -> bool`; `func abilities() -> Array`; `func name() -> String`; `func hp_multiplier() -> float`; `func element() -> String`.
+- `game/run/boss_defs.json` shape: `{"<id>": {"name": String, "hp_multiplier": float, "element": String, "unique": Array[String], "shared": Array[String], "boss": bool}}`. Three rows: `miniboss_5` (1 unique + 2 shared), `miniboss_10` (1 unique + 2 shared), `boss` (3 unique + 2 shared, `boss: true`). Working values: `hp_multiplier` 8.0 / 10.0 / 14.0, elements `Fire` / `Poison` / `Death`.
+- `Enemy` gains `var is_boss := false`. `CombatWiring.resolve_hit` skips the execute branch when `foe.is_boss`.
+- `Spawner.tick(...)` gains a trailing `spawning: bool = true`; when it is false, `tick` returns 0 and does not advance the interval.
+- `Hud` gains `var boss_name := ""`, `var boss_fraction := 0.0`, `func show_boss(name: String, fraction: float) -> void`, `func hide_boss() -> void`. `hud.tscn` gains `Top/Boss` (Label) and `Top/BossBar` (ProgressBar, `max_value = 1.0`, `show_percentage = false`, hidden by default).
 
-- [ ] **Step 1: Write the failing test** — phase boundaries at exactly 66% and 33%; a boss exposes 5 abilities and a miniboss 3; bosses report execute immunity; the spawner spawns nothing when `spawning` is false and resumes when true; the HUD's boss bar shows the boss fraction.
-- [ ] **Step 2: Run it and watch it fail.**
-- [ ] **Step 3: Implement** — `boss_defs.json` carries the map-1 minibosses (`miniboss_5`, `miniboss_10`) and the boss, each with `abilities`, `hp_multiplier`, `element`; `enemy.gd` gains an `is_boss` guard so `take_damage` never executes.
+**Note on the shape of `Boss`:** it cannot extend `Enemy`. `Enemy` already declares `configure(kind: int)`; GDScript rejects an override with a different parameter type, and `Enemy._ready()` builds an `ActorVisual` that a unit test has no business constructing. A `RefCounted` stat/holder object is testable without a scene tree and is what the spawner will attach to a real `Enemy` later. `phase()` reads the `hp_fraction` field, which the caller updates, rather than reaching into an enemy's health.
+
+- [ ] **Step 1: Write the failing test** — eight tests in `game/tests/test_boss.gd`:
+
+```gdscript
+extends TestCase
+
+const DEFS := "res://run/boss_defs.json"
+
+func _defs() -> Dictionary:
+	var file := FileAccess.open(DEFS, FileAccess.READ)
+	assert_true(file != null, "boss defs exist")
+	if file == null:
+		return {}
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	file.close()
+	assert_eq(typeof(parsed), TYPE_DICTIONARY, "boss defs are an object")
+	return parsed if typeof(parsed) == TYPE_DICTIONARY else {}
+
+func _boss(id: String) -> Boss:
+	var boss := Boss.new()
+	boss.configure(_defs()[id])
+	return boss
+
+func test_phase_boundaries() -> void:
+	var boss := _boss("boss")
+	boss.hp_fraction = 1.0
+	assert_eq(boss.phase(), 1, "full health is phase one")
+	boss.hp_fraction = 0.661
+	assert_eq(boss.phase(), 1, "just above the break")
+	boss.hp_fraction = 0.66
+	assert_eq(boss.phase(), 2, "exactly 66% is phase two")
+	boss.hp_fraction = 0.34
+	assert_eq(boss.phase(), 2, "still phase two")
+	boss.hp_fraction = 0.33
+	assert_eq(boss.phase(), 3, "exactly 33% is phase three")
+
+func test_the_boss_has_five_abilities() -> void:
+	assert_eq(_boss("boss").abilities().size(), 5, "three unique and two shared")
+
+func test_a_miniboss_has_three_abilities() -> void:
+	assert_eq(_boss("miniboss_5").abilities().size(), 3, "one unique and two shared")
+	assert_eq(_boss("miniboss_10").abilities().size(), 3, "one unique and two shared")
+
+func test_both_kinds_share_the_two_shared_abilities() -> void:
+	var boss: Array = _boss("boss").abilities()
+	var five: Array = _boss("miniboss_5").abilities()
+	var shared: Array = _defs()["boss"]["shared"]
+	assert_eq(shared.size(), 2, "two shared")
+	for id in shared:
+		assert_true(boss.has(id), "boss carries %s" % id)
+		assert_true(five.has(id), "miniboss carries %s" % id)
+
+func test_every_kind_ignores_execution() -> void:
+	assert_true(_boss("boss").immune_to_execute(), "boss immune")
+	assert_true(_boss("miniboss_5").immune_to_execute(), "miniboss immune")
+	var foe := Enemy.new()
+	foe.is_boss = true
+	foe.max_health = 100.0
+	foe.health = 4.0
+	CombatWiring.resolve_hit(foe, 1.0, "Death", "hit")
+	assert_true(foe.health > 0.0, "a boss is never executed")
+	foe.free()
+
+func test_every_def_is_tuned() -> void:
+	var defs := _defs()
+	for id in ["miniboss_5", "miniboss_10", "boss"]:
+		assert_true(defs.has(id), "%s defined" % id)
+		assert_true(float(defs[id]["hp_multiplier"]) > 1.0, "%s is a wall" % id)
+		assert_true(str(defs[id]["element"]) != "", "%s is imbued" % id)
+		assert_true(str(defs[id]["name"]) != "", "%s is named" % id)
+	assert_true(bool(defs["boss"]["boss"]), "the boss row is the boss")
+	assert_true(not bool(defs["miniboss_5"]["boss"]), "a miniboss is not the boss")
+
+func test_the_spawner_holds_still_while_a_boss_is_alive() -> void:
+	var spawner := Spawner.new()
+	spawner.enemy_scene = load("res://combat/enemy.tscn")
+	var target := Wizard.new()
+	var quiet := 0
+	for i in 40:
+		quiet += spawner.tick(0.1, 30.0, false, 4.0, target, false)
+	assert_eq(quiet, 0, "nothing spawns while a boss is alive")
+	var resumed := 0
+	for i in 5:
+		resumed += spawner.tick(0.1, 30.0, false, 4.0, target, true)
+	assert_true(resumed > 0, "resumes when the boss dies")
+	spawner.free()
+	target.free()
+
+func test_the_hud_reports_the_boss_fraction() -> void:
+	var hud := load("res://ui/hud.tscn").instantiate() as Hud
+	hud.show_boss("The Hollow King", 0.42)
+	assert_eq(hud.boss_name, "The Hollow King", "named")
+	assert_almost_eq(hud.boss_fraction, 0.42, 0.001, "fraction")
+	assert_eq((hud.get_node("Top/Boss") as Label).text, "The Hollow King", "label")
+	assert_almost_eq((hud.get_node("Top/BossBar") as ProgressBar).value, 0.42, 0.001, "bar")
+	hud.hide_boss()
+	assert_eq(hud.boss_name, "", "cleared")
+	assert_true(not (hud.get_node("Top/BossBar") as ProgressBar).visible, "bar hidden")
+	hud.free()
+```
+
+- [ ] **Step 2: Run it and watch it fail.** Expect `FAIL test_boss.gd failed to load` and `TESTS 163 passed 1 failed`.
+- [ ] **Step 3: Implement.**
+  - `game/run/boss_defs.json` exactly as the shape above.
+  - `game/run/boss.gd`: `class_name Boss`, `extends RefCounted`; `_def := {}`; `configure(def)` stores a deep copy; `phase()` returns 1 above `0.66`, 2 above `0.33`, else 3 (strict `>` so exactly 0.66 and 0.33 fall into the later phase); `abilities()` returns `unique + shared` as a new array; `immune_to_execute()` returns `true`; the getters read the def with safe defaults (`""`, `1.0`, `""`).
+  - `game/combat/enemy.gd`: add `var is_boss := false` beside `is_elite`.
+  - `game/scenes/combat_wiring.gd`: the execute branch becomes `elif rule.has("execute_threshold") and not foe.is_boss and foe.health > 0.0 and foe.max_health > 0.0:`.
+  - `game/combat/spawner.gd`: `func tick(delta: float, kill_rate: float, paused: bool, hp_multiplier: float, target: Node3D, spawning: bool = true) -> int:` with `if not spawning or paused or enemy_scene == null or target == null: return 0` and the interval advance moved below that guard. Existing callers in `main.gd` keep compiling on the default and **are not changed this task** — the boss spawn wiring lands with the run profile.
+  - `game/ui/hud.tscn`: add a `Boss` Label and a `BossBar` ProgressBar under `Top`, both `visible = false` in the scene.
+  - `game/ui/hud.gd`: the two vars and two methods from the interface, setting the label, the bar value and visibility.
 - [ ] **Step 4: Suite** — `TESTS 171 passed 0 failed`.
 - [ ] **Step 5: Commit** — `git commit -m "feat: add the two minibosses and the final boss"`.
 
