@@ -35,6 +35,8 @@ static var _marker_material: ShaderMaterial
 var health := BASE_HEALTH
 var target: Node3D = null
 var family := "undead"
+var is_elite := false
+var element := ""
 var statuses: Array[String] = []
 var _effects: Dictionary = {}
 var _contact_cooldown := 0.0
@@ -61,6 +63,16 @@ func configure(kind: int) -> void:
 			_strike_radius = 0.61
 			_windup = 0.55
 			_cooldown = 1.15
+
+func make_elite(element: String) -> void:
+	is_elite = true
+	self.element = element
+	max_health = base_health * 1.6
+	health = max_health
+	_move_speed *= 1.25
+
+func move_speed() -> float:
+	return _move_speed
 
 func _ready() -> void:
 	rig = ActorVisual.new()
@@ -172,10 +184,16 @@ func _update_strike_marker() -> void:
 	_attack_marker.set_instance_shader_parameter("urgency", _attack_elapsed / _windup)
 	_attack_marker.show()
 
-func take_damage(amount: float) -> void:
+func take_damage(amount: float, element: String = "") -> void:
 	if not _alive:
 		return
-	health -= amount
+	var dealt := amount
+	# An imbued elite takes half from its own element, but resistance never
+	# turns a lethal blow aside: a hit that already outweighs the remaining
+	# health lands in full, so an execute mark still kills it.
+	if amount < health and element != "" and element == self.element:
+		dealt *= 0.5
+	health -= dealt
 	_hurt_time = 0.13
 	if health <= 0.0:
 		_die()
@@ -190,7 +208,11 @@ func _die() -> void:
 	died.emit(global_position if is_inside_tree() else position)
 	queue_free()
 
-func apply_status(status: String, duration: float, damage_per_second: float, rule: Dictionary = {}) -> void:
+func apply_status(status: String, duration: float, damage_per_second: float, rule: Dictionary = {}) -> bool:
+	# An imbued elite ignores its own element's status; plain enemies keep the
+	# old behaviour, so an empty element never refuses anything.
+	if element != "" and str(rule.get("element", "")) == element:
+		return false
 	var active: Array = _effects.get(status, [])
 	if active.size() >= maxi(1, int(rule.get("stacks", 1))):
 		active.pop_front()
@@ -202,6 +224,7 @@ func apply_status(status: String, duration: float, damage_per_second: float, rul
 	if not statuses.has(status):
 		statuses.append(status)
 		_update_status_tint()
+	return true
 
 func tick_statuses(delta: float) -> void:
 	if _effects.is_empty():

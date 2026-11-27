@@ -9,13 +9,19 @@ const MAX_PER_CALL := 30
 const SPAWN_RADIUS := 22.0
 const STRAGGLER_DISTANCE := 29.0
 const SPAWN_INTERVAL := 0.25
+const ELITE_MINUTE := 6.0
+const ELITE_SHARE := 1.0 / 12.0
+const ELEMENTS: Array[String] = ["Fire", "Water", "Lightning", "Poison", "Acid", "Ice", "Light", "Death"]
 
 var alive_cap := 60
 var enemy_scene: PackedScene
 var arena_center := Vector3.ZERO
 var player_relative_radius := 0.0
+var minute := 0.0
+var elite_chance_override := -1.0
 var _interval_left := 0.0
 var _spawned := 0
+var _element_index := 0
 
 func spawn_count(kill_rate: float, delta: float) -> int:
 	var rate := maxf(IDLE_RATE, KILL_WEIGHT * kill_rate)
@@ -23,6 +29,19 @@ func spawn_count(kill_rate: float, delta: float) -> int:
 
 func should_spawn(kill_rate: float, alive: int, delta: float) -> bool:
 	return alive < alive_cap and spawn_count(kill_rate, delta) > 0
+
+func elite_share(minute: float) -> float:
+	if minute < ELITE_MINUTE:
+		return 0.0
+	return ELITE_SHARE
+
+func _elite_chance() -> float:
+	return elite_chance_override if elite_chance_override >= 0.0 else elite_share(minute)
+
+func _next_element() -> String:
+	var element: String = ELEMENTS[_element_index % ELEMENTS.size()]
+	_element_index += 1
+	return element
 
 func tick(delta: float, kill_rate: float, paused: bool, hp_multiplier: float, target: Node3D) -> int:
 	if paused or enemy_scene == null or target == null:
@@ -37,12 +56,20 @@ func tick(delta: float, kill_rate: float, paused: bool, hp_multiplier: float, ta
 	if not should_spawn(kill_rate, alive, SPAWN_INTERVAL):
 		return 0
 	var count: int = mini(spawn_count(kill_rate, SPAWN_INTERVAL), alive_cap - alive)
+	var elite_chance := _elite_chance()
 	for i in count:
 		var enemy := enemy_scene.instantiate() as Enemy
 		if player_relative_radius > 0.0:
 			enemy.configure(_next_archetype())
+		# The short circuit keeps the existing random stream when no elites can
+		# roll, so earlier minutes spawn exactly as they did before.
+		var elite := elite_chance > 0.0 and randf() < elite_chance
 		enemy.position = _spawn_position(target)
-		enemy.max_health = enemy.base_health * hp_multiplier
+		if elite:
+			enemy.make_elite(_next_element())
+			enemy.max_health *= hp_multiplier
+		else:
+			enemy.max_health = enemy.base_health * hp_multiplier
 		enemy.health = enemy.max_health
 		enemy.target = target
 		enemy.died.connect(_on_enemy_died)
