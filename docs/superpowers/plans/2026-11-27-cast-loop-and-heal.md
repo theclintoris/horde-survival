@@ -10,6 +10,18 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-27-cast-loop-and-heal-design.md`
 
+## Status: COMPLETE (2026-11-27)
+
+All ten tasks implemented, reviewed task-by-task, then reviewed as a whole branch and fixed. Merged to `main` as `e11b19f`; `milestone/fifteen-minute-run` carries the same commits. Suite went **267 → 340 passed, 0 failed**. Ledger with every ruling and deferred minor: `.superpowers/sdd/2026-11-27-cast-loop-and-heal/progress.md`.
+
+Deferred with reasons (not part of this plan):
+
+- `game/tests/run_all.gd` counts only assertion failures, so a stderr `SCRIPT ERROR` can pass. Tightening it would have mixed pre-existing failures into this feature's diff.
+- Sanctuary's damage reduction is unreachable in live play: `game/combat/enemy.gd:146` calls `Wizard.take_damage` directly, bypassing `Main._damage_taken`.
+- The cleric still renders the wizard rig: `game/scenes/main.gd:158` calls `rig.set_model(...)` before `player` exists.
+- `arcane_orbit` (emitter `"orbit"`) is absent from `CastRules.PERSISTENT`; the offer side can still hand a finalised build a dead new-ability card (`game/cards/card_deck.gd:50`, `game/cards/auto_pick.gd:27`).
+- Ground effects pass no element, so an imbue never reaches them; `area_mult` and the allies-count path have no production callers yet.
+
 ## Global Constraints
 
 - GDScript only; no .NET build. Godot `4.7.2.stable.official`.
