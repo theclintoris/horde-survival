@@ -249,7 +249,12 @@ func _on_peer_joined(peer_id: int) -> void:
 		_peer_members[peer_id] = 2 if _peers.size() == 1 else 0
 	var member_id := member_id_for_peer(peer_id)
 	if member_id > 0 and is_instance_valid(_main) and _main.party != null:
-		_main.spawn_guest_body(member_id, guest_class)
+		# A peer that dropped and came back keeps its slot, so it has to be
+		# brought back to life instead of ticking as a hidden OUT corpse.
+		if _main.party.member(member_id) != null:
+			_main.rejoin_guest_body(member_id)
+		else:
+			_main.spawn_guest_body(member_id, guest_class)
 
 func _on_peer_left(peer_id: int) -> void:
 	_peers.erase(peer_id)

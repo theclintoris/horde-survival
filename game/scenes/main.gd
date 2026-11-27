@@ -519,6 +519,37 @@ func spawn_guest_body(id: int, member_class: String) -> Wizard:
 	_refresh_enemy_targets()
 	return guest
 
+## A peer that drops and comes back keeps its member slot: the body is brought
+## back at full health beside the host instead of staying a hidden corpse the
+## reconnected guest can never steer. Deaths are not refunded.
+func rejoin_guest_body(id: int) -> Wizard:
+	if party == null:
+		return null
+	if coop_host != null:
+		coop_host.reset_input(id)
+	var member := party.member(id)
+	if member == null or not is_instance_valid(member.wizard):
+		return spawn_guest_body(id, "cleric")
+	member.state = Party.State.ALIVE
+	member.revive_progress = 0.0
+	var body := member.wizard
+	body.health = body.max_health
+	body.visible = true
+	body.collision_layer = 1
+	body.collision_mask = 2
+	_set_member_casts(member, true)
+	var host_at := player.global_position if player.is_inside_tree() else player.position
+	var at := Vector3(host_at.x + 1.5, 0.0, host_at.z)
+	if body.is_inside_tree():
+		body.global_position = at
+	else:
+		body.position = at
+	_sync_member(member)
+	if session != null and not session.players.has(member.id):
+		session.add_player(member.id)
+	_refresh_enemy_targets()
+	return body
+
 ## Replaces a guest body that joined before its chosen class was known. A body
 ## already built as the right class is reused; anything else is retired (its
 ## deaths, cards and abilities belong to the old class) and spawned fresh.

@@ -73,6 +73,45 @@ func test_the_host_sends_a_state_frame_from_the_run() -> void:
 	assert_eq(players.size(), 2, "both party members are in the frame")
 	main.free()
 
+## A peer is not trusted with a vector: a finite double like 1e308 becomes an
+## infinity when it is narrowed into a Vector2, and `limit_length` on that writes
+## NaN into a body, which poisons the horde's targeting. Clamp before narrowing.
+func test_an_overflowing_input_is_clamped_and_never_writes_a_nan() -> void:
+	var main := _host_run()
+	var host := CoopHost.new()
+	host.attach(RecordingTransport.new())
+	main.coop_host = host
+	var member := main.party.member(2)
+	var before := member.wizard.position
+	var overflow := {"kind": CoopProtocol.KIND_INPUT, "tick": 0.0, "x": 1e308, "z": 0.0, "seq": 1}
+	host.on_message(main, 2, overflow)
+	assert_true(member.wizard.position.is_finite(), "the body never takes a NaN pose")
+	assert_true(absf(member.wizard.position.x - before.x) <= 0.3, "an overflowing vector moves at most one step")
+	assert_eq(main.party.member(2).state, Party.State.ALIVE, "the body is unharmed")
+	main.free()
+
+## A guest that drops and comes back keeps its slot, so the host has to bring
+## that body back: an OUT member would otherwise stay hidden and unsteerable.
+func test_a_rejoining_guest_is_alive_and_can_steer_again() -> void:
+	var main := _host_run()
+	var host := CoopHost.new()
+	host.attach(RecordingTransport.new())
+	main.coop_host = host
+	var member := main.party.member(2)
+	for death in 3:
+		main.apply_death(member)
+	assert_true(member.is_out(), "three deaths take the guest out")
+	assert_true(not main.session.players.has(2), "an out guest leaves the vote")
+	var body := main.rejoin_guest_body(2)
+	assert_true(body != null, "the rejoin returns a body")
+	assert_true(member.is_alive(), "the rejoin is alive again")
+	assert_true(member.wizard.health > 0.0, "at full health")
+	assert_true(member.wizard.visible, "and visible")
+	assert_true(main.session.players.has(2), "and back in the vote")
+	assert_true(host.on_message(main, 2, CoopProtocol.input_message(Vector2(1.0, 0.0), main.clock.time, 1000)), "a reconnected peer steers again")
+	assert_true(member.wizard.position.x > 0.0, "and the body moved")
+	main.free()
+
 func test_a_guest_input_moves_the_hosts_guest_body() -> void:
 	var main := _host_run()
 	var transport := RecordingTransport.new()

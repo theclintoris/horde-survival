@@ -161,8 +161,20 @@ func _apply_input(main: Main, from_peer: int, message: Dictionary) -> bool:
 	if not _accept_step(main, member.id, int(seq_row)):
 		return false
 	var step := 1.0 / send_hz if send_hz > 0.0 else 0.05
-	member.wizard.move(Vector2(float(x), float(z)).limit_length(1.0), step)
+	# Clamp before the float32 conversion: a finite double like 1e308 becomes
+	# infinity in a Vector2, and `limit_length` on that writes NaN into the body.
+	var dx := clampf(float(x), -1.0, 1.0)
+	var dz := clampf(float(z), -1.0, 1.0)
+	var move := Vector2(dx, dz).limit_length(1.0)
+	if not move.is_finite():
+		return false
+	member.wizard.move(move, step)
 	return true
+
+## Drops a member's input history so a reconnected peer can steer again.
+func reset_input(member_id: int) -> void:
+	_input_seq.erase(member_id)
+	_input_window.erase(member_id)
 
 ## Accepts at most `send_hz` steps in any one second of run clock, and only a
 ## strictly newer seq than the last one accepted. A refused step is not recorded,

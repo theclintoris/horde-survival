@@ -70,3 +70,16 @@ func test_the_hud_renders_the_line_it_is_given() -> void:
 	assert_eq(hud.ability_label.text, "Arcane Bolt 1", "an unsynced hud falls back to the opener")
 	hud.free()
 	player.free()
+## A lost run must not be reported as "survived": the result line names what
+## happened, not just the clock and the kill count.
+func test_a_failed_run_reads_as_fell_not_survived() -> void:
+	var hud := HUD_SCENE.instantiate() as Hud
+	(Engine.get_main_loop() as SceneTree).root.add_child(hud)
+	var player := Wizard.new()
+	hud.bind(RunClock.new(), XpPool.new(), player, BuildState.new())
+	hud.show_result(false, 7)
+	assert_true(hud.result_detail.text.contains("fell"), "a lost run says fell")
+	hud.show_result(true, 7)
+	assert_true(hud.result_detail.text.contains("survived"), "a won run says survived")
+	hud.free()
+	player.free()

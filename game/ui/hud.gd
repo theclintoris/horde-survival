@@ -110,7 +110,8 @@ func _process(_delta: float) -> void:
 func show_result(survived: bool, kills: int) -> void:
 	_process(0.0)
 	result_title.text = "Run complete" if survived else "Wizard defeated"
-	result_detail.text = "%s survived  ·  %d enemies defeated" % [clock_label.text, kills]
+	result_detail.text = "%s %s  ·  %d enemies defeated" % [
+		clock_label.text, "survived" if survived else "fell", kills]
 	result.show()
 	restart.grab_focus()
 
