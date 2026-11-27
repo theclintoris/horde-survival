@@ -37,6 +37,7 @@ var target: Node3D = null
 var family := "undead"
 var is_elite := false
 var is_boss := false
+var boss_name := ""
 var element := ""
 var statuses: Array[String] = []
 var _effects: Dictionary = {}
@@ -71,6 +72,17 @@ func make_elite(element: String) -> void:
 	max_health = base_health * 1.6
 	health = max_health
 	_move_speed *= 1.25
+
+func make_boss(boss_name: String, multiplier: float, element: String) -> void:
+	# A boss is an enemy the run promotes: the same body, the same `died`
+	# signal, but a health pool sized by the defs row and an element that
+	# halves incoming damage of its own kind.
+	is_boss = true
+	self.boss_name = boss_name
+	self.element = element
+	base_health = BASE_HEALTH * multiplier
+	max_health = base_health
+	health = max_health
 
 func move_speed() -> float:
 	return _move_speed

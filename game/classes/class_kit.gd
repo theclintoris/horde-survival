@@ -10,17 +10,23 @@ class_name ClassKit
 static func definition_for(class_id: String, ability_id: String) -> AbilityDef:
 	return _def_from_row(row(class_id, ability_id))
 
-static func row(class_id: String, ability_id: String) -> Dictionary:
+static func rows_for(class_id: String) -> Array:
+	# The whole kit, in the order the JSON lists it: the opener is row zero, so
+	# a caller can read the class's own order without a second lookup.
 	var file := FileAccess.open("res://classes/%s.json" % class_id, FileAccess.READ)
 	if file == null:
-		return {}
+		return []
 	var json := JSON.new()
 	if json.parse(file.get_as_text()) != OK:
-		return {}
+		return []
 	var parsed: Variant = json.data
 	if not parsed is Array:
-		return {}
-	for entry in parsed:
+		return []
+	var rows: Array = parsed
+	return rows
+
+static func row(class_id: String, ability_id: String) -> Dictionary:
+	for entry in rows_for(class_id):
 		if entry is Dictionary and str(entry.get("id", "")) == ability_id:
 			return entry
 	return {}

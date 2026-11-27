@@ -1,0 +1,12 @@
+[
+	{"id": "arcane_bolt", "name": "Arcane Bolt", "emitter": "projectile", "base": 18.0, "cooldown": 1.2, "radius": 2.5},
+	{"id": "arcane_blast", "name": "Arcane Blast", "emitter": "nova", "base": 26.0, "cooldown": 6.0, "radius": 4.5},
+	{"id": "mana_lance", "name": "Mana Lance", "emitter": "line", "base": 34.0, "cooldown": 5.0, "radius": 1.2},
+	{"id": "gravity_well", "name": "Gravity Well", "emitter": "pull_zone", "cooldown": 12.0, "duration": 3.0, "radius": 5.0, "pull_strength": 6.0},
+	{"id": "blink", "name": "Blink", "emitter": "mobility", "base": 12.0, "cooldown": 9.0, "radius": 3.0, "distance": 8.0},
+	{"id": "ward", "name": "Ward", "emitter": "barrier", "cooldown": 16.0, "duration": 8.0, "radius": 2.0, "shield": 45.0},
+	{"id": "sigil", "name": "Sigil", "emitter": "placed_rune", "base": 10.0, "cooldown": 14.0, "duration": 8.0, "radius": 3.0},
+	{"id": "arcane_orbit", "name": "Arcane Orbit", "emitter": "orbit", "base": 7.0, "cooldown": 0.0, "duration": 8.0, "radius": 2.4},
+	{"id": "time_warp", "name": "Time Warp", "emitter": "slow_field", "cooldown": 18.0, "duration": 5.0, "radius": 5.5, "slow": 0.4},
+	{"id": "meteor", "name": "Meteor", "emitter": "delayed_strike", "base": 60.0, "cooldown": 15.0, "radius": 4.0, "delay": 1.2}
+]

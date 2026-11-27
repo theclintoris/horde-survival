@@ -66,3 +66,60 @@ func test_zeal_blesses_until_its_duration_runs_out() -> void:
 	main.blessing.tick(6.1)
 	assert_true(not main.blessing.has("zeal"), "and it expires")
 	main.free()
+
+func test_the_wizard_kit_lists_ten_abilities() -> void:
+	var rows := ClassKit.rows_for("wizard")
+	assert_eq(rows.size(), 10, "the wizard has ten")
+	assert_eq(str(rows[0]["id"]), "arcane_bolt", "the opener leads")
+
+func test_a_blessing_reaches_the_ability_modifiers() -> void:
+	var main := Main.new()
+	main.profile_path = "user://test_meta_run_wiring.json"
+	main.start_run("cleric")
+	main.kit_row = ClassKit.row("cleric", "zeal")
+	main.resolve_cast(Vector3.ZERO, Vector3(0.0, 0.0, -1.0), 1.0)
+	assert_almost_eq(main.effective_mods().mult("cast_speed_mult"), 1.15, 0.001, "zeal speeds the cast")
+	main.free()
+
+func test_a_scroll_event_offers_three_and_the_pick_lands() -> void:
+	var main := Main.new()
+	main.profile_path = "user://test_meta_run_wiring.json"
+	main.start_run("wizard")
+	main.handle_event({"at": 180.0, "kind": "scroll", "payload": {"tier": 1}})
+	assert_eq(main._offers.size(), 3, "three to choose from")
+	var chosen: Dictionary = main._offers[0]
+	assert_true(main.pick_scroll(0), "the pick lands")
+	assert_eq(main.scrolls.size(), 1, "and is recorded")
+	assert_true(main.mods.has(str(chosen["id"])), "the chosen scroll is live")
+	assert_eq(main._offers.size(), 0, "the offer closes")
+	main.free()
+
+func test_the_miniboss_event_summons_a_counted_boss() -> void:
+	var main := Main.new()
+	main.profile_path = "user://test_meta_run_wiring.json"
+	main.start_run("wizard")
+	main.handle_event({"at": 300.0, "kind": "miniboss", "payload": {"tier": 2}})
+	assert_true(main._boss is Enemy, "a miniboss stands")
+	assert_true(main._boss.is_boss, "and is a boss")
+	main._boss.take_damage(99999.0)
+	assert_eq(main._minibosses, 1, "its death is counted")
+	main.free()
+
+func test_the_clock_does_not_end_the_run_while_the_boss_lives() -> void:
+	var main := Main.new()
+	main.profile_path = "user://test_meta_run_wiring.json"
+	main.start_run("wizard")
+	main.handle_event({"at": 900.0, "kind": "boss", "payload": {}})
+	main.clock.time = 899.95
+	main.tick(0.1)
+	assert_true(not main._finished, "the boss owns the ending")
+	main.free()
+
+func test_killing_the_boss_wins_the_run() -> void:
+	var main := Main.new()
+	main.profile_path = "user://test_meta_run_wiring.json"
+	main.start_run("wizard")
+	main.handle_event({"at": 900.0, "kind": "boss", "payload": {}})
+	main._boss.take_damage(999999.0)
+	assert_true(main._finished, "the boss dies and the run ends")
+	main.free()

@@ -16,6 +16,7 @@ const HERO_SELECT_SCENE := preload("res://ui/hero_select.tscn")
 const ENEMY_SCENE := preload("res://combat/enemy.tscn")
 const WIZARD_SCENE := preload("res://player/wizard.tscn")
 const RIG_SCENE := preload("res://player/camera_rig.tscn")
+const BOSS_DEFS_PATH := "res://run/boss_defs.json"
 
 var clock := RunClock.new()
 var spawner: Spawner = null
@@ -50,6 +51,11 @@ var _minibosses := 0
 var _boss_spawned := false
 var _boss_killed := false
 var _last_event_at := 0.0
+var boss_defs: Dictionary = {}
+var _catalogue: Dictionary = {}
+var _offers: Array = []
+var _rng := RandomNumberGenerator.new()
+var _boss: Node3D = null
 
 func _ready() -> void:
 	_show_hero_select()
@@ -86,6 +92,11 @@ func start_run(class_id: String = "wizard") -> void:
 	scrolls = []
 	meta = MetaProgress.new()
 	meta.load_from(profile_path)
+	_catalogue = RunModifiers.load_catalogue(RunModifiers.CATALOGUE_PATH)
+	boss_defs = _load_boss_defs()
+	_rng.randomize()
+	_offers = []
+	_boss = null
 	kit_row = {}
 	_last_event_at = 0.0
 	_minibosses = 0
@@ -123,10 +134,16 @@ func start_run(class_id: String = "wizard") -> void:
 func apply_scroll(row: Dictionary) -> void:
 	scrolls.append(row)
 	var entries: Array = row.get("entries", [])
-	for entry in entries:
-		if entry is Dictionary:
-			mods.add_entry(str(entry.get("kind", "")), float(entry.get("value", 0.0)))
-	ability.apply_modifiers(mods)
+	if not entries.is_empty():
+		for entry in entries:
+			if entry is Dictionary:
+				mods.add_entry(str(entry.get("kind", "")), float(entry.get("value", 0.0)))
+	else:
+		# A catalogue scroll carries its own kind and value, and `add` keeps its
+		# id too, which is what the run asks `has()` when it wants to know that
+		# a pick landed.
+		mods.add(str(row.get("id", "")))
+	ability.apply_modifiers(effective_mods())
 
 func resolve_cast(origin: Vector3, target: Vector3, damage: float) -> void:
 	if _finished:
@@ -171,21 +188,110 @@ func bank_gold() -> int:
 func due_events(from_s: float, to_s: float) -> Array:
 	return Timeline.events_between(events, from_s, to_s)
 
+func effective_mods() -> RunModifiers:
+	# Scrolls and live blessings are separate stacks; every modifier read in the
+	# run goes through one merged view of both.
+	if mods == null:
+		return RunModifiers.new()
+	if blessing == null:
+		return mods
+	return mods.merge(blessing.mods())
+
+func handle_event(event: Dictionary) -> void:
+	match str(event.get("kind", "")):
+		"scroll":
+			var payload: Dictionary = event.get("payload", {})
+			offer_scroll(int(payload.get("tier", 1)))
+		"miniboss":
+			_boss_spawned = true
+			summon_boss(_miniboss_row(event))
+		"boss":
+			_boss_spawned = true
+			var row: Dictionary = boss_defs.get("boss", {})
+			summon_boss(row)
+
+func _miniboss_row(event: Dictionary) -> Dictionary:
+	# The defs are a flat map and a miniboss id names the minute it stands at,
+	# so the 5:00 event calls up `miniboss_5` and the 10:00 one `miniboss_10`.
+	var key := "miniboss_%d" % int(roundf(float(event.get("at", 0.0)) / 60.0))
+	if boss_defs.has(key):
+		var named: Dictionary = boss_defs[key]
+		return named
+	# A def with no minute in its id still has to summon something.
+	for id in boss_defs.keys():
+		var row: Dictionary = boss_defs[id]
+		if not bool(row.get("boss", false)):
+			return row
+	return {}
+
+func offer_scroll(tier: int) -> void:
+	if _catalogue.is_empty():
+		_catalogue = RunModifiers.load_catalogue(RunModifiers.CATALOGUE_PATH)
+	var taken: Array = []
+	for row in scrolls:
+		taken.append(str(row.get("id", "")))
+	_offers = []
+	for id in ScrollPool.offers(_catalogue, taken, build.imbue, _rng, tier, 3):
+		var row: Dictionary = _catalogue.get(str(id), {})
+		if row.is_empty():
+			continue
+		# The catalogue row is keyed by its id in the file, not in its body, so
+		# the id is put back on the copy the pick carries.
+		var offer := row.duplicate(true)
+		offer["id"] = str(id)
+		_offers.append(offer)
+
+func pick_scroll(index: int) -> bool:
+	if index < 0 or index >= _offers.size():
+		return false
+	var row: Dictionary = _offers[index]
+	apply_scroll(row)
+	_offers = []
+	return true
+
+func summon_boss(row: Dictionary) -> Node3D:
+	if spawner == null or row.is_empty():
+		return null
+	var boss := ENEMY_SCENE.instantiate() as Enemy
+	if boss == null:
+		return null
+	boss.make_boss(str(row.get("name", "")), float(row.get("hp_multiplier", 1.0)),
+			str(row.get("element", "")))
+	boss.target = player
+	spawner.add_child(boss)
+	if player != null:
+		# A boss dropped at the arena centre is a straggler by the spawner's own
+		# rule and can be culled the moment the horde is at its cap; it arrives
+		# on the ring the horde uses instead.
+		boss.position = spawner._spawn_position(player)
+	boss.died.connect(_on_boss_died.bind(boss, bool(row.get("boss", false))))
+	_boss = boss
+	return boss
+
+func _on_boss_died(_position: Vector3, who: Node3D, is_final: bool) -> void:
+	# Only the tracked boss untracks itself: a surviving 5:00 miniboss must not
+	# clear the 15:00 boss out from under the ending.
+	if who == _boss:
+		_boss = null
+	if is_final:
+		_boss_killed = true
+		_finish(true)
+	else:
+		_minibosses += 1
+
+func _load_boss_defs() -> Dictionary:
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(BOSS_DEFS_PATH))
+	if parsed is Dictionary:
+		return parsed
+	# A missing or broken file only costs the summon, never the run.
+	return {}
+
 func _dispatch_events() -> void:
 	# The upper bound nudges by the clock's epsilon so the 15:00 boss still
 	# fires while the clock is clamped at RUN_END.
 	var until := clock.time + RunClock.EVENT_EPSILON
 	for event in due_events(_last_event_at, until):
-		match str(event.get("kind", "")):
-			"scroll":
-				# The reliquary marker and its hold-to-open pause land with the
-				# seeded probe; retiring the event is this task's whole job.
-				pass
-			"miniboss":
-				# The summon body lands in the probe task too: no arena here.
-				pass
-			"boss":
-				_boss_spawned = true
+		handle_event(event)
 	_last_event_at = until
 
 func _physics_process(delta: float) -> void:
@@ -198,10 +304,14 @@ func tick(delta: float) -> void:
 	_dispatch_events()
 	if clock.time >= Timeline.RUN_END:
 		clock.time = Timeline.RUN_END
-		_finish(true)
-		return
+		# The clock is spent. A boss on the field still owns the ending; with
+		# nothing left standing there is nothing to simulate either.
+		if _boss == null:
+			return
 
-	spawner.tick(delta, kill_rate(), clock.paused, HpRamp.at(clock.time), player)
+	# The horde stops once the boss is alive. The fight is the boss's, and with
+	# spawning off the spawner's straggler cull cannot reach it either.
+	spawner.tick(delta, kill_rate(), clock.paused, HpRamp.at(clock.time), player, _boss == null)
 	var movement := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	player.move(movement, minf(delta, RunClock.MAX_STEP))
 	if player.is_inside_tree():
@@ -212,6 +322,7 @@ func tick(delta: float) -> void:
 
 	ability.level = build.ability_level
 	ability.origin = player.global_position if player.is_inside_tree() else player.position
+	ability.apply_modifiers(effective_mods())
 	ability.tick(delta, spawner.get_children())
 	blessing.tick(delta)
 
@@ -227,8 +338,12 @@ func _finish(survived: bool) -> void:
 	_pending_drafts = 0
 	bank_gold()
 	clock.pause()
-	get_tree().paused = true
-	hud.show_result(survived, _kills)
+	# A run torn down outside the scene tree (a test driving Main directly) has
+	# no tree to pause and a HUD that never ran _ready, so neither is assumed.
+	if is_inside_tree():
+		get_tree().paused = true
+	if is_instance_valid(hud) and hud.is_inside_tree():
+		hud.show_result(survived, _kills)
 	run_finished.emit()
 
 func _restart() -> void:

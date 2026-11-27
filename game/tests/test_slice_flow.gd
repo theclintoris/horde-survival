@@ -14,7 +14,7 @@ func _arena() -> Main:
 	await tree.process_frame
 	return main
 
-func test_run_finishes_at_five_minutes() -> void:
+func test_the_clock_stops_at_fifteen_minutes() -> void:
 	var main := await _arena()
 	assert_true(main != null, "the default arena loads")
 	if main == null:
@@ -28,10 +28,10 @@ func test_run_finishes_at_five_minutes() -> void:
 	main.clock.time = Timeline.RUN_END - 0.05
 	main.tick(0.10)
 	main.tick(0.10)
-	assert_eq(finished[0], 1, "run finished once at 15:00")
+	assert_eq(finished[0], 0, "the clock alone does not end the run")
 	assert_eq(main.clock.time, Timeline.RUN_END, "the clock stays at 15:00")
-	assert_eq(main.get_tree().paused, true, "the arena freezes")
-	main.get_tree().paused = false
+	assert_true(main._boss != null, "the 15:00 boss is on the field")
+	assert_true(main.get_tree().paused == false, "so the arena runs on until it dies")
 	main.free()
 
 func test_kill_grants_xp() -> void:

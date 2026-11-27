@@ -87,6 +87,18 @@ func add_entry(kind: String, value: float) -> void:
 	# Unlike `add`, it neither needs nor refuses a kind from KINDS.
 	_entries.append({"kind": kind, "value": value})
 
+func merge(other: RunModifiers) -> RunModifiers:
+	# A fresh stack holding this stack's entries followed by the other's, so a
+	# live blessing can sit on top of the scrolls without either overwriting the
+	# other: `mult` composes multiplicatively and `add_total` sums across both.
+	var merged := RunModifiers.new()
+	for entry in _entries:
+		merged._entries.append(entry.duplicate(true))
+	if other != null:
+		for entry in other._entries:
+			merged._entries.append(entry.duplicate(true))
+	return merged
+
 func has(id: String) -> bool:
 	if id == "":
 		return false
