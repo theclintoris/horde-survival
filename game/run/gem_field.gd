@@ -40,6 +40,14 @@ func drop(at: Vector3, value: float) -> void:
 		return
 	gems.append({"position": Vector3(at.x, 0.0, at.z), "value": value})
 
+## The wire form: one `[x, z, value]` triple per gem, in drop order.
+func snapshot() -> Array:
+	var rows: Array = []
+	for gem in gems:
+		var at: Vector3 = gem["position"]
+		rows.append([at.x, at.z, float(gem["value"])])
+	return rows
+
 ## One frame of vacuuming: pull anything inside `radius` toward `player_position`,
 ## bank anything it touches, and return the total collected this tick.
 func tick(delta: float, player_position: Vector3, radius: float) -> float:

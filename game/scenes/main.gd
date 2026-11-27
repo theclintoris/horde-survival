@@ -31,7 +31,7 @@ var gem_view: GemView = null
 var build := BuildState.new()
 var draft := DraftActions.new()
 var player: Wizard
-## The players sharing this run. Member 0 is the local hero: `player`, `build`,
+## The players sharing this run. Player 1 is the local hero: `player`, `build`,
 ## `draft`, `abilities` and `kit_row` stay aliases for that member, which is what
 ## keeps every solo seam exactly where it was.
 var party: Party = null
@@ -82,6 +82,9 @@ var mods: RunModifiers = null
 var hooks: RunHooks = null
 var blessing: Blessing = null
 var events: Array = []
+## Wire events produced since the last snapshot. `events` above is the run's
+## timeline definition and is never consumed; this queue is drained by the host.
+var net_events: Array = []
 var scrolls: Array = []
 var meta: MetaProgress = null
 var kit_row := {}
@@ -197,12 +200,12 @@ func start_run(hero_id: String = "wizard") -> void:
 	spawner.player_relative_radius = SPAWN_RING
 	spawner.enemy_died.connect(on_enemy_died)
 	add_child(spawner)
-	# One roster for the whole run. Member 0 is built exactly like a guest; the
+	# One roster for the whole run. Player 1 is built exactly like a guest; the
 	# fields below are its aliases, so everything that reads `player`, `build`,
 	# `draft`, `abilities` or `kit_row` still means the local hero.
 	party = Party.new()
 	session = SessionModel.new()
-	var member := _build_member(0, hero_id)
+	var member := _build_member(1, hero_id)
 	party.add(member)
 	player = member.wizard
 	player.defeated.connect(_finish.bind(false))
@@ -231,7 +234,7 @@ func start_run(hero_id: String = "wizard") -> void:
 
 ## Builds one player's body, class numbers and starting build. The caller owns
 ## adding the body to the scene and registering the member: `start_run` does that
-## for member 0 and `spawn_guest_body` for a second player.
+## for the host and `spawn_guest_body` for a second player.
 func _build_member(id: int, member_class: String) -> PartyMember:
 	var row := ClassRegistry.get_class_row(member_class)
 	if row.is_empty():
@@ -250,9 +253,9 @@ func _build_member(id: int, member_class: String) -> PartyMember:
 	member.draft = DraftActions.new()
 	var openers: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://classes/class_openers.json"))
 	member.build.abilities[0]["ability_id"] = str(openers.get(member_class, "arcane_bolt"))
-	# Meta purchases belong to the person at this machine, so only member 0's
+	# Meta purchases belong to the person at this machine, so only player 1's
 	# build carries the profile; a guest runs on its class baseline for now.
-	if id == 0 and meta != null:
+	if id == 1 and meta != null:
 		for stat in meta.levels:
 			member.build.stats[stat] = meta.bonus(stat)
 		member.build.luck = int(member.build.stat_total("Luck"))
@@ -298,7 +301,7 @@ func members_alive() -> int:
 		return 0
 	return party.alive_count()
 
-## Rebuilds member 0's live ability instances. Kept no-argument because every
+## Rebuilds the host's live ability instances. Kept no-argument because every
 ## solo seam calls it that way; any other member goes through `_sync_member`.
 func _sync_abilities() -> void:
 	if party == null or party.members.is_empty():
@@ -307,7 +310,7 @@ func _sync_abilities() -> void:
 
 ## Rebuilds one player's live ability instances from their build. An instance
 ## whose id did not change is reused, so its cooldown and cast count survive a
-## resync; a slot that was replaced gets a fresh instance. Member 0 also feeds
+## resync; a slot that was replaced gets a fresh instance. Player 1 also feeds
 ## the run's slot-0 aliases, because the solo seams still read those.
 func _sync_member(member: PartyMember) -> void:
 	if member == null or member.wizard == null or member.build == null:
@@ -338,7 +341,7 @@ func _sync_member(member: PartyMember) -> void:
 		if is_instance_valid(member.abilities[i]):
 			(member.abilities[i] as Ability).queue_free()
 	member.abilities = next
-	if member.id != 0:
+	if member.id != 1:
 		return
 	abilities = next
 	ability = abilities[0] if not abilities.is_empty() else null
@@ -394,16 +397,16 @@ func _on_ability_cast(origin: Vector3, target: Vector3, damage: float, who: Abil
 		for member in party.members:
 			if not member.abilities.has(who):
 				continue
-			# Member 0 keeps the exact old path: `kit_row` and the slot index are
+			# The host keeps the exact old path: `kit_row` and the slot index are
 			# the seams the single-ability tests reach.
-			if member.id == 0:
+			if member.id == 1:
 				resolve_cast(origin, target, damage, maxi(abilities.find(who), 0))
 			else:
 				resolve_cast_for(member, who, origin, target, damage)
 			return
 	resolve_cast(origin, target, damage, maxi(abilities.find(who), 0))
 
-## Member 0's cast entry point. The meaning is unchanged: slot `index` of the
+## The host's cast entry point. The meaning is unchanged: slot `index` of the
 ## local hero resolves through `kit_row` when it is slot 0.
 func resolve_cast(origin: Vector3, target: Vector3, damage: float, index: int = 0) -> void:
 	if _finished or abilities.is_empty():
@@ -424,8 +427,8 @@ func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target
 		return
 	# The kit row and the AbilityDef are the same JSON row in a real run; a test
 	# can hand over a different row, so the row names the emitter when present.
-	# Slot 0 of member 0 keeps using `kit_row`; every other cast reads its own.
-	var local := member.id == 0 and who == ability
+	# Slot 0 of player 1 keeps using `kit_row`; every other cast reads its own.
+	var local := member.id == 1 and who == ability
 	var row := kit_row if local else ClassKit.row(member.class_id, who.definition.id)
 	var emitter := str(row.get("emitter", who.emitter_kind()))
 	match emitter:
@@ -721,6 +724,19 @@ func bank_gold() -> int:
 
 func due_events(from_s: float, to_s: float) -> Array:
 	return Timeline.events_between(events, from_s, to_s)
+
+## Copies the pending wire events and clears the queue, so the caller owns them.
+func take_net_events() -> Array:
+	var taken := net_events.duplicate()
+	net_events.clear()
+	return taken
+
+## The experience bar as a 0..1 fraction, guarded for a zero threshold.
+func xp_fraction() -> float:
+	var threshold := xp.next_threshold()
+	if threshold <= 0.0:
+		return 0.0
+	return clampf(xp.experience / threshold, 0.0, 1.0)
 
 func effective_mods() -> RunModifiers:
 	# Scrolls and live blessings are separate stacks; every modifier read in the
@@ -1197,7 +1213,7 @@ func _apply_and_resume(card: Dictionary) -> void:
 		if is_inside_tree():
 			get_tree().paused = false
 
-## Applies member 0's build stats. No-argument because every solo seam calls it
+## Applies the host's build stats. No-argument because every solo seam calls it
 ## that way; a guest goes through `_sync_build_stats_for`.
 func _sync_build_stats() -> void:
 	if party == null or party.members.is_empty():
@@ -1225,7 +1241,7 @@ func _sync_build_stats_for(member: PartyMember) -> void:
 		who.crit_damage = stats_build.stat_total("Critical Damage") / 100.0
 
 ## Fires a bolt from `origin` toward `target` on behalf of `caster`. The element
-## is member 0's imbue for this slice: the run has one card deck, so a guest's
+## is the host's imbue for this slice: the run has one card deck, so a guest's
 ## casts inherit the host's element until per-member imbues land.
 func cast_at(origin: Vector3, target: Vector3, damage: float, caster: Wizard = null) -> void:
 	if _finished:

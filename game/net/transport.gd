@@ -24,6 +24,11 @@ func is_host() -> bool:
 func send(_peer_id: int, _bytes: PackedByteArray) -> void:
 	pass
 
+## Snapshots ride the unreliable channel: a late state is worse than a lost one.
+## A plain transport just falls back to its reliable send.
+func send_unreliable(peer_id: int, bytes: PackedByteArray) -> void:
+	send(peer_id, bytes)
+
 func poll() -> void:
 	pass
 
