@@ -58,6 +58,9 @@ var _regen := 0.0
 ## Seconds left on the current barrier. Warding Light sets it from the row's
 ## duration; at zero the shield it granted is spent.
 var _shield_time := 0.0
+## Live auras, one record per ability id. Task 9 owns ticking and healing; for
+## now a record is what makes Sanctuary's reduction real.
+var auras: Dictionary = {}
 var _hero_select: HeroSelect = null
 var _shop: Shop = null
 var mods: RunModifiers = null
@@ -294,6 +297,10 @@ func resolve_cast(origin: Vector3, target: Vector3, damage: float, index: int = 
 		"blessing":
 			blessing.apply(str(row.get("id", "")), float(row.get("duration", 0.0)),
 					blessing_entries(row))
+		"barrier":
+			# Warding Light is a self-cast: the shield lands on the hero and the
+			# ability's own row owns how long it lasts.
+			_cast_barrier(who.definition)
 		"nova":
 			# The burst lands where the cast was aimed. A tick emits its own
 			# origin, but a direct call must not fall back to the last one.
@@ -323,6 +330,52 @@ func _nova(ability: Ability, damage: float) -> void:
 				player.max_health - player.health, _in_own_zone(), 0))
 	if not def.cleanse.is_empty():
 		player.statuses.assign(Healing.cleanses(player.statuses))
+
+## Warding Light's shield: the stronger of what the hero already holds and the
+## row's value, never a sum. A second cast refreshes the clock and re-tops the
+## shield, so two overlapping barriers are one barrier.
+func _cast_barrier(def: AbilityDef) -> void:
+	if def == null or player == null:
+		return
+	player.shield = maxf(player.shield, def.shield)
+	_shield_time = def.duration
+
+## Aura records are introduced here in their minimal form: enough for Sanctuary's
+## reduction to be real. Task 9 completes pulsing and healing. One record per id
+## means a re-cast refreshes the timer rather than stacking.
+func _apply_aura(def: AbilityDef, at: Vector3) -> void:
+	if def == null:
+		return
+	auras[def.id] = {
+		"center": at,
+		"radius": def.area,
+		"time_left": def.duration,
+		"reduction": def.reduction,
+	}
+
+## Incoming damage is reduced by every live aura the hero stands in, clamped so
+## overlapping ground can never make the hero untouchable.
+func _reduction() -> float:
+	if player == null:
+		return 0.0
+	var total := 0.0
+	for id in auras:
+		var aura: Dictionary = auras[id]
+		if float(aura.get("time_left", 0.0)) <= 0.0:
+			continue
+		var center: Vector3 = aura.get("center", Vector3.ZERO)
+		if Torus.wrap_point(player.position - center).length() > float(aura.get("radius", 0.0)):
+			continue
+		total += float(aura.get("reduction", 0.0))
+	return clampf(total, 0.0, 0.5)
+
+## The one seam every hit on the hero should come through: reduction first, then
+## `Wizard.take_damage` soaks the shield before health. Enemy attacks do not call
+## this yet — wiring them is a later slice.
+func _damage_taken(amount: float) -> void:
+	if player == null:
+		return
+	player.take_damage(amount * (1.0 - _reduction()))
 
 ## Whether the hero stands in a friendly aura or rune. Task 9 fills this in; no
 ## zone exists until then, so every heal takes the solo 50% rate.
@@ -561,15 +614,19 @@ func tick(delta: float) -> void:
 	# The horde stops once the boss is alive. The fight is the boss's, and with
 	# spawning off the spawner's straggler cull cannot reach it either.
 	spawner.tick(delta, kill_rate(), clock.paused, HpRamp.at(clock.time), player, _boss == null)
+	# One clamped step for movement, regen and the shield clock: a long hitch
+	# frame must not buy extra movement or regen, and must not expire a barrier
+	# before the clock has actually spent its duration.
+	var step := minf(delta, RunClock.MAX_STEP)
 	var movement := Input.get_vector("move_left", "move_right", "move_up", "move_down")
-	player.move(movement, minf(delta, RunClock.MAX_STEP))
+	player.move(movement, step)
 	# The class's regen rate credits in the same clamped step the movement uses,
 	# so a long frame cannot restore more than the clock advanced. A healed hero
 	# never passes `max_health`, which is what stops regen at the cap.
-	player.heal(_regen * minf(delta, RunClock.MAX_STEP))
+	player.heal(_regen * step)
 	# A barrier's shield lasts exactly its row's duration, then drops away.
 	if _shield_time > 0.0:
-		_shield_time -= delta
+		_shield_time -= step
 		if _shield_time <= 0.0:
 			_shield_time = 0.0
 			player.shield = 0.0
