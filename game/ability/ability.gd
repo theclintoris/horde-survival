@@ -5,6 +5,8 @@ signal cast_fired(origin: Vector3, target: Vector3, damage: float)
 
 var definition: AbilityDef
 var level := 1
+## Index this instance occupies in the build's slot order, kept in step by `Main`.
+var slot := 0
 var origin := Vector3.ZERO
 var casts := 0
 var last_target := Vector3.ZERO

@@ -219,6 +219,7 @@ func _sync_abilities() -> void:
 			add_child(who)
 		who.definition = def
 		who.level = int(entry.get("level", 1))
+		who.slot = i
 		who.origin = player.global_position if player.is_inside_tree() else player.position
 		# A reused instance keeps its one listener; a new one gets its own.
 		if who.cast_fired.get_connections().is_empty():
@@ -710,13 +711,19 @@ func _apply_and_resume(card: Dictionary) -> void:
 	_card_view = null
 	if not card.is_empty():
 		build.apply(card)
+		# The pick may have added or replaced a slot; a skipped card (a timeout)
+		# must not resync, so this stays inside the applied branch.
+		_sync_abilities()
 		_sync_build_stats()
 	screen = null
 	if _pending_drafts > 0:
 		open_level_up()
 	else:
 		clock.resume()
-		get_tree().paused = false
+		# A free-standing Main (tests) is not in a tree, so there is nothing to
+		# unpause; the run loop itself is not paused either.
+		if is_inside_tree():
+			get_tree().paused = false
 
 func _sync_build_stats() -> void:
 	player.speed_multiplier = 1.0 + build.stat_total("Move Speed") / 100.0

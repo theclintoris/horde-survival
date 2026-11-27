@@ -57,6 +57,10 @@ func apply(card: Dictionary) -> void:
 				var replaces := str(card.get("replaces", ""))
 				if replaces != "" and slot_of(replaces) >= 0:
 					replace_ability(replaces, id, level_of(replaces))
+				else:
+					# A new-ability card (CardDeck marks these with an empty
+					# `replaces`) takes the next free slot.
+					add_ability(id)
 				return
 			var level := int(abilities[slot]["level"])
 			if card.has("new_level"):

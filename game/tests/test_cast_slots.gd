@@ -30,6 +30,8 @@ func test_a_second_ability_gets_its_own_instance_and_casts() -> void:
 func test_every_ability_receives_the_build_damage_stats() -> void:
 	var main := _main()
 	main.build.add_ability("zeal")
+	main._sync_abilities()
+	assert_eq(main.abilities.size(), 2, "both slots hold an instance")
 	main.build.stats["Damage"] = 50.0
 	main._sync_build_stats()
 	for ability in main.abilities:
@@ -57,4 +59,10 @@ func test_the_ability_line_follows_the_build() -> void:
 	main.build.abilities[0]["level"] = 3
 	main._sync_abilities()
 	assert_eq(main._ability_line(), "Mace 3 · Mend 1", "names and levels come from the kit")
+	main.free()
+
+func test_a_picked_ability_card_becomes_live() -> void:
+	var main := _main()
+	main._apply_and_resume({"kind": "ability", "ability_id": "mend"})
+	assert_eq(main.abilities.size(), 2, "the picked card is instantiated")
 	main.free()
