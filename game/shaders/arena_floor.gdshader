@@ -18,7 +18,9 @@ float noise(vec2 point) {
 }
 
 void vertex() {
-	ground = VERTEX.xz;
+	// World space, not mesh space: the plane follows the player, and a mesh-local
+	// coordinate would drag the texture along with it.
+	ground = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
 }
 
 void fragment() {

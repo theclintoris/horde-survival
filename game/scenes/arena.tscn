@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" path="res://scenes/main.gd" id="1"]
 [ext_resource type="Shader" path="res://shaders/arena_floor.gdshader" id="2"]
-[ext_resource type="Script" path="res://scenes/meadow.gd" id="3"]
+[ext_resource type="Script" path="res://scenes/world_stream.gd" id="3"]
 
 [sub_resource type="Environment" id="Environment_meadow"]
 background_mode = 1
@@ -18,7 +18,7 @@ shader = ExtResource("2")
 
 [sub_resource type="PlaneMesh" id="Field"]
 material = SubResource("Ground")
-size = Vector2(180, 180)
+size = Vector2(320, 320)
 
 [node name="Arena" type="Node3D"]
 script = ExtResource("1")
@@ -35,5 +35,5 @@ light_energy = 0.99
 mesh = SubResource("Field")
 cast_shadow = 0
 
-[node name="Meadow" type="Node3D" parent="."]
+[node name="World" type="Node3D" parent="."]
 script = ExtResource("3")

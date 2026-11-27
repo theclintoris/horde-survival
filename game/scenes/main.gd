@@ -3,7 +3,9 @@ class_name Main
 
 signal run_finished
 
-const ARENA_LIMIT := 42.0
+## The meadow is a torus of `Torus.SPAN` metres, so the player is never boxed
+## in; enemies still arrive in a ring this far from the player's back.
+const SPAWN_RING := 45.0
 const BOLT_HEIGHT := 0.85
 const WIZARD_DAMAGE := 100.0
 const BASE_CRIT_CHANCE := 0.05
@@ -66,8 +68,14 @@ var _catalogue: Dictionary = {}
 var _offers: Array = []
 var _rng := RandomNumberGenerator.new()
 var _boss: Node3D = null
+## The streamed meadow and the ground under it. Both follow the player, which is
+## why the floor shader reads world coordinates.
+var world: WorldStream = null
+var field: MeshInstance3D = null
 
 func _ready() -> void:
+	world = get_node_or_null("World") as WorldStream
+	field = get_node_or_null("Field") as MeshInstance3D
 	_show_hero_select()
 
 func _show_hero_select() -> void:
@@ -147,11 +155,12 @@ func start_run(class_id: String = "wizard") -> void:
 	_rig_attached = false
 	spawner = Spawner.new()
 	spawner.enemy_scene = ENEMY_SCENE
-	spawner.player_relative_radius = ARENA_LIMIT + 3.0
+	spawner.player_relative_radius = SPAWN_RING
 	spawner.enemy_died.connect(on_enemy_died)
 	add_child(spawner)
 	player = WIZARD_SCENE.instantiate()
-	player.arena_limit = ARENA_LIMIT
+	# The torus does the bounding; a hard wall here would stop the lap short.
+	player.arena_limit = 1000000.0
 	player.defeated.connect(_finish.bind(false))
 	add_child(player)
 	player.set_max_health(_class_base_health)
@@ -396,6 +405,11 @@ func tick(delta: float) -> void:
 			rig.attach_to(player)
 			_rig_attached = true
 
+	_wrap_world()
+	if world != null:
+		world.update(player.position)
+	if field != null:
+		field.position = Vector3(player.position.x, 0.0, player.position.z)
 	grant_xp(gems.tick(delta, player.position, pickup_radius()))
 	if gem_view != null:
 		gem_view.sync(gems.gems)
@@ -412,6 +426,19 @@ func tick(delta: float) -> void:
 		if boss != null:
 			hud.show_boss(boss.boss_name,
 					clampf(boss.health / maxf(boss.max_health, 1.0), 0.0, 1.0))
+
+## Folds the player and everything else into the torus together, so the lap
+## looks like walking and never like teleporting: every position moves by the
+## same rule, so the gaps between bodies survive the seam.
+func _wrap_world() -> void:
+	if absf(player.position.x) < Torus.SPAN * 0.5 and absf(player.position.z) < Torus.SPAN * 0.5:
+		return
+	player.position = Torus.wrap_point(player.position)
+	for body in spawner.get_children():
+		if body is Node3D:
+			(body as Node3D).position = Torus.wrap_point((body as Node3D).position)
+	for gem in gems.gems:
+		gem["position"] = Torus.wrap_point(gem["position"])
 
 func _finish(survived: bool) -> void:
 	if _finished:
