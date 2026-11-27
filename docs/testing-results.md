@@ -26,7 +26,22 @@ One row per completed task: the cumulative passing count at that task's green HE
 | 18 | 2026-11-18 | `9e269df` | 86 | 82 passed / 1 failed | 2 | D41-D42 combat integration: instance element rules, Lightning cap, distinct DoTs and Death threshold |
 | 19 | 2026-11-18 | `eaecf74` | 88 | 86 passed / 2 failed | 2 | D43-D44 queued XP drafts, pause and resume, all eight eligible imbues |
 | 20 | 2026-11-18 | `6909fbd` | 90 | 88 passed / 2 failed | 6 | D45-D50 playable solo arena; cap 60, 5:00 completion, boot probe and rendered performance checks |
+| 21 | 2026-11-26 | `ab661e4` | 95 | 95 passed / 0 failed | 0 | milestone branch cut; design and 24-task plan committed |
+| 22 | 2026-11-26 | `1672c03` | 105 | 103 passed / 1 failed | 3 | D51-D53 five scrolls had no rule-bearing kind; four mutants in accumulation and ids(); catalogue and tier split pinned |
+| 23 | 2026-11-26 | `b5ded5a` | 111 | 105 passed / 6 failed | 2 | D55-D57 modifier seams into hit, crit_multiplier, area and cadence; six tests instead of four |
+| 24 | 2026-11-26 | `b41f466` | 115 | 112 passed / 4 failed | 0 | scroll hardening: accumulation, ids/has, exact catalogue, per-row validate |
+| 25 | 2026-11-26 | `7bd4273` | 120 | 115 passed / 5 failed | 1 | melee arc with flat XZ angle and node skip guards |
+| 26 | 2026-11-26 | `742cd5c` | 125 | 120 passed / 5 failed | 1 | blessing buff container replaces the enemy-status shortcut |
+| 27 | 2026-11-26 | `7d758d3` | 129 | 125 passed / 4 failed | 1 | aura accumulator with one pulse per call and carried remainder |
+| 28 | 2026-11-26 | `7606c61` | 129 | 129 passed / 0 failed | 1 | D60 cast speed had two writers; cadence now owns both |
+| 29 | 2026-11-27 | `46e4594` | 134 | 129 passed / 5 failed | 1 | elite promotion, element resistance and status refusal |
+| 30 | 2026-11-27 | `31481ae` | 134 | 134 passed / 0 failed | 1 | D61 elite resistance made unconditional; arc boundaries pinned |
+| 31 | 2026-11-27 | `d999ee3` | 139 | 134 passed / 5 failed | 2 | fifteen-minute timeline data and due_events; SLICE_END retired |
+| 32 | 2026-11-27 | `4087f01` | 144 | 139 passed / 5 failed | 1 | reliquary twenty-second hold with interrupt and single open |
+| 33 | 2026-11-27 | `608d90c` | 150 | 144 passed / 6 failed | 1 | scroll pool filters tier, element and taken; Fisher-Yates over the passed rng |
+| 34 | 2026-11-27 | `26e2bca` | 156 | 150 passed / 6 failed | 0 | run profile derives hp, speed, gold and bulwark reduction from the stack |
+| 35 | 2026-11-27 | `392ea44` | 163 | 156 passed / 7 failed | 1 | blink, last stand and echo hooks |
 
-**20 tasks logged, 90 passing tests at the latest HEAD, 48 defects surfaced.**
+**35 tasks logged, 163 passing tests at the latest HEAD, 64 defects surfaced.**
 
 ![Testing progress](testing-progress.png)
