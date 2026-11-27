@@ -1,0 +1,10 @@
+{
+  "Fire":     {"hit": {"status": "burn", "duration": 3.0, "damage": 4.0, "spreads": true}, "summon": {"status": "burn", "duration": 3.0, "damage": 2.0}},
+  "Water":    {"hit": {"status": "soaked", "duration": 4.0}, "heal": {"amount": 8.0, "over_time": true}, "barrier_break": {"heal": 0.2}},
+  "Lightning":{"hit": {"chains": 2, "damage": 0.6}},
+  "Poison":   {"hit": {"status": "poison", "duration": 8.0, "damage": 2.0, "stacks": 5}, "summon": {"status": "poison", "duration": 6.0, "damage": 1.0, "stacks": 3}},
+  "Acid":     {"hit": {"status": "corroded", "armour_reduction": 5, "duration": 6.0}},
+  "Ice":      {"hit": {"status": "chilled", "move_slow": 0.35, "attack_slow": 0.25, "duration": 3.0}, "summon": {"status": "chilled", "move_slow": 0.20, "duration": 2.0}},
+  "Light":    {"hit": {"bonus_vs_family": {"undead": 1.5}}, "heal": {"amount": 12.0, "burst": true}, "aura_tick": {"heal": 2.0}},
+  "Death":    {"hit": {"execute_threshold": 0.10, "drain": 0.05}, "heal": {"targets": "undead"}, "summon": {"tag": "undead"}, "aura_tick": {"drain": 0.02}}
+}

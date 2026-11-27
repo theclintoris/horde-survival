@@ -1,0 +1,161 @@
+extends Control
+class_name Hud
+
+signal restart_requested
+
+@onready var clock_label: Label = $Top/Clock
+@onready var level_label: Label = $Stats/Content/Level
+@onready var ability_label: Label = $Stats/Content/Ability
+@onready var health_bar: ProgressBar = $Stats/Content/Health
+@onready var health_value: Label = $Stats/Content/Health/Value
+@onready var xp_bar: ProgressBar = $Stats/Content/Xp
+@onready var frames_label: Label = $Frames
+@onready var result: Control = $Result
+@onready var result_title: Label = $Result/Panel/Content/Title
+@onready var result_detail: Label = $Result/Panel/Content/Detail
+@onready var restart: Button = $Result/Panel/Content/Restart
+
+var clock: RunClock
+var xp: XpPool
+var player: Wizard
+var build: BuildState
+## The build's whole equipped list, pushed by `Main._sync_abilities()` whenever
+## the kit changes. Empty means no build has been synced yet, and the label
+## falls back to the opener the HUD always used to print.
+var ability_text := ""
+var boss_name := ""
+var _arrow: Polygon2D = null
+var _arrow_label: Label = null
+var boss_fraction := 0.0
+
+func bind(new_clock: RunClock, new_xp: XpPool, new_player: Wizard, new_build: BuildState) -> void:
+	clock = new_clock
+	xp = new_xp
+	player = new_player
+	build = new_build
+
+func _process(_delta: float) -> void:
+	if clock == null:
+		return
+	var seconds := int(clock.time)
+	clock_label.text = "%d:%02d" % [floori(seconds / 60.0), seconds % 60]
+	level_label.text = "Level %d" % xp.level
+	var element := "" if build.imbue.is_empty() else "  /  " + build.imbue
+	# A synced build prints its own list; an unsynced one falls back to the
+	# opener, which is what a HUD driven without `Main` (a test) sees.
+	if ability_text != "":
+		ability_label.text = ability_text
+	else:
+		ability_label.text = "Arcane Bolt %d%s" % [build.ability_level, element]
+	health_bar.max_value = player.max_health
+	health_bar.value = player.health
+	health_value.text = "HP  %d / %d" % [ceili(player.health), ceili(player.max_health)]
+	xp_bar.max_value = xp.next_threshold()
+	xp_bar.value = xp.experience
+	frames_label.visible = OS.is_debug_build()
+	if frames_label.visible:
+		frames_label.text = "%d fps" % Engine.get_frames_per_second()
+
+func show_result(survived: bool, kills: int) -> void:
+	_process(0.0)
+	result_title.text = "Run complete" if survived else "Wizard defeated"
+	result_detail.text = "%s survived  ·  %d enemies defeated" % [clock_label.text, kills]
+	result.show()
+	restart.grab_focus()
+
+## Points at the nearest scroll when it is off screen: the arrow rides the frame
+## edge closest to it, so a scroll dropped behind the camera is still findable.
+## `camera` may be null in a headless test, in which case the arrow hides.
+func show_scroll_arrow(pickup: Node3D, camera: Camera3D, _player_at: Vector3) -> void:
+	var arrow := _ensure_arrow()
+	# A screen driven outside the tree (a headless test) has no camera to project
+	# with, so the arrow simply stays hidden.
+	if pickup == null or camera == null or not is_inside_tree() or not camera.is_inside_tree():
+		arrow.visible = false
+		if _arrow_label != null:
+			_arrow_label.visible = false
+		return
+	var screen := camera.unproject_position(pickup.global_position)
+	var size := get_viewport_rect().size
+	var margin := 34.0
+	var inside := Rect2(Vector2(margin, margin), size - Vector2(margin, margin) * 2.0).has_point(screen)
+	arrow.visible = not inside
+	if arrow.visible:
+		var edge := edge_point(screen - size * 0.5, size, margin)
+		arrow.position = edge["position"]
+		arrow.rotation = edge["rotation"]
+		var away := Torus.wrap_point(pickup.global_position - _player_at).length()
+		var label := _ensure_arrow_label()
+		label.text = distance_text(away)
+		label.position = edge["position"] + Vector2(-14.0, 14.0)
+		label.visible = true
+	elif _arrow_label != null:
+		_arrow_label.visible = false
+
+## "34 m" rather than "34.4 m": the arrow is a signpost, not an instrument.
+static func distance_text(meters: float) -> String:
+	return "%d m" % int(round(meters))
+
+func _ensure_arrow_label() -> Label:
+	if _arrow_label == null or not is_instance_valid(_arrow_label):
+		_arrow_label = Label.new()
+		_arrow_label.name = "ScrollDistance"
+		_arrow_label.add_theme_font_size_override("font_size", 15)
+		_arrow_label.add_theme_color_override("font_color", Color(1.0, 0.87, 0.55))
+		_arrow_label.visible = false
+		add_child(_arrow_label)
+	return _arrow_label
+
+## Where an off-screen direction hits the frame: the position on the inset
+## rectangle closest to the target, and the angle the arrow should point.
+static func edge_point(direction: Vector2, size: Vector2, margin: float) -> Dictionary:
+	var half := size * 0.5 - Vector2(margin, margin)
+	var reach := INF
+	if absf(direction.x) > 0.001:
+		reach = minf(reach, half.x / absf(direction.x))
+	if absf(direction.y) > 0.001:
+		reach = minf(reach, half.y / absf(direction.y))
+	if reach == INF:
+		reach = 0.0
+	return {
+		"position": size * 0.5 + direction * reach,
+		"rotation": direction.angle(),
+	}
+
+func _ensure_arrow() -> Polygon2D:
+	if _arrow == null or not is_instance_valid(_arrow):
+		_arrow = Polygon2D.new()
+		_arrow.name = "ScrollArrow"
+		_arrow.polygon = PackedVector2Array([
+			Vector2(16, 0), Vector2(-10, -11), Vector2(-5, 0), Vector2(-10, 11),
+		])
+		_arrow.color = Color(1.0, 0.87, 0.55)
+		_arrow.visible = false
+		add_child(_arrow)
+	return _arrow
+
+func show_boss(new_name: String, fraction: float) -> void:
+	boss_name = new_name
+	boss_fraction = fraction
+	var boss := get_node_or_null("Top/Boss") as Label
+	if boss != null:
+		boss.text = new_name
+		boss.show()
+	var bar := get_node_or_null("Top/BossBar") as ProgressBar
+	if bar != null:
+		bar.value = fraction
+		bar.show()
+
+func hide_boss() -> void:
+	boss_name = ""
+	boss_fraction = 0.0
+	var boss := get_node_or_null("Top/Boss") as Label
+	if boss != null:
+		boss.text = ""
+		boss.hide()
+	var bar := get_node_or_null("Top/BossBar") as ProgressBar
+	if bar != null:
+		bar.hide()
+
+func _on_restart_pressed() -> void:
+	restart_requested.emit()

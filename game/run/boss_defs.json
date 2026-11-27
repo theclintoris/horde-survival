@@ -1,0 +1,26 @@
+{
+	"miniboss_5": {
+		"name": "The Ember Warden",
+		"hp_multiplier": 8.0,
+		"element": "Fire",
+		"unique": ["cinder_sweep"],
+		"shared": ["summon_wave", "ground_slam"],
+		"boss": false
+	},
+	"miniboss_10": {
+		"name": "The Rot Matron",
+		"hp_multiplier": 10.0,
+		"element": "Poison",
+		"unique": ["venom_bloom"],
+		"shared": ["summon_wave", "ground_slam"],
+		"boss": false
+	},
+	"boss": {
+		"name": "The Hollow King",
+		"hp_multiplier": 14.0,
+		"element": "Death",
+		"unique": ["death_grasp", "hollow_crown", "soul_harvest"],
+		"shared": ["summon_wave", "ground_slam"],
+		"boss": true
+	}
+}

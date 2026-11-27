@@ -1,0 +1,65 @@
+extends RefCounted
+class_name GemField
+
+## Experience on the ground. A gem states its own worth by colour, is pulled in
+## from the edge of the pickup radius, and never expires - leaving one behind is
+## a choice the player makes, not a timer they lose to.
+
+const TIER_PLAIN := 1.0
+const TIER_ELITE := 5.0
+const TIER_MINIBOSS := 20.0
+
+const COLOUR_PLAIN := Color(0.42, 0.88, 0.36)
+const COLOUR_ELITE := Color(0.34, 0.66, 1.0)
+const COLOUR_MINIBOSS := Color(0.72, 0.38, 0.92)
+
+const CONTACT := 0.6
+const PULL_SPEED := 9.0
+
+## Every gem on the ground, in drop order: `{"position": Vector3, "value": float}`.
+var gems: Array = []
+
+static func tier_of(value: float) -> float:
+	if value >= TIER_MINIBOSS:
+		return TIER_MINIBOSS
+	if value >= TIER_ELITE:
+		return TIER_ELITE
+	return TIER_PLAIN
+
+static func colour_for(value: float) -> Color:
+	match tier_of(value):
+		TIER_MINIBOSS:
+			return COLOUR_MINIBOSS
+		TIER_ELITE:
+			return COLOUR_ELITE
+		_:
+			return COLOUR_PLAIN
+
+func drop(at: Vector3, value: float) -> void:
+	if value <= 0.0:
+		return
+	gems.append({"position": Vector3(at.x, 0.0, at.z), "value": value})
+
+## One frame of vacuuming: pull anything inside `radius` toward `player_position`,
+## bank anything it touches, and return the total collected this tick.
+func tick(delta: float, player_position: Vector3, radius: float) -> float:
+	if gems.is_empty() or radius <= 0.0:
+		return 0.0
+	var gained := 0.0
+	var kept: Array = []
+	for gem in gems:
+		var at: Vector3 = gem["position"]
+		var offset := Vector3(player_position.x - at.x, 0.0, player_position.z - at.z)
+		var distance := offset.length()
+		if distance > radius:
+			kept.append(gem)
+			continue
+		if distance <= CONTACT:
+			gained += float(gem["value"])
+			continue
+		var step := minf(PULL_SPEED * delta, distance - CONTACT * 0.5)
+		var moved := at + offset.normalized() * step
+		gem["position"] = Vector3(moved.x, 0.0, moved.z)
+		kept.append(gem)
+	gems = kept
+	return gained

@@ -1,0 +1,11 @@
+[
+	{"id": "mace", "name": "Mace", "emitter": "weapon", "base": 9.0, "cooldown": 1.1, "arc_degrees": 110.0, "radius": 2.6},
+	{"id": "mend", "name": "Mend", "emitter": "nova", "base_heal": 30.0, "cooldown": 8.0, "radius": 3.0, "instant": true},
+	{"id": "zeal", "name": "Zeal", "emitter": "blessing", "cooldown": 12.0, "duration": 6.0, "damage_bonus": 0.30, "cast_speed_bonus": 0.15},
+	{"id": "swiftness", "name": "Swiftness", "emitter": "blessing", "cooldown": 14.0, "duration": 6.0, "speed_bonus": 0.25, "dodge_bonus": 0.05},
+	{"id": "warding_light", "name": "Warding Light", "emitter": "barrier", "cooldown": 16.0, "duration": 8.0, "radius": 4.0, "shield": 40.0},
+	{"id": "hymn_of_renewal", "name": "Hymn of Renewal", "emitter": "aura", "cooldown": 0.0, "duration": 8.0, "radius": 6.0, "base_heal": 4.0},
+	{"id": "sanctuary", "name": "Sanctuary", "emitter": "aura", "cooldown": 18.0, "duration": 6.0, "radius": 6.0, "reduction": 0.15},
+	{"id": "consecration", "name": "Consecration", "emitter": "placed_rune", "cooldown": 14.0, "duration": 8.0, "radius": 3.5, "base": 5.0, "base_heal": 6.0},
+	{"id": "absolution", "name": "Absolution", "emitter": "nova", "base": 30.0, "cooldown": 20.0, "radius": 7.0, "cleanse": ["burn", "poison", "chilled"]}
+]

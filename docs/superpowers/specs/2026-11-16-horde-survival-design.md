@@ -336,11 +336,15 @@ languages between them. The other eight are **gated by quest first, gold second*
 | Classes | **10** (4 pencilled later) | ~275,618 gold to exhaust everything. |
 
 **Vertical slice definition (next milestone):** one map, wizard only, grey-box arena, ~60 outlined enemies, one ability
-with all eight imbues, the level-up card screen with face and detail, and a 15-minute clock that reaches 5:00 — and
-**two players from the start over a room code** (owner, m01959). The slice is where the pause, lockstep levelling,
-shared XP and the 30-second auto-pick get proved; discovering those are wrong after the slice would rewrite the
-run loop. It answers three questions writing cannot: *does this feel right*, *does the frame budget hold*, and
-*does the co-op loop survive contact*.
+with all eight imbues, the level-up card screen with face and detail, and a 15-minute clock that reaches 5:00 —
+**single-player for the first build, with co-op as phase 2** (owner, m03682, reversing the m01959 two-player slice
+after the plan audit found the run loop is written around one player, one build and one ability). Phase 1 proves the
+thing writing cannot answer: *does this feel right*, and does the frame budget hold at ~60 outlined enemies. The
+net layer is not thrown away: `RoomCode`, `Transport`/`EnetTransport`, `Snapshot`, `SessionModel` and `RunHost` are
+built and tested in phase 1 but have **no caller in the shipped single-player build** — phase 2 wires them into a
+real two-player flow and is where the pause, lockstep levelling, shared XP and the 30-second auto-pick get proved
+in anger. Cost recorded at the reversal: co-op moved out of the first playable by roughly 1–1.5 weeks of work, and
+the slice's acceptance test no longer includes a second client.
 
 ---
 
@@ -368,7 +372,7 @@ guess. Nine are settled below and folded into the design; one needs the owner an
 
 | # | The question | The answer |
 |---|---|---|
-| 1 | What does an element do to an ability that never hits anything (barrier, blessing, aura, slow field, pull zone, summon)? | **The schema is `element → {event_kind: effect}`, not `ability → element → effect`.** Five event kinds: `hit`, `heal`, `summon`, `aura_tick`, `barrier_break`. Eight elements × five kinds = **40 rules written once**, reused by all 100 abilities. An ability's imbue list is *derived*: every element with a non-empty effect for the events it produces. Healing abilities offer Water / Light / Death; summons offer Fire / Poison / Ice / Death; barriers and auras offer Light / Water / Death; anything that deals damage offers all eight. This is law L3 applied to elements: an element that would change nothing is never offered. |
+| 1 | What does an element do to an ability that never hits anything (barrier, blessing, aura, slow field, pull zone, summon)? | **The schema is `element → {event_kind: effect}`, not `ability → element → effect`.** Five event kinds: `hit`, `heal`, `summon`, `aura_tick`, `barrier_break`. Eight elements × five kinds = **40 possible slots, 18 populated in the slice**, reused by all 100 abilities. An ability's imbue list is *derived*: every element with a non-empty effect for the events it produces. Healing abilities offer Water / Light / Death; summons offer Fire / Poison / Ice / Death; barriers and auras offer Light / Water / Death; anything that deals damage offers all eight. This is law L3 applied to elements: an element that would change nothing is never offered. |
 | 2 | What is a scroll objective? | At 3:00 / 6:00 / 9:00 / 12:00 a **scroll reliquary** spawns at a marked point. Reaching it starts a **20 s hold** in a 6 m circle; leaving pauses (does not reset) the timer. Completion offers **2 of 3** tier-1 scrolls in the same draft screen as level-ups. One per party, shared, optional. Host-authoritative timer; one entity; no new UI system. |
 | 3 | How do 2–4 players connect? Must the slice be multiplayer? | **Settled (m01959):** room codes over ENet for development and playtesting, **Steam friends-list invites for release**. The slice is **two-player from the start** over a room code, so the pause and lockstep rules are proved before any of them are built on. Transport is abstracted behind a handshake, so only one file changes at release. |
 | 4 | Target machine and frame budget? | **1080p, 60 fps floor on a mid-range GPU** (RTX 3060 / RX 6600 class); the dev machine is a 4070, so the pass line is 60 fps with ~4× headroom. Steam Deck is **not** a launch target. Outlines begin as **inverted hull** on skinned meshes (instancing-friendly); if over budget the whole game moves to a **depth/normal edge post-process**, which is one material change rather than a per-asset one. Animation is skeletal with baked LODs past 15 m. |

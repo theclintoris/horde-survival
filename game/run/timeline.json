@@ -1,0 +1,9 @@
+[
+	{"at": 180.0, "kind": "scroll", "payload": {"tier": 1}},
+	{"at": 300.0, "kind": "miniboss", "payload": {"tier": 2}},
+	{"at": 360.0, "kind": "scroll", "payload": {"tier": 1}},
+	{"at": 540.0, "kind": "scroll", "payload": {"tier": 1}},
+	{"at": 600.0, "kind": "miniboss", "payload": {"tier": 2}},
+	{"at": 720.0, "kind": "scroll", "payload": {"tier": 1}},
+	{"at": 900.0, "kind": "boss", "payload": {}}
+]

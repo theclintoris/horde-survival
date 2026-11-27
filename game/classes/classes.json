@@ -1,0 +1,34 @@
+[
+	{
+		"id": "wizard",
+		"name": "Wizard",
+		"max_hp": 90.0,
+		"armour": 0,
+		"move_speed": 100.0,
+		"cast_speed": 105.0,
+		"class_damage": 105.0,
+		"crit_chance": 5.0,
+		"regen": 0.0,
+		"innates": [
+			{"id": "wizard_party", "slot": 1, "kind": "party", "effect": "exp_gain_mult", "value": 0.20, "label": "+20% party Exp Gain"},
+			{"id": "wizard_affinity", "slot": 2, "kind": "self", "effect": "cast_range_mult", "value": 1.25, "label": "cast range x1.25"},
+			{"id": "wizard_arcane_recursion", "slot": 3, "kind": "unique", "effect": "fifth_cast_bonus", "value": 0.60, "label": "Arcane Recursion — every 5th cast of the same ability +60%"}
+		]
+	},
+	{
+		"id": "cleric",
+		"name": "Cleric",
+		"max_hp": 110.0,
+		"armour": 1,
+		"move_speed": 95.0,
+		"cast_speed": 100.0,
+		"class_damage": 80.0,
+		"crit_chance": 5.0,
+		"regen": 0.3,
+		"innates": [
+			{"id": "cleric_party", "slot": 1, "kind": "party", "effect": "pickup_radius_mult", "value": 1.30, "label": "Pickup x1.3 for the party"},
+			{"id": "cleric_affinity", "slot": 2, "kind": "self", "effect": "heal_upgrade_mult", "value": 1.20, "label": "healing and regen upgrades x1.2"},
+			{"id": "martyr_grip", "slot": 3, "kind": "unique", "effect": "revive_speed_mult", "value": 0.75, "label": "Martyr's Grip — revives 25% faster", "deferred": true}
+		]
+	}
+]

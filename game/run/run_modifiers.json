@@ -1,0 +1,156 @@
+{
+	"cinder_trail": {
+		"name": "Cinder Trail",
+		"kind": "spread_radius_mult",
+		"value": 2.0,
+		"tier": 1,
+		"element": "Fire",
+		"description": "Fire spreads to enemies twice as far, so kite into packs instead of away from them."
+	},
+	"static_bloom": {
+		"name": "Static Bloom",
+		"kind": "chain_count_add",
+		"value": 2.0,
+		"tier": 1,
+		"element": "Lightning",
+		"description": "Lightning chains to two extra targets, rewarding fights in the thickest part of the wave."
+	},
+	"last_rites": {
+		"name": "Last Rites",
+		"kind": "execute_threshold_add",
+		"value": 0.05,
+		"tier": 1,
+		"element": "Death",
+		"description": "Raises the execute threshold by five points, so chip damage finishes what burst would miss."
+	},
+	"creeping_rot": {
+		"name": "Creeping Rot",
+		"kind": "dot_stack_mult",
+		"value": 2.0,
+		"tier": 1,
+		"element": "Poison",
+		"description": "Poison stacks twice as fast, rewarding staying on one target instead of spreading it around."
+	},
+	"deep_freeze": {
+		"name": "Deep Freeze",
+		"kind": "slow_strength_mult",
+		"value": 1.5,
+		"tier": 1,
+		"element": "Ice",
+		"description": "Ice slows half again as hard, so control becomes your defence instead of movement."
+	},
+	"tidecall": {
+		"name": "Tidecall",
+		"kind": "heal_mult",
+		"value": 1.4,
+		"tier": 1,
+		"element": "Water",
+		"description": "Healing is forty percent stronger, so stand in damage you would otherwise avoid."
+	},
+	"reapers_step": {
+		"name": "Reaper's Step",
+		"kind": "on_kill_blink",
+		"value": 1.5,
+		"tier": 1,
+		"element": "",
+		"description": "Each kill blinks you one and a half metres toward the cursor, turning movement into a reward."
+	},
+	"momentum": {
+		"name": "Momentum",
+		"kind": "fifth_cast_repeat",
+		"value": 0.5,
+		"tier": 1,
+		"element": "",
+		"description": "Every fifth cast repeats at half strength, so build cast speed to feed the fifth cast."
+	},
+	"bulwark": {
+		"name": "Bulwark",
+		"kind": "damage_reduction_below_half",
+		"value": 0.15,
+		"tier": 1,
+		"element": "",
+		"description": "Take fifteen percent less damage while below half health, so fight low instead of fleeing low."
+	},
+	"second_wind": {
+		"name": "Second Wind",
+		"kind": "survive_lethal",
+		"value": 1.0,
+		"tier": 1,
+		"element": "",
+		"description": "Survive one lethal hit at one health once per run, so take the risky wave."
+	},
+	"glass_cannon": {
+		"name": "Glass Cannon",
+		"kind": "damage_mult",
+		"value": 1.25,
+		"tier": 1,
+		"hp_mult": 0.8,
+		"element": "",
+		"description": "Deal twenty-five percent more damage but lose twenty percent of maximum health."
+	},
+	"hunger": {
+		"name": "Hunger",
+		"kind": "gold_mult",
+		"value": 1.5,
+		"tier": 1,
+		"speed_mult": 0.85,
+		"element": "",
+		"description": "Gain fifty percent more gold but move fifteen percent slower, paying for the next run with this one."
+	},
+	"magnetised": {
+		"name": "Magnetised",
+		"kind": "pickup_radius_mult",
+		"value": 1.5,
+		"tier": 1,
+		"element": "",
+		"description": "Gems are pulled in from half again as far, so a wide sweep of the field costs you less walking."
+	},
+	"echo": {
+		"name": "Echo",
+		"kind": "repeat_damage",
+		"value": 0.25,
+		"tier": 2,
+		"element": "",
+		"description": "Twenty-five percent of all damage repeats after half a second, rewarding front-loaded bursts."
+	},
+	"overcharged": {
+		"name": "Overcharged",
+		"kind": "status_duration_mult",
+		"value": 1.5,
+		"tier": 2,
+		"element": "",
+		"description": "Statuses you apply last fifty percent longer and tick fifty percent harder, rewarding commitment to one element."
+	},
+	"overkill_carry": {
+		"name": "Overkill Carry",
+		"kind": "overkill_carry",
+		"value": 1.0,
+		"tier": 2,
+		"element": "",
+		"description": "Excess damage from a killing hit spills to the nearest enemy, so hit the big one last."
+	},
+	"time_dilation": {
+		"name": "Time Dilation",
+		"kind": "stand_still_slow",
+		"value": 0.15,
+		"tier": 2,
+		"element": "",
+		"description": "Enemies within six metres move fifteen percent slower while you stand still, making planted feet a tactic."
+	},
+	"blood_tithe": {
+		"name": "Blood Tithe",
+		"kind": "heal_per_kill",
+		"value": 0.02,
+		"tier": 2,
+		"element": "",
+		"description": "Heal two percent of maximum health per kill, capped at ten health per second."
+	},
+	"culling_mark": {
+		"name": "Culling Mark",
+		"kind": "culling_mark",
+		"value": 0.10,
+		"tier": 2,
+		"element": "",
+		"description": "Every twentieth kill marks the wave's strongest enemy to take ten percent extra damage, rewarding kill tracking."
+	}
+}

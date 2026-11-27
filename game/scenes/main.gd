@@ -1,0 +1,1059 @@
+extends Node3D
+class_name Main
+
+signal run_finished
+
+## The meadow is a torus of `Torus.SPAN` metres, so the player is never boxed
+## in; enemies still arrive in a ring this far from the player's back.
+const SPAWN_RING := 45.0
+const BOLT_HEIGHT := 0.85
+const WIZARD_DAMAGE := 100.0
+const BASE_CRIT_CHANCE := 0.05
+const SLICE_XP_SCALE := 0.5
+const XP_PER_KILL := 1.0
+const BASE_PICKUP := 2.2
+
+const HUD_SCENE := preload("res://ui/hud.tscn")
+const PROJECTILE_SCENE := preload("res://combat/projectile.tscn")
+const CARD_SCREEN_SCENE := preload("res://ui/card_screen.tscn")
+const SHOP_SCENE := preload("res://ui/shop.tscn")
+const HERO_SELECT_SCENE := preload("res://ui/hero_select.tscn")
+const ENEMY_SCENE := preload("res://combat/enemy.tscn")
+const WIZARD_SCENE := preload("res://player/wizard.tscn")
+const RIG_SCENE := preload("res://player/camera_rig.tscn")
+const BOSS_DEFS_PATH := "res://run/boss_defs.json"
+
+var clock := RunClock.new()
+var spawner: Spawner = null
+var xp := XpPool.new(SLICE_XP_SCALE)
+var gems := GemField.new()
+var gem_view: GemView = null
+var build := BuildState.new()
+var draft := DraftActions.new()
+var player: Wizard
+var kill_times: Array[float] = []
+var _finished := false
+var class_id := "wizard"
+## One live instance per build slot, in slot order. `ability` stays the alias
+## for slot 0, which is what every single-ability seam in the run still reads.
+var abilities: Array[Ability] = []
+var ability: Ability = null
+var screen: CardScreenModel = null
+var rng := RandomNumberGenerator.new()
+var rig: CameraRig
+var hud: Hud
+var _rig_attached := false
+var _pending_drafts := 0
+var _card_view: CardScreen
+var _kills := 0
+var _debug_element_index := -1
+var _class_damage := 100.0
+var _class_base_health := Wizard.BASE_HEALTH
+## The heal-side multiplier the class's own `heal_upgrade_mult` innate grants:
+## 1.0 for a class with no heal affinity, 1.2 for the cleric.
+var _class_heal_affinity := 1.0
+## Hit points per second the hero restores while the run is live. Zero until a
+## class row or a meta stat supplies a rate.
+var _regen := 0.0
+## Seconds left on the current barrier. Warding Light sets it from the row's
+## duration; at zero the shield it granted is spent.
+var _shield_time := 0.0
+## Live auras, one record per ability id. The record carries the circle, its
+## clock, its reduction and the heal one pulse lands for the ability's level.
+var auras: Dictionary = {}
+## Runes on the ground. One node each; Main resolves the hits they catch and
+## frees them when their own clock runs out.
+var runes: Array[PlacedRune] = []
+var _hero_select: HeroSelect = null
+var _shop: Shop = null
+var mods: RunModifiers = null
+var hooks: RunHooks = null
+var blessing: Blessing = null
+var events: Array = []
+var scrolls: Array = []
+var meta: MetaProgress = null
+var kit_row := {}
+## Every ability the hero may be offered, in kit order. The draft falls back to
+## the single starting id when this stays empty, which is why a wizard used to
+## only ever see upgrades of Arcane Bolt.
+var ability_pool: Array = []
+var profile_path := "user://meta.json"
+var _minibosses := 0
+var _boss_spawned := false
+var _boss_killed := false
+var _last_event_at := 0.0
+var boss_defs: Dictionary = {}
+var _catalogue: Dictionary = {}
+var _offers: Array = []
+var _rng := RandomNumberGenerator.new()
+var _boss: Node3D = null
+## The streamed meadow and the ground under it. Both follow the player, which is
+## why the floor shader reads world coordinates.
+var world: WorldStream = null
+## Scrolls lying in the meadow. A run's scroll is not handed out at the minute
+## mark any more: it lands on the ground and the player has to walk to it.
+var scroll_pickups: Array = []
+const SCROLL_DROP_MIN := 28.0
+const SCROLL_DROP_MAX := 40.0
+var field: MeshInstance3D = null
+
+func _ready() -> void:
+	world = get_node_or_null("World") as WorldStream
+	field = get_node_or_null("Field") as MeshInstance3D
+	_show_hero_select()
+
+func _show_hero_select() -> void:
+	_hero_select = HERO_SELECT_SCENE.instantiate() as HeroSelect
+	add_child(_hero_select)
+	_hero_select.bind(ClassRegistry.load_all("res://classes/classes.json"))
+	_hero_select.hero_chosen.connect(_on_hero_chosen)
+
+## Opens the between-runs shop over the hero screen. Purchases write the profile
+## immediately, so a crash after a purchase cannot lose the gold.
+func open_shop() -> void:
+	if is_instance_valid(_shop):
+		return
+	if meta == null:
+		# The screen can be reached before a run has ever started.
+		meta = MetaProgress.new()
+		meta.load_from(profile_path)
+	_shop = SHOP_SCENE.instantiate() as Shop
+	add_child(_shop)
+	_shop.bind(meta)
+	_shop.closed.connect(_close_shop)
+	_shop.bought.connect(_on_shop_bought)
+
+func _on_shop_bought(_stat: String) -> void:
+	# The profile is the only copy of gold, so a purchase is persisted at once.
+	meta.save_to(profile_path)
+
+func _close_shop() -> void:
+	if is_instance_valid(_shop):
+		_shop.queue_free()
+		_shop = null
+
+func _on_hero_chosen(class_id: String) -> void:
+	if is_instance_valid(_hero_select):
+		_hero_select.queue_free()
+		_hero_select = null
+	start_run(class_id)
+	# Draft actions are per run: one of each, plus whatever the meta stats grant.
+	draft.bind(1 + int(build.stat_total("Reroll")), 1 + int(build.stat_total("Banish")), 1 + int(build.stat_total("Lock")))
+
+func start_run(hero_id: String = "wizard") -> void:
+	if spawner != null:
+		return
+	class_id = hero_id
+	var row := ClassRegistry.get_class_row(hero_id)
+	if row.is_empty():
+		row = ClassRegistry.load_all("res://classes/classes.json").get(hero_id, {})
+	_class_damage = float(row.get("class_damage", 100.0))
+	_class_base_health = float(row.get("max_hp", Wizard.BASE_HEALTH))
+	_class_heal_affinity = 1.0
+	# The affinity is the class's own innate, not a meta stat, so it is read once
+	# per run from the same row that supplies the health and the damage.
+	for innate in row.get("innates", []):
+		if innate is Dictionary and str(innate.get("effect", "")) == "heal_upgrade_mult":
+			_class_heal_affinity = float(innate.get("value", 1.0))
+	if player != null and player.rig != null:
+		player.rig.set_model(ActorVisual.Model.CLERIC if hero_id == "cleric"
+			else ActorVisual.Model.WIZARD)
+	clock = RunClock.new()
+	xp = XpPool.new(SLICE_XP_SCALE)
+	gems = GemField.new()
+	gem_view = GemView.new()
+	add_child(gem_view)
+	gem_view.sync(gems.gems)
+	build = BuildState.new()
+	mods = RunModifiers.new()
+	hooks = RunHooks.new(mods)
+	blessing = Blessing.new()
+	events = Timeline.load_events("res://run/timeline.json")
+	scrolls = []
+	meta = MetaProgress.new()
+	meta.load_from(profile_path)
+	# Regen is HP per second and both sources are already in that unit, so the
+	# two are added directly rather than multiplied.
+	_regen = float(row.get("regen", 0.0)) + meta.bonus("Regen")
+	_catalogue = RunModifiers.load_catalogue(RunModifiers.CATALOGUE_PATH)
+	boss_defs = _load_boss_defs()
+	_rng.randomize()
+	_offers = []
+	_boss = null
+	kit_row = {}
+	_last_event_at = 0.0
+	_minibosses = 0
+	_boss_spawned = false
+	_boss_killed = false
+	kill_times.clear()
+	_finished = false
+	_pending_drafts = 0
+	_rig_attached = false
+	spawner = Spawner.new()
+	spawner.enemy_scene = ENEMY_SCENE
+	spawner.player_relative_radius = SPAWN_RING
+	spawner.enemy_died.connect(on_enemy_died)
+	add_child(spawner)
+	player = WIZARD_SCENE.instantiate()
+	# The torus does the bounding; a hard wall here would stop the lap short.
+	player.arena_limit = 1000000.0
+	player.defeated.connect(_finish.bind(false))
+	add_child(player)
+	player.set_max_health(_class_base_health)
+	var openers: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://classes/class_openers.json"))
+	build.abilities[0]["ability_id"] = str(openers.get(hero_id, "arcane_bolt"))
+	for stat in meta.levels:
+		build.stats[stat] = meta.bonus(stat)
+	build.luck = int(build.stat_total("Luck"))
+	ability_pool = []
+	for entry in ClassKit.rows_for(hero_id):
+		if entry is Dictionary and str(entry.get("id", "")) != "":
+			ability_pool.append(str(entry["id"]))
+	rig = RIG_SCENE.instantiate()
+	add_child(rig)
+	_sync_abilities()
+	hud = HUD_SCENE.instantiate()
+	add_child(hud)
+	hud.bind(clock, xp, player, build)
+	_push_ability_line()
+	hud.restart_requested.connect(_restart)
+	_sync_build_stats()
+
+## Rebuilds the live ability instances from the build. An instance whose id did
+## not change is reused, so its cooldown and cast count survive a resync; a slot
+## that was replaced gets a fresh instance. `ability` stays the slot-0 alias the
+## rest of the run reads, and `kit_row` follows it, because a swapped-in Mend
+## would otherwise still resolve as the opener's weapon.
+func _sync_abilities() -> void:
+	var next: Array[Ability] = []
+	for i in build.abilities.size():
+		var entry: Dictionary = build.abilities[i]
+		var def := ClassKit.definition_for(class_id, str(entry.get("ability_id", "")))
+		var who: Ability = null
+		if i < abilities.size() and is_instance_valid(abilities[i]):
+			var held := abilities[i]
+			if held.definition != null and held.definition.id == def.id:
+				who = held
+			else:
+				held.queue_free()
+		if who == null:
+			who = Ability.new()
+			add_child(who)
+		who.definition = def
+		who.level = int(entry.get("level", 1))
+		who.slot = i
+		who.origin = player.global_position if player.is_inside_tree() else player.position
+		# A reused instance keeps its one listener; a new one gets its own.
+		if who.cast_fired.get_connections().is_empty():
+			who.cast_fired.connect(_on_ability_cast.bind(who))
+		next.append(who)
+	for i in range(build.abilities.size(), abilities.size()):
+		if is_instance_valid(abilities[i]):
+			abilities[i].queue_free()
+	abilities = next
+	ability = abilities[0] if not abilities.is_empty() else null
+	kit_row = ClassKit.row(class_id, ability.definition.id) if ability != null else {}
+	# The HUD label follows the build, not the opener: a slot swapped by a card
+	# or a later ability added must refresh the line on the same sync.
+	_push_ability_line()
+
+## Pushes the equipped list to the hud when the run has one. A run built before
+## the hud exists (`start_run` syncs first) simply skips this.
+func _push_ability_line() -> void:
+	if is_instance_valid(hud):
+		hud.ability_text = _ability_line()
+
+## The hud's one-line kit summary: display names and levels, in slot order, with
+## the slot-0 imbues appended in the shape the old hardcoded label printed:
+## "Mace 1 · Mend 2  /  Fire", and "…  /  Fire / Light" once the level-15 second
+## imbue is there.
+func _ability_line() -> String:
+	var parts := PackedStringArray()
+	for who in abilities:
+		if who.definition != null:
+			parts.append("%s %d" % [who.definition.display_name, who.level])
+	var line := " · ".join(parts)
+	var elements := PackedStringArray()
+	if build != null:
+		if build.imbue != "":
+			elements.append(build.imbue)
+		if not build.abilities.is_empty():
+			var second := str(build.abilities[0].get("second_imbue", ""))
+			if second != "":
+				elements.append(second)
+	if not elements.is_empty():
+		line += "  /  " + " / ".join(elements)
+	return line
+
+func apply_scroll(row: Dictionary) -> void:
+	scrolls.append(row)
+	var entries: Array = row.get("entries", [])
+	if not entries.is_empty():
+		for entry in entries:
+			if entry is Dictionary:
+				mods.add_entry(str(entry.get("kind", "")), float(entry.get("value", 0.0)))
+	else:
+		# A catalogue scroll carries its own kind and value, and `add` keeps its
+		# id too, which is what the run asks `has()` when it wants to know that
+		# a pick landed.
+		mods.add(str(row.get("id", "")))
+	ability.apply_modifiers(effective_mods())
+
+func _on_ability_cast(origin: Vector3, target: Vector3, damage: float, who: Ability) -> void:
+	resolve_cast(origin, target, damage, maxi(abilities.find(who), 0))
+
+func resolve_cast(origin: Vector3, target: Vector3, damage: float, index: int = 0) -> void:
+	if _finished or abilities.is_empty():
+		return
+	var who: Ability = abilities[index] if index >= 0 and index < abilities.size() else ability
+	# The kit row and the AbilityDef are the same JSON row in a real run; a test
+	# can hand over a different row, so the row names the emitter when present.
+	# Slot 0 keeps using `kit_row`, which is the seam the single-ability tests
+	# reach; every other slot reads its own definition's row.
+	var row := kit_row if who == ability else ClassKit.row(class_id, who.definition.id)
+	var emitter := str(row.get("emitter", who.emitter_kind()))
+	match emitter:
+		"weapon":
+			# resolve_weapon reads the cast's damage from the ability, exactly as
+			# it was emitted; keep the direct call and the signal in agreement.
+			who.last_damage = damage
+			var facing := target - origin
+			if facing.is_zero_approx():
+				facing = player.facing if player != null else Vector3.FORWARD
+			CombatWiring.resolve_weapon(who, spawner.get_children(), mods, origin, facing)
+		"blessing":
+			blessing.apply(str(row.get("id", "")), float(row.get("duration", 0.0)),
+					blessing_entries(row))
+		"barrier":
+			# Warding Light is a self-cast: the shield lands on the hero and the
+			# ability's own row owns how long it lasts.
+			_cast_barrier(who.definition)
+		"aura":
+			# Hymn of Renewal and Sanctuary stand where the cast happened. The
+			# firing ability's level rides along so a later pulse scales with it.
+			_apply_aura(who.definition, origin, who.level)
+		"placed_rune":
+			# Consecration is a ground effect: the cast's own damage rides along
+			# and a targetless self-cast emits 0, which `_place_rune` fills in
+			# with the levelled base.
+			_place_rune(who.definition, origin, damage, who.level)
+		"nova":
+			# The burst lands where the cast was aimed. A tick emits its own
+			# origin, but a direct call must not fall back to the last one.
+			who.origin = origin
+			_nova(who, damage)
+		_:
+			cast_at(origin, target, damage)
+
+## A nova is a burst around the caster: one hit on everything inside its radius,
+## then whatever its kit row heals or cleanses lands on the hero. `damage` is
+## the number `cast_fired` carried, so a targetless heal cast arrives as 0 and
+## never wounds anyone; a direct call must pass the number it means.
+func _nova(ability: Ability, damage: float) -> void:
+	if ability == null or ability.definition == null:
+		return
+	var def := ability.definition
+	if damage > 0.0 and spawner != null:
+		var caught := MeleeArc.hits(ability.origin, Vector3.RIGHT, ability.area(), 360.0,
+				spawner.get_children())
+		for body in caught:
+			if body is Enemy:
+				CombatWiring.resolve_area(body, damage, "", "hit", effective_mods())
+	if player == null:
+		return
+	if def.base_heal > 0.0:
+		player.heal(HealMath.landing(def, heal_mult(ability.level),
+				player.max_health - player.health, _in_own_zone(), 0))
+	if not def.cleanse.is_empty():
+		player.statuses.assign(Healing.cleanses(player.statuses))
+
+## Warding Light's shield: the stronger of what the hero already holds and the
+## row's value, never a sum. A second cast refreshes the clock and re-tops the
+## shield, so two overlapping barriers are one barrier.
+func _cast_barrier(def: AbilityDef) -> void:
+	if def == null or player == null:
+		return
+	player.shield = maxf(player.shield, def.shield)
+	_shield_time = def.duration
+
+## Aura records: one per ability id, so a re-cast refreshes the timer and the
+## centre rather than stacking. The record keeps the ability's level because
+## every pulse scales off it, and its own `Aura` owns the pulse rhythm.
+func _apply_aura(def: AbilityDef, at: Vector3, level := 1) -> void:
+	if def == null:
+		return
+	var pulse := Aura.new()
+	pulse.configure(def.area, 1.0)
+	auras[def.id] = {
+		"id": def.id,
+		"center": at,
+		"radius": def.area,
+		"time_left": def.duration,
+		"interval": 1.0,
+		"heal": def.base_heal,
+		"reduction": def.reduction,
+		"level": level,
+		"def": def,
+		"aura": pulse,
+	}
+
+## One clamped step for every aura: its timer, its pulse and the heal that pulse
+## lands on the hero while they stand inside. `Aura` owns the pulse rhythm, but
+## its target filter measures the flat world offset and misses a hero across the
+## seam, so the list is left empty and containment is the run's torus test.
+## An expired record is erased before it can pulse, so a duration of N seconds
+## really is N seconds of pulses.
+func _tick_auras(step: float) -> void:
+	for id in auras.keys():
+		var record: Dictionary = auras[id]
+		record["time_left"] = float(record["time_left"]) - step
+		if float(record["time_left"]) <= 0.0:
+			auras.erase(id)
+			continue
+		var pulse: Aura = record.get("aura")
+		if pulse == null:
+			continue
+		var center: Vector3 = record.get("center", Vector3.ZERO)
+		var seen := pulse.pulses()
+		pulse.tick(step, center, [])
+		if pulse.pulses() == seen:
+			continue
+		if player == null:
+			continue
+		var def: AbilityDef = record.get("def")
+		if def == null or float(record.get("heal", 0.0)) <= 0.0:
+			continue
+		if Torus.wrap_point(player.position - center).length() > float(record.get("radius", 0.0)):
+			continue
+		player.heal(HealMath.landing(def, heal_mult(int(record.get("level", 1))),
+				player.max_health - player.health, true, 0))
+
+## Consecration's rune: a ground circle that burns for the cast and restores the
+## owner in full on each pulse while they stand in it. A direct caller passes the
+## damage it means; a targetless cast emits 0 and the levelled base fills in.
+func _place_rune(def: AbilityDef, at: Vector3, damage := 0.0, level := 1) -> void:
+	if def == null:
+		return
+	var rune := PlacedRune.new()
+	var burn := damage if damage > 0.0 else DamageModel.ability_base(def.base_1, level)
+	rune.setup(def.area, def.duration, burn, def.base_heal)
+	rune.definition = def
+	rune.level = level
+	rune.position = at
+	add_child(rune)
+	# The rune's body is the ring it leaves on the ground; it is parented to the
+	# rune, so the ring sits at the cast position and dies with the effect.
+	rune.add_child(ActorVisual.make_ground_ring(rune.radius))
+	runes.append(rune)
+
+## Runes tick on the same clamped step as auras. Damage goes through
+## `CombatWiring` so a rune and a weapon hit obey the same rules, including the
+## run's damage modifiers. The owner's heal is landed here, per pulse, so the
+## run's current heal scaling and missing health apply; a rune whose clock has
+## emptied is removed and freed.
+func _tick_runes(step: float) -> void:
+	for i in range(runes.size() - 1, -1, -1):
+		var rune := runes[i]
+		if not is_instance_valid(rune):
+			runes.remove_at(i)
+			continue
+		var reported := rune.tick(step, spawner.get_children(), player)
+		for body in reported.get("damaged", []):
+			if body is Enemy:
+				CombatWiring.resolve_area(body, rune.damage, "", "hit", effective_mods())
+		if bool(reported.get("owner_inside", false)) and rune.definition != null:
+			player.heal(HealMath.landing(rune.definition, heal_mult(rune.level),
+					player.max_health - player.health, true, 0))
+		if rune.expired():
+			runes.remove_at(i)
+			rune.queue_free()
+
+## The run owns the numbers, the rig owns the shapes. The aura dome is sized to
+## the aura the hero is standing in and fades with that aura's clock; the
+## barrier shell shows exactly while a shield is left to spend.
+func _sync_effect_visuals() -> void:
+	# A run torn down outside the scene tree never ran the hero's `_ready`, so
+	# there is no rig to draw on and nothing to do.
+	if player == null or player.rig == null:
+		return
+	var radius := 0.0
+	var fraction := 0.0
+	for id in auras:
+		var aura: Dictionary = auras[id]
+		var life := float(aura.get("time_left", 0.0))
+		if life <= 0.0:
+			continue
+		var center: Vector3 = aura.get("center", Vector3.ZERO)
+		if Torus.wrap_point(player.position - center).length() > float(aura.get("radius", 0.0)):
+			continue
+		var def: AbilityDef = aura.get("def")
+		var total := float(def.duration) if def != null else 1.0
+		if float(aura.get("radius", 0.0)) > radius:
+			radius = float(aura.get("radius", 0.0))
+			fraction = clampf(life / maxf(total, 0.001), 0.0, 1.0)
+	player.rig.set_aura(radius, fraction)
+	player.rig.set_barrier(player.shield > 0.0)
+
+## Incoming damage is reduced by every live aura the hero stands in, clamped so
+## overlapping ground can never make the hero untouchable.
+func _reduction() -> float:
+	if player == null:
+		return 0.0
+	var total := 0.0
+	for id in auras:
+		var aura: Dictionary = auras[id]
+		if float(aura.get("time_left", 0.0)) <= 0.0:
+			continue
+		var center: Vector3 = aura.get("center", Vector3.ZERO)
+		if Torus.wrap_point(player.position - center).length() > float(aura.get("radius", 0.0)):
+			continue
+		total += float(aura.get("reduction", 0.0))
+	return clampf(total, 0.0, 0.5)
+
+## The one seam every hit on the hero should come through: reduction first, then
+## `Wizard.take_damage` soaks the shield before health. Enemy attacks do not call
+## this yet — wiring them is a later slice.
+func _damage_taken(amount: float) -> void:
+	if player == null:
+		return
+	player.take_damage(amount * (1.0 - _reduction()))
+
+## Whether the hero stands in a friendly aura or rune. A zone heal lands in
+## full; a targeted heal outside one takes the solo 50% rate (or misses when an
+## ally is present). Containment is the same flat torus test `_reduction()` uses.
+func _in_own_zone() -> bool:
+	if player == null:
+		return false
+	for id in auras:
+		var aura: Dictionary = auras[id]
+		if float(aura.get("time_left", 0.0)) <= 0.0:
+			continue
+		var center: Vector3 = aura.get("center", Vector3.ZERO)
+		if Torus.wrap_point(player.position - center).length() <= float(aura.get("radius", 0.0)):
+			return true
+	for rune in runes:
+		if not is_instance_valid(rune) or rune.expired():
+			continue
+		if Torus.wrap_point(player.position - rune.position).length() <= rune.radius:
+			return true
+	return false
+
+func blessing_entries(row: Dictionary) -> Array:
+	var entries: Array = []
+	if row.has("damage_bonus"):
+		entries.append({"kind": "damage_mult", "value": 1.0 + float(row["damage_bonus"])})
+	if row.has("cast_speed_bonus"):
+		entries.append({"kind": "cast_speed_mult", "value": 1.0 + float(row["cast_speed_bonus"])})
+	if row.has("speed_bonus"):
+		entries.append({"kind": "speed_mult", "value": 1.0 + float(row["speed_bonus"])})
+	if row.has("dodge_bonus"):
+		entries.append({"kind": "dodge_add", "value": float(row["dodge_bonus"])})
+	return entries
+
+func bank_gold() -> int:
+	var payout := meta.run_payout(_kills, 1.0 + build.stat_total("Bounty") / 100.0,
+			_minibosses, _boss_spawned, _boss_killed)
+	meta.gold += payout
+	meta.save_to(profile_path)
+	return payout
+
+func due_events(from_s: float, to_s: float) -> Array:
+	return Timeline.events_between(events, from_s, to_s)
+
+func effective_mods() -> RunModifiers:
+	# Scrolls and live blessings are separate stacks; every modifier read in the
+	# run goes through one merged view of both.
+	if mods == null:
+		return RunModifiers.new()
+	if blessing == null:
+		return mods
+	return mods.merge(blessing.mods())
+
+## The heal-side curve in one number: the class's affinity, the firing ability's
+## own level and every live heal scroll. `HealMath` owns the arithmetic; this
+## only feeds it. The level is a parameter because a heal drafted into a later
+## slot must scale off that slot, not off the opener.
+func heal_mult(level: int) -> float:
+	return HealMath.mult(_class_heal_affinity, level, effective_mods())
+
+func handle_event(event: Dictionary) -> void:
+	match str(event.get("kind", "")):
+		"scroll":
+			var payload: Dictionary = event.get("payload", {})
+			spawn_scroll_pickup(int(payload.get("tier", 1)))
+		"miniboss":
+			_boss_spawned = true
+			summon_boss(_miniboss_row(event))
+		"boss":
+			_boss_spawned = true
+			var row: Dictionary = boss_defs.get("boss", {})
+			summon_boss(row)
+
+func _miniboss_row(event: Dictionary) -> Dictionary:
+	# The defs are a flat map and a miniboss id names the minute it stands at,
+	# so the 5:00 event calls up `miniboss_5` and the 10:00 one `miniboss_10`.
+	var key := "miniboss_%d" % int(roundf(float(event.get("at", 0.0)) / 60.0))
+	if boss_defs.has(key):
+		var named: Dictionary = boss_defs[key]
+		return named
+	# A def with no minute in its id still has to summon something.
+	for id in boss_defs.keys():
+		var row: Dictionary = boss_defs[id]
+		if not bool(row.get("boss", false)):
+			return row
+	return {}
+
+## Drops a scroll somewhere in the ring outside the fight. Where it lands is
+## randomised but deterministic per run: the rng is the run's own.
+func spawn_scroll_pickup(tier: int, at: Variant = null) -> ScrollPickup:
+	var where: Vector3
+	if at is Vector3:
+		where = at
+	else:
+		var angle := _rng.randf() * TAU
+		var reach := _rng.randf_range(SCROLL_DROP_MIN, SCROLL_DROP_MAX)
+		where = Torus.wrap_point(player.position + Vector3(cos(angle) * reach, 0.0, sin(angle) * reach))
+	var pickup := ScrollPickup.new()
+	pickup.setup(tier, where)
+	add_child(pickup)
+	scroll_pickups.append(pickup)
+	return pickup
+
+## The nearest scroll on the torus, or null: the arrow and the pickup check both
+## ask this, so they can never disagree about which scroll is "the" scroll.
+func nearest_scroll() -> ScrollPickup:
+	var best: ScrollPickup = null
+	var best_gap := INF
+	for pickup in scroll_pickups:
+		if not is_instance_valid(pickup):
+			continue
+		var gap := Torus.wrap_point(pickup.position - player.position).length()
+		if gap < best_gap:
+			best_gap = gap
+			best = pickup
+	return best
+
+func _collect_scrolls(delta: float) -> void:
+	var radius := pickup_radius()
+	var seconds := clock.time
+	for i in range(scroll_pickups.size() - 1, -1, -1):
+		var pickup: ScrollPickup = scroll_pickups[i]
+		if not is_instance_valid(pickup):
+			scroll_pickups.remove_at(i)
+			continue
+		pickup.animate(seconds)
+		if Torus.wrap_point(pickup.position - player.position).length() <= radius:
+			scroll_pickups.remove_at(i)
+			pickup.queue_free()
+			offer_scroll(pickup.tier)
+			_show_scroll_offer()
+	if hud != null:
+		var camera := rig.get_node_or_null("Camera3D") as Camera3D
+		hud.show_scroll_arrow(nearest_scroll(), camera, player.position)
+
+func offer_scroll(tier: int) -> void:
+	if _catalogue.is_empty():
+		_catalogue = RunModifiers.load_catalogue(RunModifiers.CATALOGUE_PATH)
+	var taken: Array = []
+	for row in scrolls:
+		taken.append(str(row.get("id", "")))
+	_offers = []
+	for id in ScrollPool.offers(_catalogue, taken, build.imbue, _rng, tier, 3):
+		var row: Dictionary = _catalogue.get(str(id), {})
+		if row.is_empty():
+			continue
+		# The catalogue row is keyed by its id in the file, not in its body, so
+		# the id is put back on the copy the pick carries.
+		var offer := row.duplicate(true)
+		offer["id"] = str(id)
+		_offers.append(offer)
+
+func pick_scroll(index: int) -> bool:
+	if index < 0 or index >= _offers.size():
+		return false
+	var row: Dictionary = _offers[index]
+	apply_scroll(row)
+	_offers = []
+	return true
+
+func _show_scroll_offer() -> void:
+	# The screen pauses the world while it is up (process_mode = 3), and a run
+	# torn down outside the scene tree (a test driving Main directly) has no
+	# tree to pause, so the presence of the tree is checked, not assumed.
+	if _finished or _offers.is_empty() or not is_inside_tree():
+		return
+	if is_instance_valid(_card_view):
+		_card_view.queue_free()
+	_card_view = CARD_SCREEN_SCENE.instantiate()
+	add_child(_card_view)
+	_card_view.bind_scrolls(_offers, _on_scroll_picked)
+	clock.pause()
+	get_tree().paused = true
+
+func _on_scroll_picked(index: int) -> void:
+	pick_scroll(index)
+	if is_instance_valid(_card_view):
+		_card_view.queue_free()
+		_card_view = null
+	clock.resume()
+	if is_inside_tree():
+		get_tree().paused = false
+
+func summon_boss(row: Dictionary) -> Node3D:
+	if spawner == null or row.is_empty():
+		return null
+	var boss := ENEMY_SCENE.instantiate() as Enemy
+	if boss == null:
+		return null
+	boss.make_boss(str(row.get("name", "")), float(row.get("hp_multiplier", 1.0)),
+			str(row.get("element", "")))
+	boss.target = player
+	spawner.add_child(boss)
+	if player != null:
+		# A boss dropped at the arena centre is a straggler by the spawner's own
+		# rule and can be culled the moment the horde is at its cap; it arrives
+		# on the ring the horde uses instead.
+		boss.position = spawner._spawn_position(player)
+	boss.died.connect(_on_boss_died.bind(boss, bool(row.get("boss", false))))
+	_boss = boss
+	# The bar belongs to the final boss; a miniboss is summoned by the same
+	# node but is not the run's ending, so it gets no bar of its own.
+	if bool(row.get("boss", false)) and is_instance_valid(hud):
+		hud.show_boss(str(row.get("name", "")), 1.0)
+	return boss
+
+func _on_boss_died(_position: Vector3, who: Node3D, is_final: bool) -> void:
+	# Only the tracked boss untracks itself: a surviving 5:00 miniboss must not
+	# clear the 15:00 boss out from under the ending.
+	if who == _boss:
+		_boss = null
+	if is_final:
+		_boss_killed = true
+		if is_instance_valid(hud):
+			hud.hide_boss()
+		_finish(true)
+	else:
+		_minibosses += 1
+		# The miniboss's reward is the better scroll, left where it fell.
+		spawn_scroll_pickup(2, _position)
+
+func _load_boss_defs() -> Dictionary:
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(BOSS_DEFS_PATH))
+	if parsed is Dictionary:
+		return parsed
+	# A missing or broken file only costs the summon, never the run.
+	return {}
+
+func _dispatch_events() -> void:
+	# The upper bound nudges by the clock's epsilon so the 15:00 boss still
+	# fires while the clock is clamped at RUN_END.
+	var until := clock.time + RunClock.EVENT_EPSILON
+	for event in due_events(_last_event_at, until):
+		handle_event(event)
+	_last_event_at = until
+
+func _physics_process(delta: float) -> void:
+	tick(delta)
+
+func tick(delta: float) -> void:
+	if _finished or clock.paused or player == null:
+		return
+	clock.advance(delta)
+	_dispatch_events()
+	if clock.time >= Timeline.RUN_END:
+		clock.time = Timeline.RUN_END
+		# The clock is spent. A boss on the field still owns the ending; with
+		# nothing left standing there is nothing to simulate either.
+		if _boss == null:
+			return
+
+	# The horde stops once the boss is alive. The fight is the boss's, and with
+	# spawning off the spawner's straggler cull cannot reach it either.
+	spawner.tick(delta, kill_rate(), clock.paused, HpRamp.at(clock.time), player, _boss == null)
+	# One clamped step for movement, regen and the shield clock: a long hitch
+	# frame must not buy extra movement or regen, and must not expire a barrier
+	# before the clock has actually spent its duration.
+	var step := minf(delta, RunClock.MAX_STEP)
+	var movement := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	player.move(movement, step)
+	# The class's regen rate credits in the same clamped step the movement uses,
+	# so a long frame cannot restore more than the clock advanced. A healed hero
+	# never passes `max_health`, which is what stops regen at the cap.
+	player.heal(_regen * step)
+	# A barrier's shield lasts exactly its row's duration, then drops away.
+	if _shield_time > 0.0:
+		_shield_time -= step
+		if _shield_time <= 0.0:
+			_shield_time = 0.0
+			player.shield = 0.0
+	# Ground effects share the same clamped step as movement: a long frame buys
+	# them exactly one pulse, never a burst of catch-up healing or damage.
+	_tick_auras(step)
+	_tick_runes(step)
+	_sync_effect_visuals()
+	if player.is_inside_tree():
+		rig.global_position = player.global_position
+		if not _rig_attached:
+			rig.attach_to(player)
+			_rig_attached = true
+
+	_wrap_world()
+	if world != null:
+		world.update(player.position)
+	if field != null:
+		field.position = Vector3(player.position.x, 0.0, player.position.z)
+	_collect_scrolls(delta)
+	grant_xp(gems.tick(delta, player.position, pickup_radius()))
+	if gem_view != null:
+		gem_view.sync(gems.gems)
+
+	# Every slot ticks, and a cast is only wanted when its own rule agrees. The
+	# context is what lets the heal rules see the missing health and what the
+	# cast *would* land; the trigger compares the gap against that potential, so
+	# a heal is not spent on a gap smaller than the heal it would restore.
+	for who in abilities:
+		who.origin = player.global_position if player.is_inside_tree() else player.position
+		if who.definition != null:
+			var level := build.level_of(who.definition.id)
+			if level > 0:
+				who.level = level
+		who.apply_modifiers(effective_mods())
+		var missing := player.max_health - player.health
+		var context := {
+			"missing_hp": missing,
+			"landing_heal": HealMath.potential(who.definition, heal_mult(who.level),
+					_in_own_zone(), 0) if who.definition != null else 0.0,
+		}
+		who.tick(delta, spawner.get_children(), context)
+	blessing.tick(delta)
+	# The bar follows the fight: one tick of the boss's own health. An Enemy
+	# keeps `health`/`max_health`, not the definition's `hp_fraction`.
+	if is_instance_valid(_boss) and is_instance_valid(hud):
+		var boss := _boss as Enemy
+		if boss != null:
+			hud.show_boss(boss.boss_name,
+					clampf(boss.health / maxf(boss.max_health, 1.0), 0.0, 1.0))
+
+## Folds the player and everything else into the torus together, so the lap
+## looks like walking and never like teleporting: every position moves by the
+## same rule, so the gaps between bodies survive the seam.
+func _wrap_world() -> void:
+	if absf(player.position.x) < Torus.SPAN * 0.5 and absf(player.position.z) < Torus.SPAN * 0.5:
+		return
+	player.position = Torus.wrap_point(player.position)
+	for body in spawner.get_children():
+		if body is Node3D:
+			(body as Node3D).position = Torus.wrap_point((body as Node3D).position)
+	for gem in gems.gems:
+		gem["position"] = Torus.wrap_point(gem["position"])
+
+func _finish(survived: bool) -> void:
+	if _finished:
+		return
+	_finished = true
+	if is_instance_valid(_card_view):
+		_card_view.hide()
+		_card_view.queue_free()
+		_card_view = null
+	screen = null
+	_pending_drafts = 0
+	bank_gold()
+	clock.pause()
+	# A run torn down outside the scene tree (a test driving Main directly) has
+	# no tree to pause and a HUD that never ran _ready, so neither is assumed.
+	if is_inside_tree():
+		get_tree().paused = true
+	if is_instance_valid(hud) and hud.is_inside_tree():
+		hud.show_result(survived, _kills)
+	run_finished.emit()
+
+func _restart() -> void:
+	var tree := get_tree()
+	if tree.reload_current_scene() == OK:
+		tree.paused = false
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if OS.is_debug_build() and event.is_pressed() and not event.is_echo() and event.keycode == KEY_F6:
+		var elements := ImbueEffects.offered_elements(ability.definition.event_kinds)
+		if elements.is_empty():
+			return
+		_debug_element_index = (_debug_element_index + 1) % elements.size()
+		build.imbue = elements[_debug_element_index]
+		# The cycle bypasses the deck, so the hud line has to be pushed here.
+		_push_ability_line()
+		get_viewport().set_input_as_handled()
+
+func kill_rate() -> float:
+	var window := 5.0
+	var recent := 0
+	for stamp in kill_times:
+		if clock.time - stamp <= window:
+			recent += 1
+	return float(recent) / window
+
+func on_enemy_died(position: Vector3, xp_value: float = 1.0) -> void:
+	if _finished:
+		return
+	_kills += 1
+	kill_times.append(clock.time)
+	# The kill drops its worth on the ground; the player has to walk into it.
+	gems.drop(position, xp_value * XP_PER_KILL)
+	kill_times.assign(kill_times.filter(func(stamp): return clock.time - stamp <= 5.0))
+
+func pickup_radius() -> float:
+	var reach := BASE_PICKUP * (1.0 + build.stat_total("Pickup Range") / 100.0)
+	return reach * mods.mult("pickup_radius_mult")
+
+func grant_xp(amount: float) -> void:
+	if _finished:
+		return
+	_pending_drafts += xp.add(amount)
+	if _pending_drafts > 0 and screen == null:
+		open_level_up()
+
+func open_level_up() -> void:
+	if screen != null or _pending_drafts <= 0:
+		return
+	_pending_drafts -= 1
+	var context := build.as_context()
+	screen = CardScreenModel.new()
+	var locked := draft.take_locked()
+	var offers: Array[Dictionary] = []
+	if locked.is_empty():
+		offers = _draw_offers(context)
+	else:
+		for card in locked:
+			offers.append(card)
+	screen.open(offers, context)
+	screen.picked.connect(_apply_and_resume)
+	screen.timed_out.connect(_apply_and_resume)
+	_card_view = CARD_SCREEN_SCENE.instantiate()
+	add_child(_card_view)
+	_card_view.reroll_requested.connect(_on_reroll_requested)
+	_card_view.banish_requested.connect(_on_banish_requested)
+	_card_view.lock_requested.connect(_on_lock_requested)
+	_card_view.finalise_requested.connect(_on_finalise_requested)
+	_card_view.bind(screen)
+	clock.pause()
+	get_tree().paused = true
+
+func _draw_offers(context: Dictionary) -> Array[Dictionary]:
+	# Banished ids never come back this run; keep drawing until three land so a
+	# banish costs the card, not a slot on every later screen.
+	var offers: Array[Dictionary] = []
+	var seen := {}
+	var attempts := 0
+	while offers.size() < 3 and attempts < 20:
+		attempts += 1
+		for card in CardDeck.offers(context, rng, ability.definition.event_kinds, ability_pool):
+			var id := str(card.get("id", ""))
+			if seen.has(id) or draft.is_banished(id):
+				continue
+			seen[id] = true
+			offers.append(card)
+			if offers.size() >= 3:
+				break
+	return offers
+
+func _reroll_offers() -> void:
+	var context := build.as_context()
+	screen.open(_draw_offers(context), context)
+	_card_view.bind(screen)
+
+func _on_reroll_requested() -> void:
+	if _finished or screen == null or not is_instance_valid(_card_view):
+		return
+	if not draft.spend("reroll"):
+		return
+	_reroll_offers()
+
+func _on_banish_requested() -> void:
+	if _finished or screen == null or not is_instance_valid(_card_view):
+		return
+	var index: int = _card_view.hovered_index
+	if index < 0 or index >= screen.offers.size():
+		return
+	if not draft.spend("banish"):
+		return
+	draft.banish_id(str(screen.offers[index]["id"]))
+	_reroll_offers()
+
+func _on_lock_requested() -> void:
+	if _finished or screen == null:
+		return
+	if not draft.spend("lock"):
+		return
+	# The current pick still happens; the next level-up re-offers these cards.
+	draft.set_locked(screen.offers)
+
+func _on_finalise_requested() -> void:
+	if _finished or screen == null or not is_instance_valid(_card_view):
+		return
+	draft.finalise(build)
+	_reroll_offers()
+
+func _apply_and_resume(card: Dictionary) -> void:
+	if _finished:
+		return
+	_card_view = null
+	if not card.is_empty():
+		build.apply(card)
+		# The pick may have added or replaced a slot; a skipped card (a timeout)
+		# must not resync, so this stays inside the applied branch.
+		_sync_abilities()
+		_sync_build_stats()
+	screen = null
+	if _pending_drafts > 0:
+		open_level_up()
+	else:
+		clock.resume()
+		# A free-standing Main (tests) is not in a tree, so there is nothing to
+		# unpause; the run loop itself is not paused either.
+		if is_inside_tree():
+			get_tree().paused = false
+
+func _sync_build_stats() -> void:
+	player.speed_multiplier = 1.0 + build.stat_total("Move Speed") / 100.0
+	player.set_max_health(_class_base_health * (1.0 + build.stat_total("Max HP") / 100.0))
+	for who in abilities:
+		who.cast_speed_multiplier = 1.0 + build.stat_total("Cast Speed") / 100.0
+		who.character_dps = DamageModel.char_dps(WIZARD_DAMAGE)
+		who.damage_bonus = build.stat_total("Damage") / 100.0
+		who.crit_chance = BASE_CRIT_CHANCE + build.stat_total("Critical Chance") / 100.0
+		who.crit_damage = build.stat_total("Critical Damage") / 100.0
+
+func cast_at(origin: Vector3, target: Vector3, damage: float) -> void:
+	if _finished:
+		return
+	var element := build.imbue
+	var start := origin + Vector3.UP * BOLT_HEIGHT
+	var aim := target + Vector3.UP * BOLT_HEIGHT
+	if start.is_equal_approx(aim):
+		aim += player.facing
+	var projectile := _spawn_bolt(start, aim, damage, element)
+	projectile.hit.connect(_on_bolt_hit.bind(damage, element))
+	player.cast_at(target - origin)
+
+func _on_bolt_hit(victim: Enemy, impact: Vector3, damage: float, element: String) -> void:
+	if _finished:
+		return
+	var origin := victim.global_position
+	_spawn_impact(impact, element)
+	var result := CombatWiring.resolve_hit(victim, damage, element, "hit")
+	for position: Vector3 in result.get("chain_targets", []):
+		position += Vector3.UP * BOLT_HEIGHT
+		_spawn_bolt(origin + Vector3.UP * BOLT_HEIGHT, position, 0.0, element)
+		_spawn_impact(position, element)
+
+func _spawn_bolt(origin: Vector3, target: Vector3, damage: float, element: String) -> Projectile:
+	var projectile: Projectile = PROJECTILE_SCENE.instantiate()
+	add_child(projectile)
+	projectile.launch(origin, target, damage)
+	projectile.tint(element)
+	return projectile
+
+func _spawn_impact(at: Vector3, element: String) -> void:
+	var impact := BoltImpact.new()
+	add_child(impact)
+	impact.global_position = at
+	impact.tint(Projectile.color_for(element))

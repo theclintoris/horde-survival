@@ -467,8 +467,16 @@ Cost curve per stat (tier base × 1.5^(n-1), rounded):
 | B | 90 | 135 | 200 | 305 | 455 | 685 | 1025 | 1540 | 2310 | 3465 | 10,210 |
 | C | 130 | 195 | 290 | 440 | 660 | 990 | 1480 | 2225 | 3335 | 5000 | 14,745 |
 
-- **Whole shop ≈ 234,618 gold** (219,884 + Minion Damage's 14,734 at tier C: 130 base, same curve).
-- At 500 gold/run that is 469 runs / **117 hours** — too long; ~1,400 gold/run lands near **42 hours**.
+- **Whole shop ≈ 234,618 gold** for the design's 21 stats (219,884 + Minion Damage's 14,734 at tier C: 130 base, same curve).
+- **The shipped shop is the sixteen live rows = 173,414 gold** — computed with the formula the code actually
+  runs, `roundi(base × 1.5^level)` (round half up), which gives A 6,801 / B 10,201 / C 14,734 per stat:
+  5 × 6,801 (`Exp Gain`, `Bounty`, `Reroll`, `Banish`, `Lock`) + 5 × 10,201 (defence) + 6 × 14,734 (offence).
+  The four locked rows (`Pickup Range`, and the revive trio) cost nothing because nothing is behind them yet,
+  so the sixteen-row total is the number the run payout is tuned against. The table above quotes the older
+  hand-computed curve (6,805 / 10,210 / 14,745, i.e. 219,884 for 21 stats); the shipped code is authoritative
+  and the workbook sheet still carries the older arithmetic — regenerate it from the code before the next
+  tuning pass. `Reroll`, `Banish` and `Lock` are tier A utility rows, not tier C.
+- At 500 gold/run that is 347 runs / **87 hours**; ~1,400 gold/run lands near **31 hours**.
   **Run payout is the dial, not the cost curve.**
 - **Minion Damage is its own stat, not a rename of Damage** (owner, m00947): minions scale with Minion Damage and
   **not** with the player's Damage stat, which is what makes it a separate purchase rather than a second name for the
@@ -2093,7 +2101,12 @@ The between-runs hub is the **main menu**, with four tabs:
 |---|---|
 | `D:\Deepseek Workspaces\horde survival\HANDOFF.md` | this file |
 | D:\\Deepseek Workspaces\\horde survival\\docs\\superpowers\\specs\\2026-11-16-horde-survival-design.md | **THE DESIGN DOC** - the shape of the game for a builder: intent, goals, anti-goals, constraints, approaches considered, the run, heroes, build system, elements, enemies, maps + bosses, meta hub, co-op, content budget, and what is left to the builder. **APPROVED by the owner (m01977, "let's build it from the plan")**; the §4 gate is satisfied. HANDOFF stays the source of truth for numbers. |
-| D:\\Deepseek Workspaces\\horde survival\\docs\\superpowers\\plans\\2026-11-16-vertical-slice.md | **THE IMPLEMENTATION PLAN** written with `writing-plans` (m01978). 20 TDD tasks, Godot 4.7.2 GDScript only, project root `game/`, in-repo test harness, 2-player room-code slice ending at 300 s. Each task = Files / Interfaces / failing test / red run / implement / green run / commit. Ends at `TESTS 89 passed 0 failed`. |
+| D:\\Deepseek Workspaces\\horde survival\\docs\\superpowers\\plans\\2026-11-16-vertical-slice.md | **THE IMPLEMENTATION PLAN** written with `writing-plans` (m01978). 20 TDD tasks, Godot 4.7.2 GDScript only, project root `game/`, in-repo test harness, 2-player room-code slice ending at 300 s. Each task = Files / Interfaces / failing test / red run / implement / green run / commit. Ends at `TESTS 90 passed 0 failed`. |
+| `D:\Deepseek Workspaces\horde survival\docs\testing-results.csv` | **THE TEST LOG** — one row per completed task: date, green commit, cumulative passing tests, the RED run before it, defects that task surfaced, and a note. **Append a row when each task's suite goes green, then re-run the report script.** |
+| `D:\Deepseek Workspaces\horde survival\docs\testing-results.md` | generated table view of that CSV (do not hand-edit) |
+| `D:\Deepseek Workspaces\horde survival\docs\testing-progress.png` | generated chart: cumulative passing tests per task against the 90-test target, plus defects surfaced per task |
+| `D:\Deepseek Workspaces\horde survival\tools\testing_report.py` | generator for the `.md` and `.png` (Pillow only, no matplotlib; run with the DSH Python in §3) |
+| `D:\Deepseek Workspaces\horde survival\game\` | the Godot project — `core/`, `ability/`, `cards/`, `combat/`, `progress/`, `scenes/`, `tests/`, `assets/` |
 | `D:\Deepseek Workspaces\horde survival\meta-progression-tuning.xlsx` | live tuning workbook: **Meta shop** (21×10 grid, editable per-level cells, formulas for every cost and total), **Power check** (2.85× damage / 2.25× minion throughput, live), **Execution maths** (the §5.11 stacking formula with editable inputs + 8 worked cases, and the enemy imbue/double-imbue ramp by minute), **Open questions**, **Class bases**, **Class innates** (three-slot rule + party-wide scaling table), **Weapons** (10-weapon pool, arc/reach/cadence/cleave/allowlists), **Rarity** (weights, `k` per Luck point, chance table, expected hits, magnitude ladder), **Legibility** (§5.13 card template, 21-stat display table, emitter × stat compatibility matrix, the four blocking questions) |
 | `D:\Deepseek Workspaces\horde survival\build_tuning_sheet.py` | generator for that workbook (openpyxl; run with the DSH Python in §3) |
 
@@ -2102,16 +2115,68 @@ Workbook editing notes: formulas are written by openpyxl and then recalculated w
 
 ## 8. Process state — read this before doing anything
 
-The owner's `~/.dsh/AGENTS.md` mandates the Superpowers skill collection. The active process skill is
-**`brainstorming`**.
+The owner's `~/.dsh/AGENTS.md` mandates the Superpowers skill collection. The active process skill is now
+**`subagent-driven-development`** (chosen by the owner at m02050: "lets do it via 1").
 
-Flow: understand → lay out approaches → **written design doc** → owner approves → `writing-plans` →
-`executing-plans` / `subagent-driven-development`.
-
-- **GATE STATE: CLEARED.** The design doc was approved by the owner at m01977 and the implementation
-  plan exists (`docs/superpowers/plans/2026-11-16-vertical-slice.md`). Building may start once the owner
-  picks an execution method (subagent-driven vs native). Everything below in this section is the history
-  of how the gate worked, kept so a future agent does not re-open it by accident.
+- **WHERE THE WORK IS:** a second milestone is in progress on branch **`milestone/fifteen-minute-run`** (cut from
+  `ab661e4`): the 15-minute run, a 4-slot draft, a second hero and the meta shop. Design
+  `docs/superpowers/specs/2026-11-26-fifteen-minute-run-design.md`, plan
+  `docs/superpowers/plans/2026-11-26-fifteen-minute-run.md` (24 tasks, contract **228** tests), ledger
+  `.superpowers/sdd/2026-11-26-fifteen-minute-run/progress.md`. **Tasks 1–11 are done; the suite is at
+  `TESTS 163 passed 0 failed`** (`392ea44`, log commit `aa5de50`). Live and unit-tested but **not yet wired into
+  the playable run**: `RunModifiers` + the 18-scroll catalogue, the modifier seams in
+  `DamageModel`/`Ability`, `MeleeArc`, `Blessing`, `Aura`, elites, `Timeline`/`due_events`/`RUN_END = 900`,
+  `Reliquary`, `ScrollPool`, `RunProfile`, `RunHooks`. Task 7 retired `RunClock.SLICE_END`, so the playable
+  slice's clock now runs to 15:00 with nothing ending the run — the boss and the run-end wiring land in Tasks 12
+  and 20.
+  The **shipped playable build** is still the phase-1 solo slice on `slice/vertical-slice` at `63f3aac`, with
+  `TESTS 95` at the time and `builds\windows\HordeSurvival.exe` as a release export. Read `CODEX_HANDOFF.md` for
+  the present-tense status; this section keeps the design history and the working method.
+  Each task: brief (`sdd.ps1 brief N`) → implementer subagent (always `provider: "deepseek-account"`,
+  `model: "deepseek-flash"`) → I re-run the suite myself → review/fix loop → defect row in the ledger → append to
+  `docs/testing-results.csv` and re-run `tools/testing_report.py`. Defects D1–D61 are logged; every one was caught
+  by a review, an audit or an implementer refusing to improvise, never by a red suite.
+  Standing rulings: the test total is a contract; never round-trip a UTF-8 file through PowerShell 5.1 or
+  `Path.write_text` (both rewrite line endings); docs commits are batched between tasks, never made while an
+  implementer runs; briefs are regenerated after any plan edit.
+- **SCOPE CHANGE — the first playable is single-player; co-op is phase 2** (owner, m03682). The plan's run
+  loop is written around one player, one build and one ability, and the plan audit found no join step, so
+  the build this plan produces cannot be two-player. The owner chose speed to a playable build over
+  re-architecting now. `RoomCode`, `Transport`/`EnetTransport`, `Snapshot`, `SessionModel` and `RunHost` are
+  therefore built and tested in phase 1 with **no caller in the shipped build** — do not mistake them for
+  live features. Phase 2 (a short separate plan) wires them into real two-player pause + lockstep levelling
+  + shared XP + 30 s auto-pick, and is where those get proved. Costs roughly 1–1.5 weeks, moved out of
+  phase 1. The slice's acceptance test is now: one wizard, 60 enemies, eight imbues, working cards, 5:00
+  clock, 60 fps on the dev box.
+- **Three read-only plan audits have run** (before Tasks 4 and 13, plus a third pass on Task 13's own
+  script). They are worth their cost: the first found ten defects including a Task 20 listing that would
+  have shipped a run that never casts; the second found sixteen, including a shipped scene that never calls
+  `start_run()`, a level-up screen that is never instantiated (permanent softlock on the first level), and
+  `ability.level` never being fed from the build; the third found that `CardScreen` never instantiated a
+  `CardView`, so the screen would have rendered **no cards** while auto-picking after 30 s. Audit before
+  dispatching a task's neighbours, not after.
+- **Standing engine facts** (each cost a blocked task): an unparented `Node3D` reports `global_position` as
+  the origin and logs `!is_inside_tree()`, and a child added inside `SceneTree._initialize` reports
+  `in_tree == false` for the first frame — use the `is_inside_tree()`-else-`position` guard; **`@onready`
+  never fires in the harness** for the same reason, so scripts must use `get_node("…")`; `Array.filter()`
+  returns an untyped `Array`, so assigning it to `Array[float]` is a runtime error — use `.assign(...)`.
+- **Test-strength traps found so far** (each shipped green before being pinned): a round-off within the
+  epsilon, a constant result cap that hid which operand was clamped, ladder tests that checked indices 0/2/4
+  only, a `roll()` that could always return the same index, `event_kind` that was only ever `"hit"`, a death
+  test that recorded a boolean, a ring assertion whose offset let an origin-centred mutant pass ~6% of runs,
+  a card screen whose `_process` could be deleted, a chooser test whose "safe" card sat first so `offers[0]`
+  passed as the chooser, and a boundary assertion that ticked 29.9 + 0.1 — which on 4.7.2 leaves +1.4e-15,
+  so neither `<=` nor `<` fired and the test proved nothing (use binary-exact ticks: 29.0 + 1.0).
+  Ask of every test: what single deletion makes this fail, and with what exact message?
+- **External hazard:** at 19:04:39 on 2026-11-16 an unknown process rewrote `game/combat/spawner.gd` with a
+  character-level corruption; the reviewer detected and restored it. Always `git status` and re-run the
+  suite before dispatching, and treat unexplained worktree writes as a hazard rather than your own mistake.
+- **Test counts are a contract.** Every task pins a cumulative total (68/72/79/82/86/88/90 remain). New
+  assertions go inside existing `test_*` functions; adding a function re-chains every later total and the
+  plan's expected-output lines.
+- **Retired history (do not re-open):** the design gate. The design doc was approved at m01977
+  ("let's build it from the plan"); the plan exists and is the authority for build order. The old rule was
+  "nothing gets built until the design doc is approved" — satisfied.
   - Original **HARD GATE: nothing gets built until the design doc is approved.** No product code, no
     scaffolding, no installing dependencies, no Godot project. Reading, exploring and design artifacts were fine.
   - A **spike** may be built only if the owner explicitly says yes. One was offered (a throwaway look
@@ -2120,7 +2185,9 @@ Flow: understand → lay out approaches → **written design doc** → owner app
   - This is a **project-sized** piece of work, so the full written design + a builder-check subagent pass
     (`C:\Users\Clintoris\.dsh\skills\brainstorming\builder-check-prompt.md`) was expected before handover.
     That pass ran (m01942-m01946) and its ten questions are answered in the doc's §14.
-- The workspace is **not yet a git repository**; Task 1 of the plan runs `git init`.
+- The workspace **is** a git repo (`git init -b main` in Task 1), initial commit `98339e6`; work happens on
+  branch `slice/vertical-slice`. `.superpowers/` is gitignored — the ledger and briefs live there but do not
+  reach the product history.
 
 ## 9. House style for future agents
 
@@ -2130,3 +2197,54 @@ Flow: understand → lay out approaches → **written design doc** → owner app
 - Numbers are argued with, not praised. Push back with a specific counter-number.
 - Keep design content in Data/resources later, not in scripts: elements, stat curves, card pools.
 - GDScript only (standard Godot build, no .NET).
+
+## Cleric sustain (decided 2026-11-27, owner)
+
+- **No self-heal from his own spells while allies are present.** Mend, Absolution and
+  every targeted heal skip the cleric when anyone else is in the party.
+- **Solo fallback (owner, m07192): a targeted heal heals him at 50% when he is alone.**
+  The solo slice has one body, so without this the cleric's two heal buttons would do
+  nothing at all. Co-op keeps the full restriction.
+- **No self-heal from his own spells.** Mend, Absolution and every heal that targets
+  a body other than himself skip the cleric. The one exception is standing inside his
+  own aura (Hymn of Renewal, Sanctuary), which is the reward for holding ground.
+- **Higher natural regeneration.** His class row's `regen` is raised above every other
+  class (wizard 0, cleric 0.3 -> the "higher" value is set when the healing pass lands);
+  regen is his floor, not his engine.
+- **Early game: a rescue tool, not a wall.** At run start a heal is worth roughly one
+  second of contact damage from the crowd around the target, on a several-second
+  cooldown, so a second spike cannot be covered immediately. His job early is to pull a
+  player out of a momentary bad situation, not to hold a position.
+- **Late game: he CAN out-heal, if the run feeds him.** Owner ruling (m07179): with good
+  upgrades he should be able to out-heal the horde in the late run, but that must be
+  *earned* and never guaranteed. Mechanism: `heal_mult` grows from ability levels, heal
+  cards and scrolls, while incoming damage grows on the authored enemy ramp; the two
+  curves are tuned so a cleric who drafted healing overtakes the horde in the last third
+  of the run, and one who drafted damage does not. No hidden scaling - it is the same
+  `heal_mult` the player can see on a card.
+- **Solo consequence:** with no allies and no aura, the cleric's only sustain is regen,
+  so his solo power budget sits in the mace and the damaging half of Absolution.
+
+## Cleric model brief (asked 2026-11-27, m07217)
+
+Owner: "give the cleric his own unique model in the same art style as the rest of the game".
+Where it goes: `game/visuals/actor_visual.gd` already owns one enum, `ActorVisual.Model`,
+and one builder per character (`WIZARD` today) plus the shared outline shell. Add
+`Model.CLERIC` and a `_build_cleric()` beside the wizard builder; `game/player/wizard.gd:_ready`
+sets `rig.model` from the chosen class, so the cleric path is one assignment, not a new scene.
+Style rules: low-poly primitives, flat vertex-colour palette, unshaded-ish toon shading, and the
+same black outline shell every other body wears (scaled duplicate with `cull_front`) - no new
+shader.
+
+Silhouette must read differently from the wizard at 20 m and from behind:
+- **Mitre**, not a pointed hat: a wide, tall trapezoid with a vertical gold band, flat-topped,
+  so the head shape is instantly not the wizard's cone.
+- **Robe** built from a tapered cylinder to the ankles, wider at the hem than the wizard's, with
+  a **stole** (two narrow ribbons) down the front in cream - a vertical accent the wizard lacks.
+- **Mace** in the right hand: short haft plus a blocky flanged head, held low, versus the wizard's
+  staff which is tall and central.
+- Palette: deep blue-violet robe, cream stole and mitre band, muted gold trim, skin tone shared
+  with the wizard so they read as the same world.
+
+Animation: reuse the existing pose path (`pose(facing, speed, delta, cast)`) - same walk bob and
+cast lunge; the mace swings on cast instead of the staff raising. No new rig.
