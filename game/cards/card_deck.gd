@@ -55,6 +55,19 @@ static func _ability_offer(state: Dictionary, pool: Array, luck: int, rng: Rando
 		card["new_level"] = Rarity.ability_levels(int(card["rarity"]))
 		card["levels_gained"] = int(card["new_level"])
 		return card
+	# All four slots taken: a replacement competes with an upgrade while the
+	# build is still open and the hero's pool holds something new to bring in.
+	var make_replacement := not has_room and not bool(state.get("finalised", false)) and not fresh.is_empty() and not upgradable.is_empty() and rng.randf() < 0.5
+	if make_replacement:
+		var arrival: String = str(fresh[rng.randi_range(0, fresh.size() - 1)])
+		var leaving: Dictionary = held[rng.randi_range(0, held.size() - 1)]
+		var leaving_id := str(leaving.get("ability_id", ""))
+		var leaving_level := int(leaving.get("level", 1))
+		var replacement := _roll({"id": "ability_" + arrival, "kind": "ability", "ability_id": arrival}, luck, rng)
+		replacement["replaces"] = leaving_id
+		replacement["new_level"] = maxi(1, leaving_level - ceili(0.2 * float(leaving_level)))
+		replacement["levels_gained"] = int(replacement["new_level"])
+		return replacement
 	if upgradable.is_empty():
 		return {}
 	var target: String = str(upgradable[rng.randi_range(0, upgradable.size() - 1)])

@@ -21,6 +21,7 @@ var clock := RunClock.new()
 var spawner: Spawner = null
 var xp := XpPool.new(SLICE_XP_SCALE)
 var build := BuildState.new()
+var draft := DraftActions.new()
 var player: Wizard
 var kill_times: Array[float] = []
 var _finished := false
@@ -37,6 +38,8 @@ var _debug_element_index := -1
 
 func _ready() -> void:
 	start_run()
+	# Draft actions are per run: one of each, plus whatever the meta stats grant.
+	draft.bind(1 + int(build.stat_total("Reroll")), 1 + int(build.stat_total("Banish")), 1 + int(build.stat_total("Lock")))
 
 func start_run() -> void:
 	if spawner != null:
@@ -152,14 +155,80 @@ func open_level_up() -> void:
 	_pending_drafts -= 1
 	var context := build.as_context()
 	screen = CardScreenModel.new()
-	screen.open(CardDeck.offers(context, rng, ability.definition.event_kinds), context)
+	var locked := draft.take_locked()
+	var offers: Array[Dictionary] = []
+	if locked.is_empty():
+		offers = _draw_offers(context)
+	else:
+		for card in locked:
+			offers.append(card)
+	screen.open(offers, context)
 	screen.picked.connect(_apply_and_resume)
 	screen.timed_out.connect(_apply_and_resume)
 	_card_view = CARD_SCREEN_SCENE.instantiate()
 	add_child(_card_view)
+	_card_view.reroll_requested.connect(_on_reroll_requested)
+	_card_view.banish_requested.connect(_on_banish_requested)
+	_card_view.lock_requested.connect(_on_lock_requested)
+	_card_view.finalise_requested.connect(_on_finalise_requested)
 	_card_view.bind(screen)
 	clock.pause()
 	get_tree().paused = true
+
+func _draw_offers(context: Dictionary) -> Array[Dictionary]:
+	# Banished ids never come back this run; keep drawing until three land so a
+	# banish costs the card, not a slot on every later screen.
+	var offers: Array[Dictionary] = []
+	var seen := {}
+	var attempts := 0
+	while offers.size() < 3 and attempts < 20:
+		attempts += 1
+		for card in CardDeck.offers(context, rng, ability.definition.event_kinds):
+			var id := str(card.get("id", ""))
+			if seen.has(id) or draft.is_banished(id):
+				continue
+			seen[id] = true
+			offers.append(card)
+			if offers.size() >= 3:
+				break
+	return offers
+
+func _reroll_offers() -> void:
+	var context := build.as_context()
+	screen.open(_draw_offers(context), context)
+	_card_view.bind(screen)
+
+func _on_reroll_requested() -> void:
+	if _finished or screen == null or not is_instance_valid(_card_view):
+		return
+	if not draft.spend("reroll"):
+		return
+	_reroll_offers()
+
+func _on_banish_requested() -> void:
+	if _finished or screen == null or not is_instance_valid(_card_view):
+		return
+	var index: int = _card_view.hovered_index
+	if index < 0 or index >= screen.offers.size():
+		return
+	if not draft.spend("banish"):
+		return
+	draft.banish_id(str(screen.offers[index]["id"]))
+	_reroll_offers()
+
+func _on_lock_requested() -> void:
+	if _finished or screen == null:
+		return
+	if not draft.spend("lock"):
+		return
+	# The current pick still happens; the next level-up re-offers these cards.
+	draft.set_locked(screen.offers)
+
+func _on_finalise_requested() -> void:
+	if _finished or screen == null or not is_instance_valid(_card_view):
+		return
+	draft.finalise(build)
+	_reroll_offers()
 
 func _apply_and_resume(card: Dictionary) -> void:
 	if _finished:

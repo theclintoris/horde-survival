@@ -54,6 +54,9 @@ func apply(card: Dictionary) -> void:
 			var id := str(card.get("ability_id", "arcane_bolt"))
 			var slot := slot_of(id)
 			if slot < 0:
+				var replaces := str(card.get("replaces", ""))
+				if replaces != "" and slot_of(replaces) >= 0:
+					replace_ability(replaces, id, level_of(replaces))
 				return
 			var level := int(abilities[slot]["level"])
 			if card.has("new_level"):
@@ -95,4 +98,4 @@ func as_context() -> Dictionary:
 	return {"stat_total": stat_total("Damage"), "totals": totals, "luck": luck,
 		"ability_id": str(abilities[0]["ability_id"]) if abilities.size() > 0 else "arcane_bolt",
 		"ability_level": ability_level, "ability_count": abilities.size(), "slots": slots,
-		"imbue": imbue, "abilities": abilities}
+		"imbue": imbue, "abilities": abilities, "finalised": finalised}
