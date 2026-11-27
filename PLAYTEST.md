@@ -79,3 +79,5 @@ These are visible in the code that ships with this entry, not test results:
 - Enemy spawning, XP, cards and the run clock stay host authority. The guest
   mirrors the host's snapshot, so its HUD can trail the host by one frame.
 - The hero screen selects first: solo play is the **Play solo** button.
+- A guest who drops and rejoins keeps its death count, so a rejoin after three
+  deaths is one down away from being out again.
