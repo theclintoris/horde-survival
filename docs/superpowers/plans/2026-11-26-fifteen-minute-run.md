@@ -1305,14 +1305,103 @@ Then the deck and build changes from the Interfaces, the four buttons and signal
 - Test: `game/tests/test_cleric_kit.gd`, `game/tests/test_healing.gd`
 
 **Interfaces:**
-- Produces: `class_name Healing`; `static func amount(base: float, heal_mult: float, missing_hp: float) -> float` (clamped to `missing_hp`); `static func cleanses(statuses: Array) -> Array` (drops `burn`, `poison`, `chill`).
-- `cleric.json` rows: `{"id", "name", "emitter", "base_heal"|"base", "cooldown", "duration", "radius"}` for the nine buildable abilities.
+- `class_name Healing extends RefCounted`; `static func amount(base: float, heal_mult: float, missing_hp: float) -> float` returns `minf(base * heal_mult, missing_hp)` floored at 0, so a heal never overheals past the missing pool; `static func cleanses(statuses: Array) -> Array` returns a new array without `"burn"`, `"poison"` or `"chill"`.
+- `game/classes/cleric.json` is a JSON **array** of eight rows plus the weapon, nine in total, each `{"id", "name", "emitter", "cooldown"}` plus the shape fields its emitter needs (`"base"` damage, `"base_heal"`, `"duration"`, `"radius"`, `"arc_degrees"`). Emitters come only from `weapon, blessing, aura, barrier, placed_rune, nova`.
 
-- [ ] **Step 1: Write the failing test** — `cleric.json` has exactly **nine** buildable entries (Mace, Zeal, Mend, Hymn of Renewal, Warding Light, Consecration, Sanctuary, Swiftness, Absolution) and **no Rally**; every `emitter` is one of `weapon, blessing, aura, barrier, placed_rune, nova`; `Healing.amount(20, 1.4, 100)` is 28; `Healing.amount(20, 1.4, 10)` is 10; `cleanses(["burn","chill","slow"])` returns `["slow"]`.
-- [ ] **Step 2: Run it and watch it fail.**
-- [ ] **Step 3: Implement** the data file and the two helpers.
+**Exact data — `game/classes/cleric.json`:**
+
+```json
+[
+	{"id": "mace", "name": "Mace", "emitter": "weapon", "base": 9.0, "cooldown": 1.1, "arc_degrees": 110.0, "radius": 2.6},
+	{"id": "mend", "name": "Mend", "emitter": "nova", "base_heal": 30.0, "cooldown": 8.0, "radius": 3.0, "instant": true},
+	{"id": "zeal", "name": "Zeal", "emitter": "blessing", "cooldown": 12.0, "duration": 6.0, "damage_bonus": 0.30, "cast_speed_bonus": 0.15},
+	{"id": "swiftness", "name": "Swiftness", "emitter": "blessing", "cooldown": 14.0, "duration": 6.0, "speed_bonus": 0.25, "dodge_bonus": 0.05},
+	{"id": "warding_light", "name": "Warding Light", "emitter": "barrier", "cooldown": 16.0, "duration": 8.0, "radius": 4.0, "shield": 40.0},
+	{"id": "hymn_of_renewal", "name": "Hymn of Renewal", "emitter": "aura", "cooldown": 0.0, "duration": 8.0, "radius": 6.0, "base_heal": 4.0},
+	{"id": "sanctuary", "name": "Sanctuary", "emitter": "aura", "cooldown": 18.0, "duration": 6.0, "radius": 6.0, "reduction": 0.15},
+	{"id": "consecration", "name": "Consecration", "emitter": "placed_rune", "cooldown": 14.0, "duration": 8.0, "radius": 3.5, "base": 5.0, "base_heal": 6.0},
+	{"id": "absolution", "name": "Absolution", "emitter": "nova", "cooldown": 20.0, "radius": 7.0, "cleanse": ["burn", "poison", "chill"]}
+]
+```
+
+(Watch the trailing newline: this file is JSON, and `JSON.parse_string` fails on a trailing comma — there are none above.)
+
+**Tests** (five in `test_cleric_kit.gd`, three in `test_healing.gd`; 196 + 8 = 204):
+
+```gdscript
+# game/tests/test_cleric_kit.gd
+extends TestCase
+
+const ALLOWED := ["weapon", "blessing", "aura", "barrier", "placed_rune", "nova"]
+
+func _rows() -> Array:
+	var text := FileAccess.get_file_as_string("res://classes/cleric.json")
+	return JSON.parse_string(text) as Array
+
+func test_the_cleric_has_exactly_nine_abilities() -> void:
+	var rows := _rows()
+	assert_eq(rows.size(), 9, "nine buildable abilities")
+
+func test_rally_is_not_in_the_kit() -> void:
+	for row in _rows():
+		assert_true(str(row["id"]) != "rally", "Rally is co-op only and out of scope")
+
+func test_every_emitter_is_shared() -> void:
+	for row in _rows():
+		assert_true(ALLOWED.has(str(row["emitter"])), str(row["id"]) + " uses a shared emitter")
+
+func test_the_mace_is_a_weapon_and_mends() -> void:
+	var rows := _rows()
+	assert_eq(str(rows[0]["id"]), "mace", "the mace leads")
+	assert_eq(str(rows[0]["emitter"]), "weapon", "a weapon, not a spell")
+	assert_true(float(rows[1]["base_heal"]) > 0.0, "Mend heals")
+	assert_eq(str(rows[7]["emitter"]), "placed_rune", "Consecration is ground")
+	assert_eq(str(rows[8]["emitter"]), "nova", "Absolution is a burst")
+
+func test_every_ability_has_a_cooldown() -> void:
+	for row in _rows():
+		assert_true(row.has("cooldown"), str(row["id"]) + " has a cooldown")
+```
+
+```gdscript
+# game/tests/test_healing.gd
+extends TestCase
+
+func test_a_heal_scales_with_missing_health() -> void:
+	assert_almost_eq(Healing.amount(20.0, 1.4, 100.0), 28.0, 0.001, "base times multiplier")
+
+func test_a_heal_never_overheals() -> void:
+	assert_almost_eq(Healing.amount(20.0, 1.4, 10.0), 10.0, 0.001, "clamped to what is missing")
+
+func test_cleansing_drops_only_the_damaging_statuses() -> void:
+	assert_eq(Healing.cleanses(["burn", "chill", "slow"]), ["slow"], "burn and chill go, slow stays")
+	assert_eq(Healing.cleanses(["poison"]), [], "poison goes")
+```
+
+- [ ] **Step 1: Write the failing tests** — both files above; they fail because neither `cleric.json` nor `Healing` exists.
+- [ ] **Step 2: Run and watch them fail.**
+- [ ] **Step 3: Implement** — write `game/classes/cleric.json` exactly as above (tabs, no trailing comma) and `game/ability/healing.gd`:
+
+```gdscript
+extends RefCounted
+class_name Healing
+
+const CLEANSED := ["burn", "poison", "chill"]
+
+static func amount(base: float, heal_mult: float, missing_hp: float) -> float:
+	return clampf(base * heal_mult, 0.0, maxf(0.0, missing_hp))
+
+static func cleanses(statuses: Array) -> Array:
+	var kept: Array = []
+	for status in statuses:
+		if not CLEANSED.has(str(status)):
+			kept.append(status)
+	return kept
+```
+
+Note `assert_eq` on arrays compares element-wise in this harness (Task 4 already relies on it).
 - [ ] **Step 4: Suite** — `TESTS 204 passed 0 failed`.
-- [ ] **Step 5: Commit** — `git commit -m "feat: add the cleric kit data and the heal path"`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: add the cleric kit data and the heal path"`
 
 ---
 
