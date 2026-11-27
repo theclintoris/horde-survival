@@ -105,7 +105,9 @@ func test_a_non_positive_player_id_builds_nothing() -> void:
 	var guest := CoopGuest.new()
 	guest.attach(main, null)
 	guest.apply(_state([_row(0, Vector3.ONE), _row(-1, Vector3.ONE)], []))
-	assert_eq(main.party.members.size(), 1, "zero and negative ids are not players")
+	assert_eq(main.party.members.size(), 2, "only the host's slot and ours")
+	assert_true(main.party.member(0) == null and main.party.member(-1) == null,
+			"zero and negative ids are not players")
 	main.free()
 
 func test_the_guest_never_advances_the_clock_or_spawner() -> void:

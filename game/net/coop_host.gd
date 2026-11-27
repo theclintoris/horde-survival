@@ -7,13 +7,18 @@ extends RefCounted
 
 var transport: Transport
 var send_hz := 20.0
-var max_bytes := Snapshot.MAX_BYTES
+var max_bytes := Snapshot.MAX_STATE_BYTES
 
 var _accum := 0.0
 var _next_id := 0
 ## Instance id -> wire id. Ids only ever grow, so a dead enemy's id is never
 ## reused by the next one that spawns.
 var _ids: Dictionary = {}
+## Per member: the last accepted input seq, and the run-clock window that caps
+## how many accepted steps one second may carry. A guest that sends faster than
+## `send_hz` buys no extra distance; an out-of-order datagram buys nothing.
+var _input_seq: Dictionary = {}
+var _input_window: Dictionary = {}
 
 
 func attach(t: Transport) -> void:
@@ -38,7 +43,9 @@ func tick(main: Main, delta: float) -> int:
 
 ## One frame of the run as the guest sees it: both bodies, live enemies, the
 ## gems and runes on the ground, the boss, and the wire events queued since the
-## last frame.
+## last frame. A frame that would not fit one datagram loses gems first and then
+## the enemies farthest from the party; players, the boss, the runes and the
+## events are never trimmed.
 func state_for(main: Main) -> Dictionary:
 	var players: Array = []
 	var host: PartyMember = main.party.members[0] if not main.party.members.is_empty() else null
@@ -68,16 +75,56 @@ func state_for(main: Main) -> Dictionary:
 			"id": wire_id(boss_enemy.get_instance_id()),
 			"health_fraction": _fraction(boss_enemy.health, boss_enemy.max_health),
 		}
+	var events: Array = main.take_net_events()
+	var gems: Array = main.gems.snapshot()
+	var message := _state_message(main, players, enemies, gems, runes, boss, events)
+	if CoopProtocol.encode(message).size() <= max_bytes:
+		return message
+	# Gems are the lowest-value content and the first to go.
+	gems = []
+	message = _state_message(main, players, enemies, gems, runes, boss, events)
+	var bytes := CoopProtocol.encode(message)
+	if bytes.size() <= max_bytes:
+		return message
+	# Then the enemies farthest from the party, one at a time. Re-encoding after
+	# each removal finds the largest frame that still fits.
+	var center := _party_center(main)
+	while not enemies.is_empty() and bytes.size() > max_bytes:
+		var farthest := 0
+		var farthest_distance := -1.0
+		for i in enemies.size():
+			var row: Array = enemies[i]
+			var offset := Vector2(float(row[2]) - center.x, float(row[3]) - center.z)
+			var distance := offset.length_squared()
+			if distance > farthest_distance:
+				farthest_distance = distance
+				farthest = i
+		enemies.remove_at(farthest)
+		message = _state_message(main, players, enemies, gems, runes, boss, events)
+		bytes = CoopProtocol.encode(message)
+	return message
+
+func _state_message(main: Main, players: Array, enemies: Array, gems: Array, runes: Array,
+		boss: Dictionary, events: Array) -> Dictionary:
 	return CoopProtocol.state_message(
 			main.clock.time,
 			players,
 			enemies,
-			main.gems.snapshot(),
+			gems,
 			runes,
 			boss,
-			main.take_net_events(),
+			events,
 			main.clock.paused,
 			main.pause_reason)
+
+func _party_center(main: Main) -> Vector3:
+	var total := Vector3.ZERO
+	var count := 0
+	for member in main.party.members:
+		if is_instance_valid(member.wizard):
+			total += member.wizard.position
+			count += 1
+	return total / float(count) if count > 0 else Vector3.ZERO
 
 ## Handles one inbound message from one peer. The host stays authoritative: the
 ## peer only names an intent, and this class decides whether the member it maps
@@ -102,11 +149,39 @@ func _apply_input(main: Main, from_peer: int, message: Dictionary) -> bool:
 	var z: Variant = message.get("z")
 	if not CoopProtocol.is_number(x) or not CoopProtocol.is_number(z):
 		return false
+	var seq_row: Variant = message.get("seq")
+	if not CoopProtocol.is_number(seq_row):
+		return false
 	var member := _member_for(main, from_peer)
 	if member == null or not member.is_alive() or not is_instance_valid(member.wizard):
 		return false
+	# The step is fixed, so only the accepted steps move the body: a peer that
+	# floods datagrams cannot outrun `send_hz`, and a late datagram with an old
+	# seq cannot apply twice.
+	if not _accept_step(main, member.id, int(seq_row)):
+		return false
 	var step := 1.0 / send_hz if send_hz > 0.0 else 0.05
 	member.wizard.move(Vector2(float(x), float(z)).limit_length(1.0), step)
+	return true
+
+## Accepts at most `send_hz` steps in any one second of run clock, and only a
+## strictly newer seq than the last one accepted. A refused step is not recorded,
+## so the excess never blocks a later legitimate packet.
+func _accept_step(main: Main, member_id: int, seq: int) -> bool:
+	if seq <= int(_input_seq.get(member_id, 0)):
+		return false
+	var now := main.clock.time
+	var window: Dictionary = _input_window.get(member_id, {})
+	var start := float(window.get("start", now))
+	var count := int(window.get("count", 0))
+	if now < start or now - start >= 1.0:
+		start = now
+		count = 0
+	var limit := int(ceil(maxf(send_hz, 1.0)))
+	if count >= limit:
+		return false
+	_input_seq[member_id] = seq
+	_input_window[member_id] = {"start": start, "count": count + 1}
 	return true
 
 func _apply_pick(main: Main, from_peer: int, message: Dictionary) -> bool:

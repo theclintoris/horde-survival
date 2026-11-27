@@ -26,6 +26,8 @@ func test_the_guest_role_disables_local_simulation() -> void:
 func test_the_guest_banks_the_hosts_payout() -> void:
 	var main := Main.new()
 	main.profile_path = "user://test_meta_coop_session.json"
+	# Only a remote run accepts a summary; a host banks its own payout in _finish.
+	main.remote = true
 	main.start_run("wizard")
 	var before := main.meta.gold
 	main._on_summary({"kind": "summary", "tick": 900.0, "survived": true, "gold": 42, "kills": 7})

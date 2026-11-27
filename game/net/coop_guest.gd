@@ -57,28 +57,58 @@ func attach(main_node: Main, t: Transport) -> void:
 		t.received.connect(_on_received)
 	if main == null or main.party == null or main.party.members.is_empty():
 		return
+	# The host names its first peer member 2 (CoopSession.GUEST_MEMBER_ID). That
+	# constant is the guest's own body id from the start; the random ENet unique
+	# id must never replace it, or no host row can ever match the local body.
+	main.party.members[0].id = CoopSession.GUEST_MEMBER_ID
 	if t == null:
-		local_id = main.party.members[0].id
+		local_id = CoopSession.GUEST_MEMBER_ID
+		ensure_host_member()
 		return
-	# With a transport the provisional member (id 1) is only ours once the
-	# transport has handed out an id; until then `local_id` stays unknown.
+	# With a transport the provisional id stays 0 until the link is up, so a
+	# state that arrives before then is not attributed to the wrong row.
+	local_id = 0
 	_adopt_transport_id()
 
-## The host names every player, and the guest learns its own id only when the
-## transport connects. Adopt it then, and again if a state arrives after the
-## transport learned it, so no row is attributed to the wrong body.
+## The host names every player, so the guest's member id is the constant 2. The
+## transport only tells us the link is up; its unique id is not a party id.
 func _adopt_transport_id() -> void:
 	if transport == null or transport.local_id <= 0:
 		return
-	if local_id == transport.local_id:
-		return
 	if main == null or main.party == null or main.party.members.is_empty():
 		return
-	var mine: PartyMember = main.party.members[0]
-	mine.id = transport.local_id
-	local_id = transport.local_id
+	main.party.members[0].id = CoopSession.GUEST_MEMBER_ID
+	local_id = CoopSession.GUEST_MEMBER_ID
+	ensure_host_member()
+
+## A guest's party always has the host's slot, so the ids are exactly [1, 2]
+## before the first state arrives. The host's class is not in the protocol's
+## connect path: the slot is seeded without a body, and the first row for id 1
+## rebuilds it from the class the host actually reports.
+func ensure_host_member() -> void:
+	if main == null or main.party == null or main.party.members.is_empty():
+		return
+	if main.party.member(CoopSession.HOST_MEMBER_ID) != null:
+		return
+	var host_class := main.party.members[0].class_id
+	if main.coop != null and main.coop.local_class != "":
+		host_class = main.coop.local_class
+	var member := main.make_member(CoopSession.HOST_MEMBER_ID, host_class)
+	if member == null:
+		return
+	# The slot is not a body: a guessed class would draw the wrong hero on the
+	# other player for the first frames, and a real body would need freeing when
+	# the first row disagrees. The first state row owns that body instead.
+	if member.wizard != null:
+		member.wizard.free()
+		member.wizard = null
+	main.party.add(member)
 
 func _on_received(_peer_id: int, bytes: PackedByteArray) -> void:
+	# Before the transport links there is no mapping to trust: row 1 (the host)
+	# must not be attached to this guest's only body.
+	if transport != null and transport.local_id <= 0:
+		return
 	_adopt_transport_id()
 	on_bytes(bytes)
 
@@ -139,12 +169,18 @@ func _apply_players(rows: Array) -> void:
 		var id := int(row[0])
 		if id <= 0:
 			continue
-		# Before the transport tells us our id, the provisional local member
-		# still carries the host's id (1). That row belongs to the host; taking
-		# it as ours would drag the guest's own body to the host's position.
+		# Before the transport links, a row for the provisional local member
+		# cannot be attributed to this body: skip it rather than drag the guest's
+		# own body to a position that was meant for someone else.
 		if local_id == 0 and not main.party.members.is_empty() and id == main.party.members[0].id:
 			continue
 		var member: PartyMember = main.party.member(id)
+		# The host's slot is seeded before its class is known, and a host that
+		# changes class reports it in the row. Rebuild a replicated slot whose
+		# body is missing or whose class no longer matches.
+		if member != null and id != _my_id() and (member.wizard == null or member.class_id != str(row[1])):
+			_drop_member(member)
+			member = null
 		var fresh := member == null
 		if fresh:
 			member = main.make_member(id, str(row[1]))
@@ -157,7 +193,7 @@ func _apply_players(rows: Array) -> void:
 		if body.get_parent() == null:
 			main.add_child(body)
 		var at := Vector3(float(row[2]), 0.0, float(row[3]))
-		if id == local_id:
+		if id == _my_id():
 			_set_place(body, correction_for(id, _place(body), at))
 		else:
 			_remote_bodies[id] = body
@@ -171,6 +207,20 @@ func _apply_players(rows: Array) -> void:
 		member.deaths = int(row[10])
 		member.revive_progress = float(row[11])
 		body.visible = member.state == PartyMember.State.ALIVE
+
+## Removes a replicated slot before its rebuilt replacement is added. The body is
+## freed here, not left to the party: a rebuilt member must never keep two bodies.
+func _drop_member(member: PartyMember) -> void:
+	if member == null:
+		return
+	_remote_bodies.erase(member.id)
+	var body := member.wizard
+	if body != null:
+		if body.get_parent() == null:
+			body.free()
+		else:
+			body.queue_free()
+	main.party.members.erase(member)
 
 ## Enemy bodies are presentation only: no collision, no AI, no spawner. A body
 ## missing from the newest state is hidden and kept for two seconds so a single
@@ -383,7 +433,9 @@ func _live_body(value: Variant) -> Node3D:
 	return value if value is Node3D else null
 
 func _is_number(value: Variant) -> bool:
-	return typeof(value) == TYPE_INT or typeof(value) == TYPE_FLOAT
+	# NaN and infinity survive var_to_bytes; a non-finite position or health must
+	# not reach a body.
+	return CoopProtocol.is_number(value)
 
 func _remember_pose(key: String, body: Node3D, at: Vector3) -> void:
 	posers[key] = {"from": _place(body), "to": at, "at": 0.0}

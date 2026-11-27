@@ -6,6 +6,10 @@ class_name Snapshot
 # build must fence this codec behind a protocol version once players can run
 # different builds: the encoding is not guaranteed stable across them.
 const MAX_BYTES := 65536
+# One state frame has to fit a single ENet datagram: the path MTU is 1392
+# bytes, and an oversize unreliable packet is fragmented or warned about as
+# loss. 1200 leaves room for the ENet header and the event rows.
+const MAX_STATE_BYTES := 1200
 
 static func encode(state: Dictionary) -> PackedByteArray:
 	return var_to_bytes(state)

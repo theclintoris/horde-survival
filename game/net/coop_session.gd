@@ -16,6 +16,10 @@ signal left(reason: String)
 signal failed(reason: String)
 
 const DEFAULT_GUEST_CLASS := "cleric"
+## The host is member 1 and names the first connected peer `2`; the guest's own
+## body always carries 2. These are party ids, not the transport's random ENet id.
+const HOST_MEMBER_ID := 1
+const GUEST_MEMBER_ID := 2
 ## How long `join_session_with` waits for the transport to connect before it
 ## reports failure. A LAN host answers in milliseconds; the timeout is for a
 ## closed port or a wrong address, where ENet would otherwise sit silently.

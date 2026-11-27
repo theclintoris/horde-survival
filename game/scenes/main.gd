@@ -12,6 +12,10 @@ const BASE_CRIT_CHANCE := 0.05
 const SLICE_XP_SCALE := 0.5
 const XP_PER_KILL := 1.0
 const BASE_PICKUP := 2.2
+## A peer's summary is a hint, not a bank: the host never applies one, and a
+## guest clamps a well-typed one to these bounds before touching its profile.
+const MAX_SUMMARY_GOLD := 1_000_000_000
+const MAX_SUMMARY_KILLS := 1_000_000
 
 const HUD_SCENE := preload("res://ui/hud.tscn")
 const PROJECTILE_SCENE := preload("res://combat/projectile.tscn")
@@ -249,6 +253,11 @@ func _on_coop_ready(_host_class: String, _guest_class: String) -> void:
 	if coop.transport != null and not coop.transport.received.is_connected(_on_coop_message):
 		coop.transport.received.connect(_on_coop_message)
 	start_run(coop.local_class)
+	# A guest knows its own id (2) before it knows the host's body. The host slot
+	# is seeded here so the party is exactly [1, 2] from the first frame; the
+	# first state row supplies the host's real class and rebuilds that slot.
+	if guest != null:
+		guest.ensure_host_member()
 	draft.bind(1 + int(build.stat_total("Reroll")), 1 + int(build.stat_total("Banish")), 1 + int(build.stat_total("Lock")))
 	coop.ensure_guest_body()
 	coop.started.emit()
@@ -263,7 +272,10 @@ func _on_coop_message(peer_id: int, bytes: PackedByteArray) -> void:
 	var msg: Dictionary = decoded.get("state", {})
 	match CoopProtocol.kind_of(msg):
 		CoopProtocol.KIND_SUMMARY:
-			_on_summary(msg)
+			# Only the host owns a run's payout. A guest accepting a summary from
+			# anyone would let a peer bank arbitrary gold on this profile.
+			if remote:
+				_on_summary(msg)
 		CoopProtocol.KIND_INPUT, CoopProtocol.KIND_PICK:
 			if coop_host != null:
 				coop_host.on_message(self, peer_id, msg)
@@ -297,14 +309,35 @@ func _on_coop_left(_reason: String) -> void:
 
 ## Applies the host's payout to this profile and shows the same result screen.
 ## The host owns whether the run survived, so the guest stops its own clock and
-## any open card pause here instead of deciding a result locally.
+## any open card pause here instead of deciding a result locally. Every field is
+## checked first: a malformed summary changes nothing, and a well-typed one is
+## clamped so a hostile host cannot mint gold on this profile.
 func _on_summary(msg: Dictionary) -> void:
 	if _finished:
 		return
+	# Only the guest applies a host's summary. The host's own payout is banked in
+	# `_finish`; letting a direct call pay it again would double the profile.
+	if not remote:
+		return
+	if CoopProtocol.kind_of(msg) != CoopProtocol.KIND_SUMMARY:
+		return
+	var survived_row: Variant = msg.get("survived")
+	var gold_row: Variant = msg.get("gold")
+	var kills_row: Variant = msg.get("kills")
+	if (
+		not (survived_row is bool)
+		or not CoopProtocol.is_number(gold_row)
+		or not CoopProtocol.is_number(kills_row)
+	):
+		return
+	var gold := clampi(int(clampf(float(gold_row), 0.0, float(MAX_SUMMARY_GOLD))),
+			0, MAX_SUMMARY_GOLD)
+	var kills := clampi(int(clampf(float(kills_row), 0.0, float(MAX_SUMMARY_KILLS))),
+			0, MAX_SUMMARY_KILLS)
 	if meta == null:
 		meta = MetaProgress.new()
 		meta.load_from(profile_path)
-	meta.gold += int(msg.get("gold", 0))
+	meta.gold += gold
 	meta.save_to(profile_path)
 	if remote:
 		_close_guest_offers()
@@ -321,7 +354,7 @@ func _on_summary(msg: Dictionary) -> void:
 			process_mode = Node.PROCESS_MODE_INHERIT
 	# A free-standing Main has a HUD that never ran `_ready`; its labels are null.
 	if is_instance_valid(hud) and hud.is_inside_tree():
-		hud.show_result(bool(msg.get("survived", false)), int(msg.get("kills", 0)))
+		hud.show_result(bool(survived_row), kills)
 
 func start_run(hero_id: String = "wizard") -> void:
 	if spawner != null:
@@ -376,12 +409,14 @@ func start_run(hero_id: String = "wizard") -> void:
 	spawner.player_relative_radius = SPAWN_RING
 	spawner.enemy_died.connect(on_enemy_died)
 	add_child(spawner)
-	# One roster for the whole run. Player 1 is built exactly like a guest; the
-	# fields below are its aliases, so everything that reads `player`, `build`,
-	# `draft`, `abilities` or `kit_row` still means the local hero.
+	# One roster for the whole run. On the host player 1 is built exactly like a
+	# guest; on a guest the local body is the host's member 2. The fields below
+	# are its aliases, so everything that reads `player`, `build`, `draft`,
+	# `abilities` or `kit_row` still means the local hero.
 	party = Party.new()
 	session = SessionModel.new()
-	var member := _build_member(1, hero_id)
+	var local_id := CoopSession.GUEST_MEMBER_ID if remote else 1
+	var member := _build_member(local_id, hero_id)
 	party.add(member)
 	# The vote only waits for players the session has been told about; without
 	# this line `resolved()` is trivially true and no pause would ever wait.
@@ -434,9 +469,11 @@ func _build_member(id: int, member_class: String) -> PartyMember:
 	member.draft = DraftActions.new()
 	var openers: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://classes/class_openers.json"))
 	member.build.abilities[0]["ability_id"] = str(openers.get(member_class, "arcane_bolt"))
-	# Meta purchases belong to the person at this machine, so only player 1's
-	# build carries the profile; a guest runs on its class baseline for now.
-	if id == 1 and meta != null:
+	# Meta purchases belong to the person at this machine: the host's player 1
+	# and the guest's own member 2 carry the profile; a body replicated from the
+	# other machine runs on its class baseline.
+	var local_id := CoopSession.GUEST_MEMBER_ID if remote else CoopSession.HOST_MEMBER_ID
+	if id == local_id and meta != null:
 		for stat in meta.levels:
 			member.build.stats[stat] = meta.bonus(stat)
 		member.build.luck = int(member.build.stat_total("Luck"))
@@ -512,8 +549,8 @@ func _sync_abilities() -> void:
 
 ## Rebuilds one player's live ability instances from their build. An instance
 ## whose id did not change is reused, so its cooldown and cast count survive a
-## resync; a slot that was replaced gets a fresh instance. Player 1 also feeds
-## the run's slot-0 aliases, because the solo seams still read those.
+## resync; a slot that was replaced gets a fresh instance. The local player also
+## feeds the run's slot-0 aliases, because the solo seams still read those.
 func _sync_member(member: PartyMember) -> void:
 	if member == null or member.wizard == null or member.build == null:
 		return
@@ -543,7 +580,9 @@ func _sync_member(member: PartyMember) -> void:
 		if is_instance_valid(member.abilities[i]):
 			(member.abilities[i] as Ability).queue_free()
 	member.abilities = next
-	if member.id != 1:
+	# The run's slot aliases belong to this machine's own body, whichever party
+	# id the host gave it (1 on the host, 2 on a guest).
+	if member != _local_member():
 		return
 	abilities = next
 	ability = abilities[0] if not abilities.is_empty() else null
@@ -1558,13 +1597,19 @@ func open_level_up() -> void:
 
 ## Every member who still draws a card at a party pause: alive and downed do,
 ## an out member does not. Ascending so the host's own id leads the draw order.
+## A guest draws only for its own member: the host's slot is replicated here and
+## the host owns that player's pick.
 func picker_ids() -> Array[int]:
 	var ids: Array[int] = []
 	if party == null:
 		return ids
+	var me := _local_member()
 	for member in party.members:
-		if member.state != PartyMember.State.OUT:
-			ids.append(member.id)
+		if member.state == PartyMember.State.OUT:
+			continue
+		if remote and member != me:
+			continue
+		ids.append(member.id)
 	ids.sort()
 	return ids
 
@@ -1575,14 +1620,15 @@ func begin_party_pause() -> void:
 	if party == null or session == null:
 		return
 	_offers_by_member.clear()
+	var me := _local_member()
 	for id in picker_ids():
 		var member := party.member(id)
 		if member == null or member.build == null:
 			continue
 		var offers: Array[Dictionary] = []
-		# Player 1's locked cards are the only ones the draft can hold, so only
-		# that picker skips the draw.
-		if member.id == 1:
+		# The local player's locked cards are the only ones the draft can hold,
+		# so only that picker skips the draw.
+		if member == me:
 			for card in draft.take_locked():
 				offers.append(card)
 		if offers.is_empty():
@@ -1603,7 +1649,7 @@ func begin_party_pause() -> void:
 	_broadcast_offers()
 	screen = CardScreenModel.new()
 	var local_offers: Array[Dictionary] = []
-	local_offers.assign(_offers_by_member.get(1, []))
+	local_offers.assign(_offers_by_member.get(me.id if me != null else 1, []))
 	screen.open(local_offers, build.as_context(), pick_seconds)
 	screen.picked.connect(_on_local_card_picked)
 	screen.timed_out.connect(_on_local_card_picked)
@@ -1638,21 +1684,24 @@ func _stop_pause_ticker() -> void:
 		_pause_ticker.queue_free()
 	_pause_ticker = null
 
-## One offers frame per remote picker. Member 1 is this machine and already has
-## its model; every other picker is a guest that cannot draw for itself.
+## One offers frame per remote picker. The local member already has its model;
+## every other picker is a guest that cannot draw for itself. Control messages go
+## reliably: a draft that is lost cannot be recovered from the next state.
 func _broadcast_offers() -> void:
 	if coop_host == null or coop_host.transport == null:
 		return
+	var me := _local_member()
+	var local_id := me.id if me != null else 1
 	for raw_id in _offers_by_member.keys():
 		var id := int(raw_id)
-		if id == 1:
+		if id == local_id:
 			continue
 		var member := party.member(id) if party != null else null
 		if member == null or member.build == null:
 			continue
 		var message := CoopProtocol.offers_message(
 				id, _offers_by_member[raw_id], member.build.as_context(), clock.time)
-		coop_host.transport.send_unreliable(0, CoopProtocol.encode(message))
+		coop_host.transport.send(0, CoopProtocol.encode(message))
 
 ## Shows the current pause's offers to the local player. The guest sees the
 ## same shell without the draft toolbox: its pick is the only action it owns.
@@ -1793,7 +1842,9 @@ func _force_picks() -> void:
 		if not submit_pick(id, index):
 			continue
 		if coop_host != null and coop_host.transport != null:
-			coop_host.transport.send_unreliable(0, CoopProtocol.encode(coop_host.forced_pick(id, index, clock.time)))
+			# Reliable: a forced pick that never lands leaves a guest screen open
+			# after the poll already resolved.
+			coop_host.transport.send(0, CoopProtocol.encode(coop_host.forced_pick(id, index, clock.time)))
 		if session.resolved():
 			break
 

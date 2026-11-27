@@ -102,27 +102,34 @@ func poll() -> void:
 		if _peer != peer:
 			return
 
+## Peer 0 means "everyone" to a host and "the server" to a client. Only the
+## server fills `_peer_ids`, so fanning a client's peer 0 over that empty list
+## sent its input nowhere; ENet's server is peer 1 for every client.
+func _resolve_target(peer_id: int) -> Array[int]:
+	if peer_id != 0:
+		return [peer_id]
+	if _host:
+		return _peer_ids.duplicate()
+	return [1]
+
 func send(peer_id: int, bytes: PackedByteArray) -> void:
 	if _peer == null or _peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
 		return
-	_peer.set_target_peer(peer_id)
-	_peer.put_packet(bytes)
+	for id in _resolve_target(peer_id):
+		_peer.set_target_peer(id)
+		_peer.put_packet(bytes)
 	_peer.set_target_peer(0)
 
 ## Same delivery guards as `send`, but the packet travels unreliable-ordered so a
 ## late snapshot is dropped instead of queued behind the newest one. Peer id 0
-## fans out over the known peers; the mode and target are restored afterwards so
-## the next reliable send is unaffected.
+## resolves to every peer on the host and to the server on a client; the mode and
+## target are restored afterwards so the next reliable send is unaffected.
 func send_unreliable(peer_id: int, bytes: PackedByteArray) -> void:
 	if _peer == null or _peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
 		return
 	_peer.set_transfer_mode(MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED)
-	if peer_id == 0:
-		for id in _peer_ids:
-			_peer.set_target_peer(id)
-			_peer.put_packet(bytes)
-	else:
-		_peer.set_target_peer(peer_id)
+	for id in _resolve_target(peer_id):
+		_peer.set_target_peer(id)
 		_peer.put_packet(bytes)
 	_peer.set_target_peer(0)
 	_peer.set_transfer_mode(MultiplayerPeer.TRANSFER_MODE_RELIABLE)
