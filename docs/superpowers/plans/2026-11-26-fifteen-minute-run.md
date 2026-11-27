@@ -2092,7 +2092,101 @@ One existing test must stop writing the player's real profile, because `_finish`
 
 ---
 
-### Task 25: Record the milestone
+### Task 24: The arena events
+
+Task 23 dispatches timeline events to stubs. This task gives them bodies: a scroll offer the player picks from, minibosses and the boss actually summoned, the boss ending the run, blessings reaching the ability, and a wizard kit file so the wizard stops riding the fallback. Six tests, `TESTS 240 passed 0 failed`.
+
+**Files:**
+- Create: `game/classes/wizard.json`
+- Modify: `game/scenes/main.gd`, `game/combat/enemy.gd`, `game/run/run_modifiers.gd`, `game/tests/test_run_wiring.gd`
+- Test: `game/tests/test_run_wiring.gd`
+
+**Interfaces:**
+- `Enemy.make_boss(boss_name: String, multiplier: float, element: String) -> void`: `is_boss = true`, stores `boss_name` and `element`, sets `base_health = BASE_HEALTH * multiplier`, `max_health` and `health` to it.
+- `RunModifiers.merge(other: RunModifiers) -> RunModifiers`: a fresh stack holding this stack's entries followed by the other's, so `mult()` composes multiplicatively and `add_total()` sums.
+- On `Main`: `_catalogue: Dictionary`, `_rng: RandomNumberGenerator`, `_offers: Array`, `_boss: Node3D`, `func effective_mods() -> RunModifiers`, `func handle_event(event: Dictionary) -> void`, `func offer_scroll(tier: int) -> void`, `func pick_scroll(index: int) -> bool`, `func summon_boss(row: Dictionary) -> Node3D`.
+- `ability.apply_modifiers(effective_mods())` every frame, so a live blessing reaches the cast. `handle_event` sends `scroll` to `offer_scroll(tier)`, `miniboss` to `summon_boss(boss_defs["minibosses"][0])` with `_boss_spawned = true`, and `boss` to `summon_boss(boss_defs["boss"])`.
+- `summon_boss` instantiates `ENEMY_SCENE`, calls `make_boss`, adds it to the spawner, connects `died` to `_on_boss_died.bind(is_final)`, and keeps it in `_boss`. A miniboss kill increments `_minibosses`; a boss kill sets `_boss_killed` and calls `_finish(true)`.
+- `tick` no longer wins at `RUN_END`: when the clock reaches 900 with a live boss it simply stops advancing, so the only win is the boss dying and the only loss is the player dying.
+
+- [ ] **Step 1: Write the failing test** — appended to `game/tests/test_run_wiring.gd`:
+
+```gdscript
+func test_the_wizard_kit_lists_ten_abilities() -> void:
+	var rows := ClassKit.rows_for("wizard")
+	assert_eq(rows.size(), 10, "the wizard has ten")
+	assert_eq(str(rows[0]["id"]), "arcane_bolt", "the opener leads")
+
+func test_a_blessing_reaches_the_ability_modifiers() -> void:
+	var main := Main.new()
+	main.profile_path = "user://test_meta_run_wiring.json"
+	main.start_run("cleric")
+	main.kit_row = ClassKit.row("cleric", "zeal")
+	main.resolve_cast(Vector3.ZERO, Vector3(0.0, 0.0, -1.0), 1.0)
+	assert_almost_eq(main.effective_mods().mult("cast_speed_mult"), 1.15, 0.001, "zeal speeds the cast")
+	main.free()
+
+func test_a_scroll_event_offers_three_and_the_pick_lands() -> void:
+	var main := Main.new()
+	main.profile_path = "user://test_meta_run_wiring.json"
+	main.start_run("wizard")
+	main.handle_event({"at": 180.0, "kind": "scroll", "payload": {"tier": 1}})
+	assert_eq(main._offers.size(), 3, "three to choose from")
+	var chosen: Dictionary = main._offers[0]
+	assert_true(main.pick_scroll(0), "the pick lands")
+	assert_eq(main.scrolls.size(), 1, "and is recorded")
+	assert_true(main.mods.has(str(chosen["id"])), "the chosen scroll is live")
+	assert_eq(main._offers.size(), 0, "the offer closes")
+	main.free()
+
+func test_the_miniboss_event_summons_a_counted_boss() -> void:
+	var main := Main.new()
+	main.profile_path = "user://test_meta_run_wiring.json"
+	main.start_run("wizard")
+	main.handle_event({"at": 300.0, "kind": "miniboss", "payload": {"tier": 2}})
+	assert_true(main._boss is Enemy, "a miniboss stands")
+	assert_true(main._boss.is_boss, "and is a boss")
+	main._boss.take_damage(99999.0)
+	assert_eq(main._minibosses, 1, "its death is counted")
+	main.free()
+
+func test_the_clock_does_not_end_the_run_while_the_boss_lives() -> void:
+	var main := Main.new()
+	main.profile_path = "user://test_meta_run_wiring.json"
+	main.start_run("wizard")
+	main.handle_event({"at": 900.0, "kind": "boss", "payload": {}})
+	main.clock.time = 899.95
+	main.tick(0.1)
+	assert_true(not main._finished, "the boss owns the ending")
+	main.free()
+
+func test_killing_the_boss_wins_the_run() -> void:
+	var main := Main.new()
+	main.profile_path = "user://test_meta_run_wiring.json"
+	main.start_run("wizard")
+	main.handle_event({"at": 900.0, "kind": "boss", "payload": {}})
+	main._boss.take_damage(999999.0)
+	assert_true(main._finished, "the boss dies and the run ends")
+	main.free()
+```
+
+- [ ] **Step 2: Run and watch it fail** — `Nonexistent function 'rows_for'`, `'effective_mods'`, `'handle_event'`, `'pick_scroll'` and a null `_boss`; `TESTS 234 passed 6 failed`.
+
+- [ ] **Step 3: Implement.**
+  - `game/classes/wizard.json`: ten rows in the same shape as `cleric.json` — `arcane_bolt` (projectile, base 18, cooldown 1.2, radius 2.5), `arcane_blast` (nova), `mana_lance` (line), `gravity_well` (pull_zone), `blink` (mobility), `ward` (barrier), `sigil` (placed_rune), `arcane_orbit` (orbit), `time_warp` (slow_field), `meteor` (delayed_strike). Numbers from HANDOFF §5.2; this is data, not balance.
+  - `ClassKit.rows_for(class_id) -> Array` returns the parsed array (empty on a missing file).
+  - `RunModifiers.merge(other)`: `var merged := RunModifiers.new(); for entry in _entries: merged.add_entry(...); for entry in other._entries: merged.add_entry(...)`.
+  - `Enemy.make_boss` as specified; `boss_name` is a new `var`.
+  - `Main` additions as specified, plus `_catalogue = RunModifiers.load_catalogue(RunModifiers.CATALOGUE_PATH)` and `_rng.randomize()` in `start_run`; `pick_scroll` appends the row, calls `apply_scroll`, clears `_offers`.
+  - `tick`: replace the `>= RUN_END → _finish(true)` block with a clamp that leaves the clock at 900 and returns early only if `_boss == null`.
+
+- [ ] **Step 4: Suite** — `TESTS 240 passed 0 failed`, empty stderr, profile hash unchanged across two runs.
+
+- [ ] **Step 5: Commit** — `git commit -m "feat: summon the bosses and offer the scrolls"`
+
+---
+
+### Task 26: Record the milestone
 
 **Files:**
 - Modify: `HANDOFF.md`, `CODEX_HANDOFF.md`, `docs/testing-results.csv`, `docs/testing-progress.png`, `docs/superpowers/specs/2026-11-26-fifteen-minute-run-design.md`
