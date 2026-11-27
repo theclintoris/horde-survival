@@ -550,13 +550,71 @@ func test_events_between_is_half_open() -> void:
 - Test: `game/tests/test_reliquary.gd`
 
 **Interfaces:**
-- Produces: `class_name Reliquary`; `signal opened`; `func begin(origin: Vector3) -> void`; `func hold(delta: float) -> void`; `func interrupt() -> void`; `func progress() -> float`; `const HOLD_SECONDS := 20.0`.
+- Produces: `class_name Reliquary` (`extends RefCounted`); `signal opened`; `const HOLD_SECONDS := 20.0`; `var origin := Vector3.ZERO`; `func begin(origin: Vector3) -> void`; `func hold(delta: float) -> void`; `func interrupt() -> void`; `func progress() -> float`; `func is_open() -> bool`.
+- `begin()` sets the origin, resets progress to 0.0 and `is_open()` to false. `hold()` is a no-op until `begin()` has been called and after the reliquary is open. `progress()` returns `held / HOLD_SECONDS` clamped to 1.0. `opened` emits **once**, on the hold that reaches `HOLD_SECONDS`.
 
-- [ ] **Step 1: Write the failing test** — holding 10 s gives 0.5 progress; 20 s emits `opened` once; `interrupt()` resets progress to 0 and holding again restarts; `opened` never emits twice.
-- [ ] **Step 2: Run it and watch it fail.**
-- [ ] **Step 3: Implement.**
+- [ ] **Step 1: Write the failing test** — five tests in `game/tests/test_reliquary.gd`:
+
+```gdscript
+extends TestCase
+
+func _hold(reliquary: Reliquary, seconds: float) -> void:
+	for i in int(round(seconds / 0.1)):
+		reliquary.hold(0.1)
+
+func test_half_a_hold_is_half_progress() -> void:
+	var reliquary := Reliquary.new()
+	reliquary.begin(Vector3(3.0, 0.0, 4.0))
+	assert_almost_eq(reliquary.origin, Vector3(3.0, 0.0, 4.0), 0.001, "origin kept")
+	assert_almost_eq(reliquary.progress(), 0.0, 0.001, "starts empty")
+	_hold(reliquary, 10.0)
+	assert_almost_eq(reliquary.progress(), 0.5, 0.001, "ten of twenty")
+
+func test_twenty_seconds_opens_once() -> void:
+	var reliquary := Reliquary.new()
+	var opens := [0]
+	reliquary.opened.connect(func() -> void: opens[0] += 1)
+	reliquary.begin(Vector3.ZERO)
+	_hold(reliquary, 20.0)
+	assert_eq(opens[0], 1, "opened")
+	assert_true(reliquary.is_open(), "marked open")
+	assert_almost_eq(reliquary.progress(), 1.0, 0.001, "full")
+
+func test_holding_an_open_reliquary_never_opens_again() -> void:
+	var reliquary := Reliquary.new()
+	var opens := [0]
+	reliquary.opened.connect(func() -> void: opens[0] += 1)
+	reliquary.begin(Vector3.ZERO)
+	_hold(reliquary, 40.0)
+	assert_eq(opens[0], 1, "still one")
+
+func test_interrupt_resets_the_hold() -> void:
+	var reliquary := Reliquary.new()
+	reliquary.begin(Vector3.ZERO)
+	_hold(reliquary, 15.0)
+	assert_almost_eq(reliquary.progress(), 0.75, 0.001, "three quarters")
+	reliquary.interrupt()
+	assert_almost_eq(reliquary.progress(), 0.0, 0.001, "reset")
+
+func test_a_hold_restarts_from_zero_after_an_interrupt() -> void:
+	var reliquary := Reliquary.new()
+	var opens := [0]
+	reliquary.opened.connect(func() -> void: opens[0] += 1)
+	reliquary.begin(Vector3.ZERO)
+	_hold(reliquary, 15.0)
+	reliquary.interrupt()
+	_hold(reliquary, 19.5)
+	assert_eq(opens[0], 0, "not yet")
+	_hold(reliquary, 0.5)
+	assert_eq(opens[0], 1, "opened on the last half second")
+```
+
+- [ ] **Step 2: Run it and watch it fail.** Expect `FAIL test_reliquary.gd failed to load` and `TESTS 139 passed 1 failed`.
+- [ ] **Step 3: Implement** `game/run/reliquary.gd` to the interface above: an internal `_held := 0.0`, `_active := false`, `_open := false`; `hold()` adds `delta` only while `_active`, and on crossing `HOLD_SECONDS` sets `_open = true`, clamps `_held`, and emits `opened` once.
 - [ ] **Step 4: Suite** — `TESTS 144 passed 0 failed`.
 - [ ] **Step 5: Commit** — `git commit -m "feat: add the reliquary hold objective"`.
+
+---
 
 ---
 
@@ -588,7 +646,14 @@ func test_events_between_is_half_open() -> void:
 - Consumes: `RunModifiers`.
 - Produces: `class_name RunProfile`; `func bind(base_hp: float, base_speed: float, mods: RunModifiers) -> void`; `func max_hp() -> float`; `func move_speed() -> float`; `func damage_taken(hp_fraction: float) -> float`; `func gold_multiplier() -> float`.
 
-- [ ] **Step 1: Write the failing test** — `glass_cannon` gives 0.8× max HP; `hunger` gives 0.85× move speed; `bulwark` returns 0.85 damage taken below half HP and 1.0 above it; `hunger` gives 1.5× gold; an empty stack returns the bases unchanged.
+- [ ] **Step 1: Write the failing test** — six tests in `game/tests/test_run_profile.gd`:
+  1. an empty stack returns the bases unchanged (`max_hp() == 110.0`, `move_speed() == 7.0`, `gold_multiplier() == 1.0`, `damage_taken(0.2) == 1.0`);
+  2. `glass_cannon` gives 0.8× max HP (`110.0` → `88.0`);
+  3. `hunger` gives 0.85× move speed (`7.0` → `5.95`);
+  4. `hunger` gives 1.5× gold via `mods.add_entry("gold_mult", 0.5)` (value 1.5);
+  5. `bulwark` returns 0.85 damage taken **at `hp_fraction == 0.49`** and 1.0 at `0.51`;
+  6. `bulwark` at exactly `0.5` returns **1.0** — the threshold is "strictly below half", and that boundary is the assertion that catches `<=`.
+  Build each stack with `RunModifiers.new()` and `add_entry(kind, value)` rather than loading the catalogue, so the test states its own inputs.
 - [ ] **Step 2: Run it and watch it fail.**
 - [ ] **Step 3: Implement** — `max_hp` multiplies the base by `mods.value_of("glass_cannon", "hp_mult", 1.0)`; `move_speed` multiplies by `mods.value_of("hunger", "speed_mult", 1.0)`; `gold_multiplier` returns `mods.mult("gold_mult")`; `damage_taken(hp_fraction)` returns `1.0 - 0.15` only while `hp_fraction < 0.5` and the stack holds `bulwark`, else `1.0`.
 - [ ] **Step 4: Suite** — `TESTS 156 passed 0 failed`.
@@ -605,7 +670,15 @@ func test_events_between_is_half_open() -> void:
 **Interfaces:**
 - Produces: `class_name RunHooks`; `func on_kill(position: Vector3, cursor: Vector3, blink_distance: float) -> Vector3`; `func consume_lethal() -> bool`; `func queue_repeat(damage: float) -> void`; `func tick(delta: float) -> Array` (damage amounts whose 0.5 s delay elapsed).
 
-- [ ] **Step 1: Write the failing test** — `reaper's_step` blinks 1.5 m toward the cursor and never past it; `second_wind` returns `true` once then `false` forever; `echo` queues 25% of a hit which appears in `tick(0.5)` and not in `tick(0.1)`; an empty stack makes all three no-ops.
+- [ ] **Step 1: Write the failing test** — seven tests in `game/tests/test_run_hooks.gd`:
+  1. an empty stack makes all three no-ops — `on_kill` returns the position unchanged, `consume_lethal()` is `false`, and `queue_repeat(10.0)` then `tick(1.0)` returns an empty array;
+  2. `reaper's_step` blinks **1.5 m toward the cursor** (`on_kill(Vector3.ZERO, Vector3(10, 0, 0), 1.5) == Vector3(1.5, 0, 0)`);
+  3. `reaper's_step` **never overshoots** — with the cursor 1.0 m away it lands exactly on the cursor, not 1.5 m past it;
+  4. `second_wind` returns `true` on the first `consume_lethal()` and `false` on every call after;
+  5. `echo` queues **25%** of the hit — `queue_repeat(40.0)` yields `[10.0]` from `tick(0.5)`;
+  6. `echo`'s repeat is **not** returned early — `queue_repeat(40.0)` then `tick(0.1)` is empty, then `tick(0.4)` returns `[10.0]`;
+  7. two queued hits are returned together in queue order (`40.0` then `8.0` → `[10.0, 2.0]`) and the queue is emptied by the call.
+  Build stacks with `mods.add_entry(kind, value)` using the kinds the catalogue rows already carry: `on_kill_blink` (1.5), `survive_lethal` (1.0) and `repeat_damage` (0.25) in `game/run/run_modifiers.json`.
 - [ ] **Step 2: Run it and watch it fail.**
 - [ ] **Step 3: Implement** — three booleans/flags read from the stack; the repeat queue is a small array of `{damage, delay_left}`.
 - [ ] **Step 4: Suite** — `TESTS 163 passed 0 failed`.
