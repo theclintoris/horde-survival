@@ -674,7 +674,7 @@ func test_a_hold_restarts_from_zero_after_an_interrupt() -> void:
 - Test: `game/tests/test_run_hooks.gd`
 
 **Interfaces:**
-- Produces: `class_name RunHooks`; `func on_kill(position: Vector3, cursor: Vector3, blink_distance: float) -> Vector3`; `func consume_lethal() -> bool`; `func queue_repeat(damage: float) -> void`; `func tick(delta: float) -> Array` (damage amounts whose 0.5 s delay elapsed).
+- Produces: `class_name RunHooks` (`extends RefCounted`); `func _init(mods: RunModifiers) -> void`; `func on_kill(position: Vector3, cursor: Vector3, blink_distance: float) -> Vector3`; `func consume_lethal() -> bool`; `func queue_repeat(damage: float) -> void`; `func tick(delta: float) -> Array` (damage amounts whose 0.5 s delay elapsed). All three hooks read the stack once in `_init` (`mods.count("on_kill_blink") > 0`, `mods.count("survive_lethal") > 0`, `mods.value_of("echo", "value", 0.0)` — note `echo`'s row carries `kind: "repeat_damage"`, so the multiplier is its `value`, 0.25).
 
 - [ ] **Step 1: Write the failing test** — seven tests in `game/tests/test_run_hooks.gd`:
   1. an empty stack makes all three no-ops — `on_kill` returns the position unchanged, `consume_lethal()` is `false`, and `queue_repeat(10.0)` then `tick(1.0)` returns an empty array;
