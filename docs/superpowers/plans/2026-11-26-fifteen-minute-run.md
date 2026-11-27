@@ -2074,7 +2074,7 @@ One existing test must stop writing the player's real profile, because `_finish`
 
 ---
 
-### Task 24: The seeded end-to-end probe
+### Task 25: The seeded end-to-end probe
 
 **Files:**
 - Create: `game/tests/test_run_outcome.gd`, `game/run/tuning.json`
