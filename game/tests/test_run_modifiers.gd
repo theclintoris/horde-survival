@@ -56,3 +56,51 @@ func test_entries_can_be_added_without_a_catalogue_row() -> void:
 	m.add_entry("crit_chance_add", 0.10)
 	assert_almost_eq(m.add_total("crit_chance_add"), 0.10, 0.0001, "synthetic entry")
 	assert_eq(m.count("crit_chance_add"), 1, "counted")
+
+func test_multipliers_accumulate_across_entries() -> void:
+	var m := RunModifiers.new()
+	m.add("glass_cannon")
+	m.add_entry("damage_mult", 1.1)
+	assert_almost_eq(m.mult("damage_mult"), 1.375, 0.0001, "damage multipliers multiply")
+	m.add_entry("crit_chance_add", 0.10)
+	m.add_entry("crit_chance_add", 0.05)
+	m.add_entry("damage_mult", 2.0)
+	assert_almost_eq(m.add_total("crit_chance_add"), 0.15, 0.0001, "crit bonuses sum")
+	assert_eq(m.count("crit_chance_add"), 2, "crit bonuses counted")
+
+func test_ids_and_has_ignore_synthetic_entries() -> void:
+	var m := RunModifiers.new()
+	m.add("glass_cannon")
+	m.add("hunger")
+	assert_eq(m.ids(), ["glass_cannon", "hunger"], "ids keep add order")
+	m.add_entry("crit_chance_add", 0.1)
+	assert_eq(m.ids().size(), 2, "synthetic entry has no id")
+	assert_true(not m.has(""), "empty id is never held")
+
+func test_catalogue_rows_are_exactly_the_design() -> void:
+	var cat := RunModifiers.load_catalogue(CATALOGUE)
+	var ids: Array = cat.keys()
+	assert_eq(ids, [
+		"cinder_trail", "static_bloom", "last_rites", "creeping_rot", "deep_freeze", "tidecall",
+		"reapers_step", "momentum", "bulwark", "second_wind", "glass_cannon", "hunger",
+		"echo", "overcharged", "overkill_carry", "time_dilation", "blood_tithe", "culling_mark",
+	], "catalogue rows and order")
+	for i in ids.size():
+		var row: Dictionary = cat[ids[i]]
+		var tier_value: Variant = row.get("tier")
+		assert_eq(tier_value, 1 if i < 12 else 2, ids[i] + " tier")
+		assert_true(tier_value == 1 or tier_value == 2, ids[i] + " tier is one or two")
+		for field in ["name", "kind", "value", "element", "description", "tier"]:
+			assert_true(row.has(field), ids[i] + " has " + field)
+		assert_true(typeof(row["value"]) == TYPE_INT or typeof(row["value"]) == TYPE_FLOAT, ids[i] + " numeric value")
+	assert_almost_eq(float(cat["overcharged"]["value"]), 1.5, 0.0001, "overcharged value")
+	assert_eq(cat["tidecall"]["element"], "Water", "tidecall element")
+
+func test_validate_rejects_malformed_rows() -> void:
+	var bad := RunModifiers.load_catalogue(CATALOGUE)
+	bad["no_value"] = {"name": "No Value", "kind": "damage_mult", "tier": 1}
+	var not_a_row := {"name": "Not A Dict", "kind": "heal_mult", "tier": 1}
+	bad["not_a_dict"] = not_a_row
+	bad["not_a_dict"] = "oops"
+	bad["bad_kind"] = {"name": "Bad Kind", "kind": "nope", "value": 1.0, "tier": 1}
+	assert_eq(RunModifiers.validate(bad).size(), 3, "one problem per bad row")

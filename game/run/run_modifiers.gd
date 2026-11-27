@@ -51,12 +51,24 @@ static func load_catalogue(path: String) -> Dictionary:
 	var catalogue: Dictionary = parsed
 	return catalogue
 
+static func _is_number(value: Variant) -> bool:
+	return typeof(value) == TYPE_INT or typeof(value) == TYPE_FLOAT
+
 static func validate(catalogue: Dictionary) -> Array:
 	var problems: Array = []
 	for id in catalogue:
+		if typeof(catalogue[id]) != TYPE_DICTIONARY:
+			problems.append("%s is not a row" % id)
+			continue
 		var row: Dictionary = catalogue[id]
 		if not KINDS.has(row.get("kind", "")):
 			problems.append("%s has unknown kind %s" % [id, str(row.get("kind", ""))])
+			continue
+		if not _is_number(row.get("value")):
+			problems.append("%s has no numeric value" % id)
+			continue
+		if not _is_number(row.get("tier")):
+			problems.append("%s has no numeric tier" % id)
 	return problems
 
 func add(id: String) -> bool:
@@ -76,6 +88,8 @@ func add_entry(kind: String, value: float) -> void:
 	_entries.append({"kind": kind, "value": value})
 
 func has(id: String) -> bool:
+	if id == "":
+		return false
 	for entry in _entries:
 		if entry.get("id", "") == id:
 			return true
@@ -113,5 +127,6 @@ func count(kind: String) -> int:
 func ids() -> Array:
 	var placed: Array = []
 	for entry in _entries:
-		placed.append(entry.get("id", ""))
+		if entry.has("id"):
+			placed.append(entry["id"])
 	return placed
