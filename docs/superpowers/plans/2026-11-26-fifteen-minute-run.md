@@ -1076,13 +1076,89 @@ Then in `offers`, after the typed `offers`/`used_ids` declarations: `var ability
 - Test: `game/tests/test_ability_replacement.gd`
 
 **Interfaces:**
-- Produces: `func replace_ability(replaces: String, id: String, level: int) -> int` returning the arriving level, computed as `level - ceili(0.2 * level)` with a floor of 1.
+- Produces: `func replace_ability(replaces: String, id: String, level: int) -> int` — `level` is the **current level of the ability being replaced**; the return value is the level the arriving ability starts at, or `-1` when the replacement is refused.
+- Arriving level is `maxi(1, level - ceili(0.2 * float(level)))` (HANDOFF §5.4). The level is what travels, so the imbues travel only as far as the gates allow: the first imbue survives at an arriving level of **10 or more**, the second at **15 or more**; neither is ever copied across unconditionally.
+- Refused (returning `-1`, leaving `abilities` untouched) when `finalised` is true, when `replaces` is not held, or when `id` is already held.
+- Replacing slot 0 keeps the `imbue` mirror field in step with `abilities[0]["imbue"]`.
 
-- [ ] **Step 1: Write the failing test** — a level 12 ability arrives at 9 and **drops its imbue** (below the 10 gate); a level 15 ability arrives at 12, **keeps the first imbue and drops the second** (below 15); a level 3 arrives at 2; a level 1 arrives at 1; `finalised` refuses the replacement outright. **This is the Review Focus case.**
+**Test — `game/tests/test_ability_replacement.gd`** (five functions; 185 + 5 = 190):
+
+```gdscript
+extends TestCase
+
+func _full_build() -> BuildState:
+	var build := BuildState.new()
+	build.add_ability("zap")
+	build.add_ability("heal")
+	build.add_ability("guard")
+	return build
+
+func test_a_level_twelve_replacement_arrives_at_nine_and_drops_the_imbue() -> void:
+	var build := _full_build()
+	build.abilities[0]["level"] = 12
+	build.abilities[0]["imbue"] = "Fire"
+	assert_eq(build.replace_ability("arcane_bolt", "nova", 12), 9, "arriving level")
+	assert_eq(build.abilities[0]["ability_id"], "nova", "slot one replaced")
+	assert_eq(build.level_of("nova"), 9, "level travels at a cost")
+	assert_eq(build.slot_of("nova"), 0, "same slot")
+	assert_eq(build.level_of("arcane_bolt"), -1, "old ability gone")
+	assert_eq(build.abilities[0]["imbue"], "", "below the gate, the first imbue is lost")
+	assert_eq(build.imbue, "", "the mirror follows slot one")
+
+func test_a_level_fifteen_replacement_keeps_the_first_imbue_only() -> void:
+	var build := _full_build()
+	build.abilities[0]["level"] = 15
+	build.abilities[0]["imbue"] = "Fire"
+	build.abilities[0]["second_imbue"] = "Light"
+	assert_eq(build.replace_ability("arcane_bolt", "nova", 15), 12, "arriving level")
+	assert_eq(build.abilities[0]["imbue"], "Fire", "the first imbue survives twelve")
+	assert_eq(build.abilities[0]["second_imbue"], "", "the second does not survive twelve")
+	assert_eq(build.imbue, "Fire", "the mirror follows slot one")
+
+func test_a_level_three_replacement_arrives_at_two() -> void:
+	var build := _full_build()
+	build.abilities[0]["level"] = 3
+	assert_eq(build.replace_ability("arcane_bolt", "nova", 3), 2, "arriving level")
+	assert_eq(build.level_of("nova"), 2, "held at two")
+
+func test_a_level_one_replacement_cannot_go_below_one() -> void:
+	var build := _full_build()
+	build.abilities[0]["level"] = 1
+	assert_eq(build.replace_ability("arcane_bolt", "nova", 1), 1, "the floor holds")
+	assert_eq(build.level_of("nova"), 1, "held at one")
+
+func test_a_finalised_build_refuses_replacement() -> void:
+	var build := _full_build()
+	build.abilities[0]["level"] = 12
+	build.finalise()
+	assert_eq(build.replace_ability("arcane_bolt", "nova", 12), -1, "refused")
+	assert_eq(build.abilities[0]["ability_id"], "arcane_bolt", "unchanged")
+	assert_eq(build.abilities.size(), 4, "still four")
+```
+
+- [ ] **Step 1: Write the failing test** — as above; `FAIL test_ability_replacement.gd failed to load` / `TESTS 185 passed 1 failed`.
 - [ ] **Step 2: Run it and watch it fail.**
-- [ ] **Step 3: Implement** — the table from `HANDOFF.md` §5.4; imbue retention derived from the arriving level, never copied across.
+- [ ] **Step 3: Implement** — append to `game/progress/build_state.gd`:
+
+```gdscript
+func replace_ability(replaces: String, id: String, level: int) -> int:
+	if finalised:
+		return -1
+	var slot := slot_of(replaces)
+	if slot < 0 or slot_of(id) >= 0:
+		return -1
+	var arriving := maxi(1, level - ceili(0.2 * float(level)))
+	var old: Dictionary = abilities[slot]
+	var first := str(old.get("imbue", "")) if arriving >= 10 else ""
+	var second := str(old.get("second_imbue", "")) if arriving >= 15 else ""
+	abilities[slot] = {"ability_id": id, "level": arriving, "imbue": first, "second_imbue": second}
+	if slot == 0:
+		imbue = first
+	return arriving
+```
+
 - [ ] **Step 4: Suite** — `TESTS 190 passed 0 failed`.
-- [ ] **Step 5: Commit** — `git commit -m "feat: replace abilities at a level cost, dropping lost imbues"`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: replace abilities at a level cost, dropping lost imbues"`
 
 ---
 
