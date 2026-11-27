@@ -44,7 +44,11 @@ func tick(delta: float, enemies: Array, context: Dictionary = {}) -> void:
 		return
 	last_target = _position_of(target)
 	var base := DamageModel.ability_base(definition.base_1, level)
-	last_damage = DamageModel.hit(character_dps, step, base, damage_bonus, 0.0)
+	# The character DPS term belongs to weapons. A nova, aura or rune resolves
+	# exactly its own `base`, and a heal row has none, so casting a heal with an
+	# enemy nearby must never double as a burst.
+	var dps := character_dps if definition.emitter == "weapon" else 0.0
+	last_damage = DamageModel.hit(dps, step, base, damage_bonus, 0.0)
 	if _rng.randf() < clampf(crit_chance, 0.0, DamageModel.CRIT_CAP):
 		last_damage *= 2.0 + crit_damage
 	var aim := last_target

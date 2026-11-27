@@ -35,7 +35,8 @@ func test_a_heal_scroll_raises_the_amount() -> void:
 func test_the_heal_multiplier_grows_with_the_ability_level() -> void:
 	var main := _cleric_with("mend")
 	main.build.abilities[0]["level"] = 15
-	assert_almost_eq(main.heal_mult(), 2.544, 0.001, "affinity x level curve")
+	main.abilities[0].level = 15
+	assert_almost_eq(main.heal_mult(main.abilities[0].level), 2.544, 0.001, "affinity x level curve")
 	main.free()
 
 func test_absolution_cleanses_an_injected_status() -> void:

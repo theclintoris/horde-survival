@@ -313,8 +313,8 @@ func _nova(ability: Ability, damage: float) -> void:
 	if player == null:
 		return
 	if def.base_heal > 0.0:
-		player.heal(HealMath.landing(def, heal_mult(), player.max_health - player.health,
-				_in_own_zone(), 0))
+		player.heal(HealMath.landing(def, heal_mult(ability.level),
+				player.max_health - player.health, _in_own_zone(), 0))
 	if not def.cleanse.is_empty():
 		player.statuses.assign(Healing.cleanses(player.statuses))
 
@@ -354,10 +354,12 @@ func effective_mods() -> RunModifiers:
 		return mods
 	return mods.merge(blessing.mods())
 
-## The heal-side curve in one number: the class's affinity, the slot-0 level and
-## every live heal scroll. `HealMath` owns the arithmetic; this only feeds it.
-func heal_mult() -> float:
-	return HealMath.mult(_class_heal_affinity, build.ability_level, effective_mods())
+## The heal-side curve in one number: the class's affinity, the firing ability's
+## own level and every live heal scroll. `HealMath` owns the arithmetic; this
+## only feeds it. The level is a parameter because a heal drafted into a later
+## slot must scale off that slot, not off the opener.
+func heal_mult(level: int) -> float:
+	return HealMath.mult(_class_heal_affinity, level, effective_mods())
 
 func handle_event(event: Dictionary) -> void:
 	match str(event.get("kind", "")):
@@ -584,7 +586,7 @@ func tick(delta: float) -> void:
 		var missing := player.max_health - player.health
 		var context := {
 			"missing_hp": missing,
-			"landing_heal": HealMath.landing(who.definition, heal_mult(), missing,
+			"landing_heal": HealMath.landing(who.definition, heal_mult(who.level), missing,
 					_in_own_zone(), 0) if who.definition != null else 0.0,
 		}
 		who.tick(delta, spawner.get_children(), context)
