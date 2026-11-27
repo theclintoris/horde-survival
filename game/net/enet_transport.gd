@@ -3,87 +3,114 @@ class_name EnetTransport
 
 const MAX_PEERS := 4
 
-# This build's SceneTree exposes its MultiplayerAPI through get_multiplayer();
-# it has no `multiplayer` property to read. All API access below goes through
-# that getter for exactly that reason.
+# The transport owns its ENet peer instead of assigning it to the SceneTree's
+# MultiplayerAPI. Replication in this project is raw datagrams, not `@rpc`, so
+# polling the socket and draining packets is this class's job; the MultiplayerAPI
+# would keep polling for node replication and never hand us the packets. (This
+# build's SceneTree exposes that API through get_multiplayer() only - it has no
+# `multiplayer` property to read - which is another reason to stay off it.)
+var _peer: ENetMultiplayerPeer = null
+var _last_status := MultiplayerPeer.CONNECTION_DISCONNECTED
+var _announced := false
+# ENetMultiplayerPeer in this build has no get_peers(); the server keeps the
+# connected client ids itself, fed by the peer's connected/disconnected signals.
+var _peer_ids: Array[int] = []
+
 func host(port: int) -> void:
-	var peer := ENetMultiplayerPeer.new()
-	if peer.create_server(port, MAX_PEERS - 1) != OK:
+	_peer_ids.clear()
+	_peer = ENetMultiplayerPeer.new()
+	if _peer.create_server(port, MAX_PEERS - 1) != OK:
+		_peer = null
 		failed.emit("Could not host on port %d." % port)
 		return
-	var tree := Engine.get_main_loop() as SceneTree
-	tree.get_multiplayer().multiplayer_peer = peer
-	_connect(tree)
+	_attach_peer_signals()
+	local_id = 1
 	_host = true
 
 func join(ip: String, port: int) -> void:
-	var peer := ENetMultiplayerPeer.new()
-	if peer.create_client(ip, port) != OK:
+	_peer_ids.clear()
+	_peer = ENetMultiplayerPeer.new()
+	if _peer.create_client(ip, port) != OK:
+		_peer = null
 		failed.emit("Could not reach %s." % ip)
 		return
-	var tree := Engine.get_main_loop() as SceneTree
-	tree.get_multiplayer().multiplayer_peer = peer
-	_connect(tree)
+	_attach_peer_signals()
 	_host = false
 
 # Signals are connected by name, not by lambda, so `is_connected` can guard the
-# connection. A second `host()`/`join()` on the same tree otherwise logs
-# "Signal 'peer_connected' is already connected" - a warning this project treats
-# as a failure - and would double-emit `peer_joined`. The smoke test cannot catch
-# that because it connects exactly once; Task 20's boot path may call twice.
-func _connect(tree: SceneTree) -> void:
-	var api := tree.get_multiplayer()
-	if not api.peer_connected.is_connected(_on_peer_connected):
-		api.peer_connected.connect(_on_peer_connected)
-	if not api.peer_disconnected.is_connected(_on_peer_left):
-		api.peer_disconnected.connect(_on_peer_left)
-	if not api.connected_to_server.is_connected(_on_connected):
-		api.connected_to_server.connect(_on_connected)
-	if not api.connection_failed.is_connected(_on_connection_failed):
-		api.connection_failed.connect(_on_connection_failed)
-	if not api.server_disconnected.is_connected(_on_server_lost):
-		api.server_disconnected.connect(_on_server_lost)
+# connection. A peer object is fresh per host()/join(), but the guard keeps the
+# handlers single-shot if one is ever re-attached: a second connect logs
+# "Signal 'peer_connected' is already connected" (a warning this project treats
+# as a failure) and would double-emit `peer_joined`.
+func _attach_peer_signals() -> void:
+	if not _peer.peer_connected.is_connected(_on_peer_connected):
+		_peer.peer_connected.connect(_on_peer_connected)
+	if not _peer.peer_disconnected.is_connected(_on_peer_left):
+		_peer.peer_disconnected.connect(_on_peer_left)
 
-# Godot reports the server to a client twice: `peer_connected(1)` for the
-# server peer and `connected_to_server` for the local connection. Emitting from
-# both would announce one join twice (and the same for `peer_disconnected(1)`
-# plus `server_disconnected` on leave). The local join is `_on_connected`'s job
-# (with the client's own id) and server loss is `_on_server_lost`'s, so the
-# server peer echo is dropped here. The host still reports every client.
+func poll() -> void:
+	if _peer == null:
+		return
+	_peer.poll()
+	var status := _peer.get_connection_status()
+	if status != _last_status:
+		_last_status = status
+		_handle_status(status)
+	while _peer.get_available_packet_count() > 0:
+		var from := _peer.get_packet_peer()
+		received.emit(from, _peer.get_packet())
+
+func send(peer_id: int, bytes: PackedByteArray) -> void:
+	if _peer == null:
+		return
+	_peer.set_target_peer(peer_id)
+	_peer.put_packet(bytes)
+	_peer.set_target_peer(0)
+
+func get_peer_count() -> int:
+	if _peer == null or not _host:
+		return 0
+	return _peer_ids.size()
+
+# Godot reports the server to a client twice: `peer_connected(1)` for the server
+# peer and CONNECTION_CONNECTED for the local link. Emitting from both would
+# announce one join twice (and the same for `peer_disconnected(1)` plus
+# CONNECTION_DISCONNECTED on leave). The client's local join is `_handle_status`'s
+# job (with the client's own id) and server loss is too, so the server peer echo
+# is dropped here. The host still reports every client.
 func _on_peer_connected(id: int) -> void:
+	if _host and not _peer_ids.has(id):
+		_peer_ids.append(id)
 	if not _host and id == 1:
 		return
 	peer_joined.emit(id)
 
 func _on_peer_left(id: int) -> void:
+	if _host:
+		_peer_ids.erase(id)
 	if not _host and id == 1:
 		return
 	peer_left.emit(id)
 
-func _on_connected() -> void:
-	var tree := Engine.get_main_loop() as SceneTree
-	peer_joined.emit(tree.get_multiplayer().get_unique_id())
-
-func _on_connection_failed() -> void:
-	failed.emit("No host answered.")
-
-func _on_server_lost() -> void:
-	peer_left.emit(1)
+func _handle_status(status: MultiplayerPeer.ConnectionStatus) -> void:
+	if status == MultiplayerPeer.CONNECTION_CONNECTED:
+		if not _host and not _announced:
+			_announced = true
+			local_id = _peer.get_unique_id()
+			peer_joined.emit(local_id)
+	elif status == MultiplayerPeer.CONNECTION_DISCONNECTED:
+		if _announced:
+			_announced = false
+			peer_left.emit(1)
+		elif not _host:
+			failed.emit("No host answered.")
 
 func close() -> void:
-	var tree := Engine.get_main_loop() as SceneTree
-	var api := tree.get_multiplayer()
-	if api.multiplayer_peer != null:
-		api.multiplayer_peer.close()
-	api.multiplayer_peer = null
-	for connection in [
-		[api.peer_connected, _on_peer_connected],
-		[api.peer_disconnected, _on_peer_left],
-		[api.connected_to_server, _on_connected],
-		[api.connection_failed, _on_connection_failed],
-		[api.server_disconnected, _on_server_lost],
-	]:
-		var sig: Signal = connection[0]
-		if sig.is_connected(connection[1]):
-			sig.disconnect(connection[1])
+	if _peer != null:
+		_peer.close()
+	_peer = null
+	_peer_ids.clear()
+	local_id = 0
+	_last_status = MultiplayerPeer.CONNECTION_DISCONNECTED
+	_announced = false
 	_host = false
