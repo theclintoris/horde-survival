@@ -2110,19 +2110,27 @@ Workbook editing notes: formulas are written by openpyxl and then recalculated w
 The owner's `~/.dsh/AGENTS.md` mandates the Superpowers skill collection. The active process skill is now
 **`subagent-driven-development`** (chosen by the owner at m02050: "lets do it via 1").
 
-- **WHERE THE WORK IS:** the solo slice is **shipped and playable** on branch `slice/vertical-slice` in the repo
-  at `D:\Deepseek Workspaces\horde survival`. HEAD is `63f3aac`; the suite is at
-  **`TESTS 95 passed 0 failed`**; the boot probe prints `BOOT OK player=true ability=true spawner=true hud=true`;
-  and `builds\windows\HordeSurvival.exe` is a release export that embeds its data and excludes tests. Tasks 18,
-  19 and 20 of the plan were finished by a later agent (`9e269df`, `eaecf74`, `6909fbd`), followed by an
-  export preset (`6f40ce7`) and a meadow/actor pass (`63f3aac`) that is **outside the original plan**.
-  Read `CODEX_HANDOFF.md` first for the current milestone, verification numbers and defect rows D41–D50; it is
-  the accurate present-tense status, while this section keeps the design history and the working method.
-  Each task: brief → implementer subagent → verify the suite yourself → review subagent → fix loop → ledger line
-  in `.superpowers/sdd/2026-11-16-vertical-slice/progress.md` → append a row to `docs/testing-results.csv`
-  and re-run `tools/testing_report.py` (see `docs/testing-results.md` and `docs/testing-progress.png`).
-  Defects D1–D50 are logged; every one was caught by a review, an audit or an implementer refusing to
-  improvise, never by a red suite.
+- **WHERE THE WORK IS:** a second milestone is in progress on branch **`milestone/fifteen-minute-run`** (cut from
+  `ab661e4`): the 15-minute run, a 4-slot draft, a second hero and the meta shop. Design
+  `docs/superpowers/specs/2026-11-26-fifteen-minute-run-design.md`, plan
+  `docs/superpowers/plans/2026-11-26-fifteen-minute-run.md` (24 tasks, contract **228** tests), ledger
+  `.superpowers/sdd/2026-11-26-fifteen-minute-run/progress.md`. **Tasks 1–11 are done; the suite is at
+  `TESTS 163 passed 0 failed`** (`392ea44`, log commit `aa5de50`). Live and unit-tested but **not yet wired into
+  the playable run**: `RunModifiers` + the 18-scroll catalogue, the modifier seams in
+  `DamageModel`/`Ability`, `MeleeArc`, `Blessing`, `Aura`, elites, `Timeline`/`due_events`/`RUN_END = 900`,
+  `Reliquary`, `ScrollPool`, `RunProfile`, `RunHooks`. Task 7 retired `RunClock.SLICE_END`, so the playable
+  slice's clock now runs to 15:00 with nothing ending the run — the boss and the run-end wiring land in Tasks 12
+  and 20.
+  The **shipped playable build** is still the phase-1 solo slice on `slice/vertical-slice` at `63f3aac`, with
+  `TESTS 95` at the time and `builds\windows\HordeSurvival.exe` as a release export. Read `CODEX_HANDOFF.md` for
+  the present-tense status; this section keeps the design history and the working method.
+  Each task: brief (`sdd.ps1 brief N`) → implementer subagent (always `provider: "deepseek-account"`,
+  `model: "deepseek-flash"`) → I re-run the suite myself → review/fix loop → defect row in the ledger → append to
+  `docs/testing-results.csv` and re-run `tools/testing_report.py`. Defects D1–D61 are logged; every one was caught
+  by a review, an audit or an implementer refusing to improvise, never by a red suite.
+  Standing rulings: the test total is a contract; never round-trip a UTF-8 file through PowerShell 5.1 or
+  `Path.write_text` (both rewrite line endings); docs commits are batched between tasks, never made while an
+  implementer runs; briefs are regenerated after any plan edit.
 - **SCOPE CHANGE — the first playable is single-player; co-op is phase 2** (owner, m03682). The plan's run
   loop is written around one player, one build and one ability, and the plan audit found no join step, so
   the build this plan produces cannot be two-player. The owner chose speed to a playable build over

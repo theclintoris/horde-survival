@@ -1,14 +1,18 @@
 # Horde Survival Codex handoff
 
-Updated 2026-11-18 (Pacific/Auckland)
+Updated 2026-11-27 (Pacific/Auckland)
 
 ## Current milestone
 
-Phase 1 is playable. The project is an original Godot horde survival game. The solo slice has one wizard, an 84-metre grassy meadow, auto-casting Arcane Bolt, eight draftable imbues, level-up cards and up to 60 outlined enemies from three archetypes. Survival ends at 5:00. Reaching zero health ends the run early. Both outcomes offer **Play again**.
+**The fifteen-minute run.** Work is on branch `milestone/fifteen-minute-run`, cut from `ab661e4`; the plan is [`docs/superpowers/plans/2026-11-26-fifteen-minute-run.md`](docs/superpowers/plans/2026-11-26-fifteen-minute-run.md) and the design is [`docs/superpowers/specs/2026-11-26-fifteen-minute-run-design.md`](docs/superpowers/specs/2026-11-26-fifteen-minute-run-design.md).
 
-Work in `D:\Deepseek Workspaces\horde survival` on `slice/vertical-slice`. The Codex task opened in a separate empty directory at `C:\Users\Clintoris\Documents\ChatGPT\Horde Survival`. The Git repo and the Godot project are on D:.
+Eleven of its twenty-four tasks are done and the suite is **`TESTS 163 passed 0 failed`** at commit `392ea44` (then `aa5de50` for the test log). What is live in the code today — all unit-tested, none wired into the playable run yet: the scroll stack (`RunModifiers` + the 18-scroll catalogue, 23 kinds), the modifier seams in `DamageModel.hit`/`crit_multiplier` and `Ability.apply_modifiers`/`area()`/`cadence()`, `MeleeArc`, `Blessing`, `Aura`, elite enemies (promotion, element resistance, status refusal), the fifteen-minute `Timeline` with `due_events` and `RUN_END = 900`, `Reliquary` (20 s hold), `ScrollPool` (tier/element/taken filters), `RunProfile` (HP, speed, gold, bulwark) and `RunHooks` (blink, last stand, echo).
 
-Use the [original handoff](HANDOFF.md) for the approved design history, tuning details and open design questions. The [approved design](docs/superpowers/specs/2026-11-16-horde-survival-design.md) §12 and the original handoff §8 record the owner's decision to ship the first playable solo and move live co-op to phase 2. The [implementation plan](docs/superpowers/plans/2026-11-16-vertical-slice.md) retains its earlier co-op wording and supplied the order and test contracts for Tasks 18–20. The original handoff status predates this work.
+The **playable** game is still the phase-1 solo slice: one wizard, an 84-metre grassy meadow, auto-casting Arcane Bolt, eight draftable imbues, level-up cards and up to 60 outlined enemies from three archetypes. Because Task 7 retired `SLICE_END`, the run clock now counts to 15:00 but nothing stops the player earlier — the run currently has no end until the boss work in Tasks 12 and 20.
+
+Work in `D:\Deepseek Workspaces\horde survival` on `milestone/fifteen-minute-run`. The Codex task opened in a separate empty directory at `C:\Users\Clintoris\Documents\ChatGPT\Horde Survival`. The Git repo and the Godot project are on D:.
+
+Use the [original handoff](HANDOFF.md) for the approved design history, tuning details and open design questions. The [approved design](docs/superpowers/specs/2026-11-16-horde-survival-design.md) §12 and the original handoff §8 record the owner's decision to ship the first playable solo and move live co-op to phase 2. The [original plan](docs/superpowers/plans/2026-11-16-vertical-slice.md) retains its earlier co-op wording and supplied the order and test contracts for Tasks 18–20; it is complete.
 
 ## Run and verify
 
