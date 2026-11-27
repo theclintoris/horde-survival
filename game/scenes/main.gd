@@ -215,6 +215,7 @@ func start_run(hero_id: String = "wizard") -> void:
 	hud = HUD_SCENE.instantiate()
 	add_child(hud)
 	hud.bind(clock, xp, player, build)
+	hud.ability_text = _ability_line()
 	hud.restart_requested.connect(_restart)
 	_sync_build_stats()
 
@@ -252,6 +253,11 @@ func _sync_abilities() -> void:
 	abilities = next
 	ability = abilities[0] if not abilities.is_empty() else null
 	kit_row = ClassKit.row(class_id, ability.definition.id) if ability != null else {}
+	# The HUD label follows the build, not the opener: a slot swapped by a card
+	# or a later ability added must refresh the line on the same sync. A run
+	# built before the HUD exists (start_run syncs first) simply skips this.
+	if is_instance_valid(hud):
+		hud.ability_text = _ability_line()
 
 ## The hud's one-line kit summary: display names and levels, in slot order.
 func _ability_line() -> String:
@@ -417,6 +423,9 @@ func _place_rune(def: AbilityDef, at: Vector3, damage := 0.0, level := 1) -> voi
 	rune.level = level
 	rune.position = at
 	add_child(rune)
+	# The rune's body is the ring it leaves on the ground; it is parented to the
+	# rune, so the ring sits at the cast position and dies with the effect.
+	rune.add_child(ActorVisual.make_ground_ring(rune.radius))
 	runes.append(rune)
 
 ## Runes tick on the same clamped step as auras. Damage goes through
@@ -439,6 +448,32 @@ func _tick_runes(step: float) -> void:
 		if rune.expired():
 			runes.remove_at(i)
 			rune.queue_free()
+
+## The run owns the numbers, the rig owns the shapes. The aura dome is sized to
+## the aura the hero is standing in and fades with that aura's clock; the
+## barrier shell shows exactly while a shield is left to spend.
+func _sync_effect_visuals() -> void:
+	# A run torn down outside the scene tree never ran the hero's `_ready`, so
+	# there is no rig to draw on and nothing to do.
+	if player == null or player.rig == null:
+		return
+	var radius := 0.0
+	var fraction := 0.0
+	for id in auras:
+		var aura: Dictionary = auras[id]
+		var life := float(aura.get("time_left", 0.0))
+		if life <= 0.0:
+			continue
+		var center: Vector3 = aura.get("center", Vector3.ZERO)
+		if Torus.wrap_point(player.position - center).length() > float(aura.get("radius", 0.0)):
+			continue
+		var def: AbilityDef = aura.get("def")
+		var total := float(def.duration) if def != null else 1.0
+		if float(aura.get("radius", 0.0)) > radius:
+			radius = float(aura.get("radius", 0.0))
+			fraction = clampf(life / maxf(total, 0.001), 0.0, 1.0)
+	player.rig.set_aura(radius, fraction)
+	player.rig.set_barrier(player.shield > 0.0)
 
 ## Incoming damage is reduced by every live aura the hero stands in, clamped so
 ## overlapping ground can never make the hero untouchable.
@@ -736,6 +771,7 @@ func tick(delta: float) -> void:
 	# them exactly one pulse, never a burst of catch-up healing or damage.
 	_tick_auras(step)
 	_tick_runes(step)
+	_sync_effect_visuals()
 	if player.is_inside_tree():
 		rig.global_position = player.global_position
 		if not _rig_attached:

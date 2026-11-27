@@ -19,6 +19,10 @@ var clock: RunClock
 var xp: XpPool
 var player: Wizard
 var build: BuildState
+## The build's whole equipped list, pushed by `Main._sync_abilities()` whenever
+## the kit changes. Empty means no build has been synced yet, and the label
+## falls back to the opener the HUD always used to print.
+var ability_text := ""
 var boss_name := ""
 var _arrow: Polygon2D = null
 var _arrow_label: Label = null
@@ -37,7 +41,12 @@ func _process(_delta: float) -> void:
 	clock_label.text = "%d:%02d" % [floori(seconds / 60.0), seconds % 60]
 	level_label.text = "Level %d" % xp.level
 	var element := "" if build.imbue.is_empty() else "  /  " + build.imbue
-	ability_label.text = "Arcane Bolt %d%s" % [build.ability_level, element]
+	# A synced build prints its own list; an unsynced one falls back to the
+	# opener, which is what a HUD driven without `Main` (a test) sees.
+	if ability_text != "":
+		ability_label.text = ability_text
+	else:
+		ability_label.text = "Arcane Bolt %d%s" % [build.ability_level, element]
 	health_bar.max_value = player.max_health
 	health_bar.value = player.health
 	health_value.text = "HP  %d / %d" % [ceili(player.health), ceili(player.max_health)]

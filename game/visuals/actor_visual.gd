@@ -8,6 +8,16 @@ static var _surface: ShaderMaterial
 static var _outline: ShaderMaterial
 static var _shadow_material: ShaderMaterial
 static var _shadow_mesh: QuadMesh
+static var _dome_mesh: SphereMesh
+static var _shell_mesh: SphereMesh
+static var _aura_surface: StandardMaterial3D
+static var _barrier_surface: StandardMaterial3D
+static var _ring_surface: StandardMaterial3D
+
+## The colour the cleric's ground effects read as: green for what heals, gold
+## for what protects.
+const AURA_TINT := Color(0.42, 1.0, 0.62, 0.22)
+const BARRIER_TINT := Color(1.0, 0.86, 0.45, 0.30)
 
 var model := Model.WIZARD
 var _parts: Dictionary = {}
@@ -23,6 +33,8 @@ var _leg_left: Node3D
 var _leg_right: Node3D
 var _tail: Node3D
 var _pose_root: Node3D
+var _aura_dome: MeshInstance3D
+var _barrier_shell: MeshInstance3D
 
 func _ready() -> void:
 	_prepare_materials()
@@ -72,6 +84,26 @@ func _ready() -> void:
 		Model.BRIAR_GUARD:
 			shadow.scale = Vector3(1.56, 1.26, 1.0)
 	add_child(shadow)
+
+	# The cleric's two ground effects are primitives, not shaders: a flattened
+	# hemisphere for the aura and a thin shell for the barrier. Both are hidden
+	# until the run says otherwise, so a plain actor pays two hidden nodes.
+	_prepare_effects()
+	_aura_dome = MeshInstance3D.new()
+	_aura_dome.name = "AuraDome"
+	_aura_dome.mesh = _dome_mesh
+	_aura_dome.material_override = _aura_surface
+	_aura_dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_aura_dome.visible = false
+	add_child(_aura_dome)
+	_barrier_shell = MeshInstance3D.new()
+	_barrier_shell.name = "BarrierShell"
+	_barrier_shell.mesh = _shell_mesh
+	_barrier_shell.material_override = _barrier_surface
+	_barrier_shell.position = Vector3(0.0, 0.9, 0.0)
+	_barrier_shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_barrier_shell.visible = false
+	add_child(_barrier_shell)
 
 func pose(heading: Vector3, speed: float, delta: float, attack: float) -> void:
 	if _pose_root == null:
@@ -125,6 +157,76 @@ func set_hit_flash(value: float) -> void:
 	_flash = value
 	for part: MeshInstance3D in _parts.values():
 		part.set_instance_shader_parameter("hit_flash", value)
+
+## Shows the aura's circle around the actor it is healing. The dome is parented
+## to the rig, so it follows the hero; `fraction` is the aura's remaining life
+## and thins the dome out as the clock empties. A zero radius hides it.
+func set_aura(radius: float, fraction: float) -> void:
+	if _aura_dome == null:
+		return
+	var alive := radius > 0.0 and fraction > 0.0
+	_aura_dome.visible = alive
+	if not alive:
+		return
+	_aura_dome.scale = Vector3(radius * 2.0, maxf(radius * 0.7, 0.05), radius * 2.0)
+	# The mesh is a unit sphere centred on its parent; lift it by half its height
+	# so the dome sits on the floor instead of sinking into it.
+	_aura_dome.position.y = _aura_dome.scale.y * 0.5
+	_aura_dome.transparency = clampf(1.0 - fraction, 0.0, 1.0)
+
+## The barrier is a translucent shell around the body: while it is visible the
+## hero still has shield to spend, and it drops the moment the shield is gone.
+func set_barrier(on: bool) -> void:
+	if _barrier_shell != null:
+		_barrier_shell.visible = on
+
+## A thin ring for a ground effect, flat in XZ and sized to the effect's radius.
+## `Main` parents one to each rune; the rune's own lifetime frees the ring.
+static func make_ground_ring(radius: float) -> MeshInstance3D:
+	var ring := MeshInstance3D.new()
+	ring.name = "Ring"
+	var mesh := TorusMesh.new()
+	mesh.inner_radius = maxf(radius - 0.09, 0.01)
+	mesh.outer_radius = maxf(radius, mesh.inner_radius + 0.01)
+	mesh.rings = 32
+	mesh.ring_segments = 6
+	ring.mesh = mesh
+	ring.material_override = _ring_material()
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ring.position.y = 0.03
+	return ring
+
+## The effect meshes and their flat unshaded materials are shared by every rig:
+## a rig only ever needs the two shapes, and the fade is a per-instance
+## `transparency`, so no actor gets a material of its own.
+static func _prepare_effects() -> void:
+	if _dome_mesh != null:
+		return
+	_dome_mesh = SphereMesh.new()
+	_dome_mesh.radius = 0.5
+	_dome_mesh.height = 1.0
+	_dome_mesh.radial_segments = 24
+	_dome_mesh.rings = 8
+	_shell_mesh = SphereMesh.new()
+	_shell_mesh.radius = 0.72
+	_shell_mesh.height = 1.72
+	_shell_mesh.radial_segments = 16
+	_shell_mesh.rings = 8
+	_aura_surface = _glass(AURA_TINT)
+	_barrier_surface = _glass(BARRIER_TINT)
+
+static func _glass(tint: Color) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	material.albedo_color = tint
+	return material
+
+static func _ring_material() -> StandardMaterial3D:
+	if _ring_surface == null:
+		_ring_surface = _glass(Color(1.0, 0.8, 0.45, 0.6))
+	return _ring_surface
 
 static func _prepare_materials() -> void:
 	if _surface != null:
