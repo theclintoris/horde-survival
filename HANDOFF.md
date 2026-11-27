@@ -2200,6 +2200,11 @@ The owner's `~/.dsh/AGENTS.md` mandates the Superpowers skill collection. The ac
 
 ## Cleric sustain (decided 2026-11-27, owner)
 
+- **No self-heal from his own spells while allies are present.** Mend, Absolution and
+  every targeted heal skip the cleric when anyone else is in the party.
+- **Solo fallback (owner, m07192): a targeted heal heals him at 50% when he is alone.**
+  The solo slice has one body, so without this the cleric's two heal buttons would do
+  nothing at all. Co-op keeps the full restriction.
 - **No self-heal from his own spells.** Mend, Absolution and every heal that targets
   a body other than himself skip the cleric. The one exception is standing inside his
   own aura (Hymn of Renewal, Sanctuary), which is the reward for holding ground.
