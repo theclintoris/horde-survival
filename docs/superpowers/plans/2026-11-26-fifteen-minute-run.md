@@ -1648,18 +1648,107 @@ Also: `Main.new()` in the tests is never added to the tree, so `_ready` does not
 ### Task 20: The cleric fights — cleave, Zeal, auras
 
 **Files:**
-- Modify: `game/scenes/main.gd`, `game/scenes/combat_wiring.gd`, `game/ability/ability.gd`, `game/ui/hud.gd`
+- Modify: `game/scenes/combat_wiring.gd`
 - Test: `game/tests/test_cleric_combat.gd`
 
 **Interfaces:**
-- Consumes: `MeleeArc.hits`, `Blessing.apply`, `Aura.tick`, `Healing.amount`.
-- Produces: `CombatWiring.resolve_weapon(ability: Ability, enemies: Array, mods: RunModifiers) -> Array` returning the enemies hit; `Main.tick_auras(delta)` and `Main.tick_blessings(delta)`.
+- Produces: `CombatWiring.resolve_weapon(ability: Ability, enemies: Array, mods: RunModifiers, from: Vector3, facing: Vector3) -> Array` — the enemies the swing hit, in arc order. It uses `MeleeArc.hits(from, facing, ability.area(), ability.definition.arc_degrees, enemies)` to pick targets, then calls `resolve_hit(enemy, ability.last_damage * mods.mult("damage_mult"), "", "hit")` on each.
+- The `damage_mult` multiplier is the one `Blessing.mods()` exposes, so an active Zeal raises the swing's damage (`0.30` on the mace → ×1.30). `Blessing` and `Aura` already exist (Tasks 4 and 5); this task only wires the mace path and proves the three pieces compose.
+- Wiring the mace into `Main.tick` (choosing `resolve_weapon` when `ability.emitter_kind() == "weapon"` instead of emitting a projectile) is explicitly **Task 22's** job; this task ships the functions and proves them.
 
-- [ ] **Step 1: Write the failing test** — a mace swing inside its arc damages three enemies and none behind it; Zeal raises `Blessing.mods().mult("damage_mult")` above 1.0 and expires; an aura heals the caster inside its radius and not outside; the HUD shows the active blessing count.
-- [ ] **Step 2: Run it and watch it fail.**
-- [ ] **Step 3: Implement** the three wirings; the cleric's damage path multiplies mace damage by `Zeal`'s modifier.
+**Test — `game/tests/test_cleric_combat.gd`** (four functions; 213 + 4 = 217):
+
+```gdscript
+extends TestCase
+
+func _enemy(at: Vector3) -> Enemy:
+	var foe := Enemy.new()
+	foe.position = at
+	return foe
+
+func _mace() -> Ability:
+	var def := AbilityDef.new()
+	def.emitter = "weapon"
+	def.base_1 = 9.0
+	def.area = 2.6
+	def.arc_degrees = 110.0
+	var ability := Ability.new()
+	ability.definition = def
+	ability.last_damage = 20.0
+	return ability
+
+func test_the_swing_hits_only_what_is_in_front() -> void:
+	var ability := _mace()
+	var front := _enemy(Vector3(0.0, 0.0, -2.0))
+	var left := _enemy(Vector3(-1.5, 0.0, -1.5))
+	var right := _enemy(Vector3(1.5, 0.0, -1.5))
+	var behind := _enemy(Vector3(0.0, 0.0, 2.0))
+	var hit: Array = CombatWiring.resolve_weapon(ability, [front, left, right, behind],
+		RunModifiers.new(), Vector3.ZERO, Vector3(0.0, 0.0, -1.0))
+	assert_eq(hit.size(), 3, "three in the arc")
+	assert_almost_eq(front.health, front.max_health - 20.0, 0.001, "full damage")
+	assert_almost_eq(behind.health, behind.max_health, 0.001, "nothing behind")
+	for foe in [front, left, right, behind]:
+		foe.free()
+
+func test_zeal_raises_the_swing_damage() -> void:
+	var mods := RunModifiers.new()
+	mods.add_entry("damage_mult", 0.30)
+	var ability := _mace()
+	var foe := _enemy(Vector3(0.0, 0.0, -2.0))
+	CombatWiring.resolve_weapon(ability, [foe], mods, Vector3.ZERO, Vector3(0.0, 0.0, -1.0))
+	assert_almost_eq(foe.health, foe.max_health - 26.0, 0.001, "20 x 1.30")
+	foe.free()
+
+func test_the_blessing_expires() -> void:
+	var blessing := Blessing.new()
+	blessing.apply("zeal", 6.0, [{"kind": "damage_mult", "value": 0.30}])
+	assert_almost_eq(blessing.mods().mult("damage_mult"), 1.30, 0.001, "active")
+	blessing.tick(5.9)
+	assert_almost_eq(blessing.mods().mult("damage_mult"), 1.30, 0.001, "still active")
+	blessing.tick(0.2)
+	assert_almost_eq(blessing.mods().mult("damage_mult"), 1.0, 0.001, "expired")
+	assert_true(not blessing.has("zeal"), "forgotten")
+
+func test_the_aura_heals_inside_and_not_outside() -> void:
+	var aura := Aura.new()
+	aura.configure(6.0, 1.0)
+	var inside := Node3D.new()
+	inside.position = Vector3(3.0, 0.0, 0.0)
+	var outside := Node3D.new()
+	outside.position = Vector3(7.0, 0.0, 0.0)
+	var found: Array = aura.tick(1.0, Vector3.ZERO, [inside, outside])
+	assert_eq(found.size(), 1, "one target inside")
+	assert_true(found[0] == inside, "the one inside")
+	assert_almost_eq(Healing.amount(4.0, 1.0, 60.0), 4.0, 0.001, "a hymn pulse")
+	inside.free()
+	outside.free()
+```
+
+- [ ] **Step 1: Write the failing test** — as above; fails on the missing `resolve_weapon`.
+- [ ] **Step 2: Run and watch it fail.**
+- [ ] **Step 3: Implement** `resolve_weapon` in `game/scenes/combat_wiring.gd`:
+
+```gdscript
+static func resolve_weapon(ability: Ability, enemies: Array, mods: RunModifiers,
+		from: Vector3, facing: Vector3) -> Array:
+	var hit: Array = []
+	if ability == null or ability.definition == null:
+		return hit
+	var damage := ability.last_damage * (mods.mult("damage_mult") if mods != null else 1.0)
+	var targets: Array = MeleeArc.hits(from, facing, ability.area(),
+		ability.definition.arc_degrees, enemies)
+	for target in targets:
+		var foe := target as Enemy
+		if foe == null:
+			continue
+		resolve_hit(foe, damage, "", "hit")
+		hit.append(foe)
+	return hit
+```
+
 - [ ] **Step 4: Suite** — `TESTS 217 passed 0 failed`.
-- [ ] **Step 5: Commit** — `git commit -m "feat: give the cleric cleave, zeal and auras in combat"`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: give the cleric cleave, zeal and auras in combat"`
 
 ---
 
