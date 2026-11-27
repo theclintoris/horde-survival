@@ -830,13 +830,94 @@ func test_the_hud_reports_the_boss_fraction() -> void:
 
 **Interfaces:**
 - Produces: `BuildState.abilities: Array` of `{"ability_id": String, "level": int, "imbue": String, "second_imbue": String}`; `func slot_of(id: String) -> int`; `func level_of(id: String) -> int`; `func is_full() -> bool`; `func add_ability(id: String) -> int`; `func finalise() -> void`; `var finalised := false`.
-- Keeps `ability_level` as a compatibility property returning slot 1's level so existing card code keeps working.
+- `add_ability` returns the slot index it landed in, the existing index when the id is already held, and `-1` when all four slots are taken (replacement is Task 15).
+- `ability_level` stops being a plain field and becomes a property whose getter and setter touch `abilities[0]["level"]`, so `game/scenes/main.gd:93`, `game/ui/hud.gd:38` and `game/tests/test_build_state.gd` keep working with no edits.
+- `imbue` stays the slot-1 imbue for this task; per-ability imbues in `abilities[i]` are used from Task 17.
 
-- [ ] **Step 1: Write the failing test** — a fresh state has one ability at level 1; adding three fills four and a fifth needs `replace`; `is_full()` flips at four; `level_of` is -1 for an unowned id; `finalise()` flips `finalised`; `ability_level` mirrors slot 1.
-- [ ] **Step 2: Run it and watch it fail.**
-- [ ] **Step 3: Implement** — slot 1 seeded by `add_ability("arcane_bolt")` in `_init`.
+**Test — `game/tests/test_build_slots.gd`** (eight functions; 171 + 8 = 179):
+
+```gdscript
+extends TestCase
+
+func test_a_fresh_build_holds_the_bolt() -> void:
+	var build := BuildState.new()
+	assert_eq(build.abilities.size(), 1, "one ability")
+	assert_eq(build.abilities[0]["ability_id"], "arcane_bolt", "the wizard opener")
+	assert_eq(build.ability_level, 1, "level one")
+	assert_eq(build.is_full(), false, "three slots still free")
+	assert_eq(build.finalised, false, "not finalised")
+
+func test_adding_three_fills_the_four_slots() -> void:
+	var build := BuildState.new()
+	assert_eq(build.add_ability("zap"), 1, "second slot")
+	assert_eq(build.add_ability("heal"), 2, "third slot")
+	assert_eq(build.add_ability("guard"), 3, "fourth slot")
+	assert_eq(build.abilities.size(), 4, "four held")
+	assert_eq(build.is_full(), true, "full")
+	assert_eq(build.as_context()["ability_count"], 4, "context count follows")
+
+func test_a_full_build_refuses_a_fifth() -> void:
+	var build := BuildState.new()
+	build.add_ability("zap")
+	build.add_ability("heal")
+	build.add_ability("guard")
+	assert_eq(build.add_ability("nova"), -1, "refused")
+	assert_eq(build.abilities.size(), 4, "still four")
+	assert_eq(build.level_of("nova"), -1, "not held")
+
+func test_adding_the_same_ability_twice_is_a_no_op() -> void:
+	var build := BuildState.new()
+	var first := build.add_ability("zap")
+	var again := build.add_ability("zap")
+	assert_eq(again, first, "same slot")
+	assert_eq(build.abilities.size(), 2, "no duplicate")
+
+func test_unowned_abilities_report_minus_one() -> void:
+	var build := BuildState.new()
+	assert_eq(build.slot_of("nope"), -1, "no slot")
+	assert_eq(build.level_of("nope"), -1, "no level")
+	assert_eq(build.slot_of("arcane_bolt"), 0, "the opener is slot zero")
+
+func test_finalise_sticks() -> void:
+	var build := BuildState.new()
+	build.finalise()
+	assert_eq(build.finalised, true, "finalised")
+
+func test_ability_level_is_slot_one() -> void:
+	var build := BuildState.new()
+	build.ability_level = 9
+	assert_eq(build.abilities[0]["level"], 9, "setter writes slot one")
+	assert_eq(build.ability_level, 9, "getter reads slot one")
+	build.add_ability("zap")
+	build.apply({"kind": "ability", "ability_id": "zap", "rarity": 1})
+	assert_eq(build.level_of("zap"), 1 + Rarity.ability_levels(1), "the named ability levels")
+	assert_eq(build.level_of("arcane_bolt"), 9, "slot one is untouched")
+
+func test_ability_levels_stop_at_fifteen() -> void:
+	var build := BuildState.new()
+	build.add_ability("zap")
+	build.apply({"kind": "ability", "ability_id": "zap", "new_level": 15})
+	assert_eq(build.level_of("zap"), 15, "set to the ceiling")
+	build.apply({"kind": "ability", "ability_id": "zap", "rarity": 4})
+	assert_eq(build.level_of("zap"), 15, "clamped")
+```
+
+- [ ] **Step 1: Write the failing test** — `game/tests/test_build_slots.gd` exactly as above. Nothing in `BuildState` exists yet, so it fails to load.
+- [ ] **Step 2: Run it and watch it fail** — `FAIL test_build_slots.gd failed to load` / `TESTS 171 passed 1 failed`.
+- [ ] **Step 3: Implement** — in `game/progress/build_state.gd`: `var abilities: Array = []`, `var finalised := false`, `func _init(): add_ability("arcane_bolt")`. Replace `var ability_level := 1` with the property:
+
+```gdscript
+var ability_level: int:
+	get:
+		return int(abilities[0]["level"]) if abilities.size() > 0 else 1
+	set(value):
+		if abilities.size() > 0:
+			abilities[0]["level"] = clampi(value, 1, 15)
+```
+
+`add_ability(id)` returns `slot_of(id)` when held, `-1` when `is_full()`, else appends `{"ability_id": id, "level": 1, "imbue": "", "second_imbue": ""}` and returns the new index. `slot_of`/`level_of` scan `abilities` and return `-1` when absent. `is_full()` is `abilities.size() >= slots`. The `apply` ability branch levels the card's own `ability_id` (default `"arcane_bolt"`), returns early when that id is not held, takes `new_level` when present and otherwise adds `Rarity.ability_levels(rarity)`, clamped to 15. The `imbue` branch also writes `abilities[0]["imbue"]`. `as_context()` keeps its keys and reports `ability_id` from `abilities[0]`, `ability_count = abilities.size()`, `ability_level` from the property, and adds `"abilities": abilities`.
 - [ ] **Step 4: Suite** — `TESTS 179 passed 0 failed`.
-- [ ] **Step 5: Commit** — `git commit -m "feat: track four ability slots in the build state"`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: track four ability slots in the build state"`
 
 ---
 
