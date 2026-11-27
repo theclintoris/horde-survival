@@ -24,12 +24,16 @@ var arena_limit := 0.0
 var statuses: Array[String] = []
 var facing := Vector3.BACK
 var rig: ActorVisual
+## The body this player wears. `Main._build_member` sets it from the class row
+## before the node enters the tree, because `_ready` is where the rig is built;
+## without it every class renders the wizard.
+var body_model := ActorVisual.Model.WIZARD
 var _cast_time := 0.0
 var _hurt_time := 0.0
 
 func _ready() -> void:
 	rig = ActorVisual.new()
-	rig.model = ActorVisual.Model.WIZARD
+	rig.model = body_model
 	add_child(rig)
 
 ## The meadow is flat, so a body belongs at y = 0. A collision resolve can push

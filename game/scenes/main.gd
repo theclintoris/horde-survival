@@ -359,9 +359,6 @@ func _on_summary(msg: Dictionary) -> void:
 func start_run(hero_id: String = "wizard") -> void:
 	if spawner != null:
 		return
-	if player != null and player.rig != null:
-		player.rig.set_model(ActorVisual.Model.CLERIC if hero_id == "cleric"
-			else ActorVisual.Model.WIZARD)
 	clock = RunClock.new()
 	xp = XpPool.new(SLICE_XP_SCALE)
 	gems = GemField.new()
@@ -478,6 +475,10 @@ func _build_member(id: int, member_class: String) -> PartyMember:
 			member.build.stats[stat] = meta.bonus(stat)
 		member.build.luck = int(member.build.stat_total("Luck"))
 	member.wizard = WIZARD_SCENE.instantiate()
+	# The class owns the silhouette, and the rig is built when the body enters the
+	# tree, so the model is chosen here rather than by a swap on a live body.
+	member.wizard.body_model = (ActorVisual.Model.CLERIC if member_class == "cleric"
+		else ActorVisual.Model.WIZARD)
 	# The torus does the bounding; a hard wall here would stop the lap short.
 	member.wizard.arena_limit = 1000000.0
 	return member
