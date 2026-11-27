@@ -215,7 +215,7 @@ func start_run(hero_id: String = "wizard") -> void:
 	hud = HUD_SCENE.instantiate()
 	add_child(hud)
 	hud.bind(clock, xp, player, build)
-	hud.ability_text = _ability_line()
+	_push_ability_line()
 	hud.restart_requested.connect(_restart)
 	_sync_build_stats()
 
@@ -254,18 +254,36 @@ func _sync_abilities() -> void:
 	ability = abilities[0] if not abilities.is_empty() else null
 	kit_row = ClassKit.row(class_id, ability.definition.id) if ability != null else {}
 	# The HUD label follows the build, not the opener: a slot swapped by a card
-	# or a later ability added must refresh the line on the same sync. A run
-	# built before the HUD exists (start_run syncs first) simply skips this.
+	# or a later ability added must refresh the line on the same sync.
+	_push_ability_line()
+
+## Pushes the equipped list to the hud when the run has one. A run built before
+## the hud exists (`start_run` syncs first) simply skips this.
+func _push_ability_line() -> void:
 	if is_instance_valid(hud):
 		hud.ability_text = _ability_line()
 
-## The hud's one-line kit summary: display names and levels, in slot order.
+## The hud's one-line kit summary: display names and levels, in slot order, with
+## the slot-0 imbues appended in the shape the old hardcoded label printed:
+## "Mace 1 · Mend 2  /  Fire", and "…  /  Fire / Light" once the level-15 second
+## imbue is there.
 func _ability_line() -> String:
 	var parts := PackedStringArray()
 	for who in abilities:
 		if who.definition != null:
 			parts.append("%s %d" % [who.definition.display_name, who.level])
-	return " · ".join(parts)
+	var line := " · ".join(parts)
+	var elements := PackedStringArray()
+	if build != null:
+		if build.imbue != "":
+			elements.append(build.imbue)
+		if not build.abilities.is_empty():
+			var second := str(build.abilities[0].get("second_imbue", ""))
+			if second != "":
+				elements.append(second)
+	if not elements.is_empty():
+		line += "  /  " + " / ".join(elements)
+	return line
 
 func apply_scroll(row: Dictionary) -> void:
 	scrolls.append(row)
@@ -859,6 +877,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			return
 		_debug_element_index = (_debug_element_index + 1) % elements.size()
 		build.imbue = elements[_debug_element_index]
+		# The cycle bypasses the deck, so the hud line has to be pushed here.
+		_push_ability_line()
 		get_viewport().set_input_as_handled()
 
 func kill_rate() -> float:
