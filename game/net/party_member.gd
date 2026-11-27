@@ -38,8 +38,11 @@ func is_out() -> bool:
 	return state == State.OUT
 
 ## Records one defeat. Only sets the fields; `Party.on_defeated` owns the
-## transition rules and the run-end check.
+## transition rules and the run-end check. An OUT player is left untouched so a
+## duplicate defeat cannot inflate the replicated `deaths` count.
 func down() -> void:
+	if state == State.OUT:
+		return
 	deaths += 1
 	if deaths >= MAX_DEATHS:
 		state = State.OUT

@@ -63,18 +63,19 @@ func nearest_living(at: Vector3) -> PartyMember:
 			best = candidate
 	return best
 
-## The only place death state changes. Returns "downed", "out" or "run_end";
-## the run-end check happens after the state change so the defeated player no
-## longer counts as living.
+## The only place death state changes. Returns "downed", "out" or "run_end", or
+## "" when no member has that id. The run-end check happens after the death
+## applies and before the "out" result, so the last living player's third death
+## ends the run instead of reporting a death nobody can revive.
 func on_defeated(id: int) -> String:
 	var target := member(id)
 	if target == null:
 		return ""
 	target.down()
-	if target.state == PartyMember.State.OUT:
-		return "out"
 	if alive_count() == 0:
 		return "run_end"
+	if target.state == PartyMember.State.OUT:
+		return "out"
 	return "downed"
 
 ## Ticks every downed player's revive. `radius_of` is a `Callable(PartyMember)
@@ -87,16 +88,17 @@ func tick_revives(delta: float, radius_of: Callable) -> Array:
 			continue
 		var downed_body := _body(downed)
 		if downed_body == null:
+			downed.revive_progress = 0.0
 			continue
 		var radius: float = radius_of.call(downed)
 		if not _has_living_helper(downed_body, radius):
 			downed.revive_progress = 0.0
 			continue
 		downed.revive_progress += delta
-		# Fifty 0.1 ticks sum to a hair under 5.0, so an exact `>=` would need a
-		# fifty-first tick; treat the accumulated value as reached within float
-		# tolerance instead.
-		if downed.revive_progress >= REVIVE_SECONDS or is_equal_approx(downed.revive_progress, REVIVE_SECONDS):
+		# Timers accumulate in floating point: fifty 0.1 ticks sum to a hair
+		# under 5.0, so reaching the target needs an explicit small epsilon
+		# rather than exact equality or `is_equal_approx`.
+		if downed.revive_progress >= REVIVE_SECONDS - 1e-4:
 			downed.revive()
 			revived.append(downed.id)
 	return revived
@@ -116,10 +118,11 @@ func _has_living_helper(downed_body: Node3D, radius: float) -> bool:
 	return false
 
 ## The scene node a member is measured from: their wizard, or the test-only
-## `meta` stand-in. Anything that is not a `Node3D` counts as no position.
+## `meta` stand-in. A freed instance is treated as no position, and so is
+## anything that is not a `Node3D`.
 func _body(candidate: PartyMember) -> Node3D:
-	if candidate.wizard != null:
+	if is_instance_valid(candidate.wizard):
 		return candidate.wizard
-	if candidate.meta is Node3D:
+	if is_instance_valid(candidate.meta) and candidate.meta is Node3D:
 		return candidate.meta as Node3D
 	return null
