@@ -653,16 +653,15 @@ func test_a_hold_restarts_from_zero_after_an_interrupt() -> void:
 - Consumes: `RunModifiers`.
 - Produces: `class_name RunProfile`; `func bind(base_hp: float, base_speed: float, mods: RunModifiers) -> void`; `func max_hp() -> float`; `func move_speed() -> float`; `func damage_taken(hp_fraction: float) -> float`; `func gold_multiplier() -> float`.
 
-- [ ] **Step 1: Write the failing test** — six tests in `game/tests/test_run_profile.gd`:
-  1. an empty stack returns the bases unchanged (`max_hp() == 110.0`, `move_speed() == 7.0`, `gold_multiplier() == 1.0`, `damage_taken(0.2) == 1.0`);
-  2. `glass_cannon` gives 0.8× max HP (`110.0` → `88.0`);
-  3. `hunger` gives 0.85× move speed (`7.0` → `5.95`);
-  4. `hunger` gives 1.5× gold via `mods.add_entry("gold_mult", 0.5)` (value 1.5);
-  5. `bulwark` returns 0.85 damage taken **at `hp_fraction == 0.49`** and 1.0 at `0.51`;
-  6. `bulwark` at exactly `0.5` returns **1.0** — the threshold is "strictly below half", and that boundary is the assertion that catches `<=`.
-  Build each stack with `RunModifiers.new()` and `add_entry(kind, value)` rather than loading the catalogue, so the test states its own inputs.
+- [ ] **Step 1: Write the failing test** — six tests in `game/tests/test_run_profile.gd`, all bound with `profile.bind(100.0, 5.0, mods)` (the wizard's shipped `BASE_HEALTH` and `SPEED` in `game/player/wizard.gd`):
+  1. an empty stack returns the bases unchanged (`max_hp() == 100.0`, `move_speed() == 5.0`, `gold_multiplier() == 1.0`, `damage_taken(0.2) == 1.0`);
+  2. `add_entry("damage_reduction_below_half", 0.15)` (Bulwark) → `damage_taken(0.49) == 0.85`, and `damage_taken(0.51) == 1.0`;
+  3. Bulwark at exactly `0.5` → **1.0** — "strictly below half", the assertion that catches `<=`;
+  4. `add_entry("gold_mult", 1.5)` (Hunger) → `gold_multiplier() == 1.5`;
+  5. `add("glass_cannon")` → `max_hp() == 80.0`, reading the row's `hp_mult` field of 0.8 through `value_of`;
+  6. two `add_entry("hp_mult", 0.8)` calls with no catalogue row → `max_hp() == 64.0`, proving the extra multipliers accumulate **multiplicatively** rather than being read once.
 - [ ] **Step 2: Run it and watch it fail.**
-- [ ] **Step 3: Implement** — `max_hp` multiplies the base by `mods.value_of("glass_cannon", "hp_mult", 1.0)`; `move_speed` multiplies by `mods.value_of("hunger", "speed_mult", 1.0)`; `gold_multiplier` returns `mods.mult("gold_mult")`; `damage_taken(hp_fraction)` returns `1.0 - 0.15` only while `hp_fraction < 0.5` and the stack holds `bulwark`, else `1.0`.
+- [ ] **Step 3: Implement** — `max_hp()` returns `base_hp * mods.value_of("glass_cannon", "hp_mult", 1.0) * mods.mult("hp_mult")`; `move_speed()` returns `base_speed * mods.value_of("hunger", "speed_mult", 1.0) * mods.mult("speed_mult")`; `gold_multiplier()` returns `mods.mult("gold_mult")`; `damage_taken(hp_fraction)` returns `clampf(1.0 - mods.add_total("damage_reduction_below_half"), 0.0, 1.0)` only while `hp_fraction < 0.5`, else `1.0`. Store the bases in `bind()`; a `RunProfile` used before `bind()` returns 0.0 from `max_hp()` and `move_speed()` and 1.0 from the other two (state this in the docstring rather than crashing).
 - [ ] **Step 4: Suite** — `TESTS 156 passed 0 failed`.
 - [ ] **Step 5: Commit** — `git commit -m "feat: derive player stats from the scroll stack"`.
 
