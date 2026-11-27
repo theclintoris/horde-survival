@@ -33,23 +33,51 @@ var boss: Dictionary = {}
 var paused := false
 
 var _missing_at: Dictionary = {}
+## Seconds of `interpolate` time each hidden enemy has already spent missing.
+## The wall clock alone cannot be advanced by a test, and the frame clock is the
+## one that actually runs while the guest is waiting for the next state.
+var _missing_for: Dictionary = {}
 var _remote_bodies: Dictionary = {}
 var _actor_root: Node3D = null
 
 func attach(main_node: Main, t: Transport) -> void:
 	main = main_node
 	transport = t
+	if main != null:
+		# `Main` drives the guest through this field: the remote tick calls
+		# `interpolate` and mirrors the snapshot clock only when it is set.
+		main.guest = self
+	if t != null and not t.received.is_connected(_on_received):
+		# `received` carries the sender as well as the bytes; the transport's
+		# signal arity is fixed, so the guest adapts to it instead of asking it
+		# to drop the peer id. `on_bytes` stays the public byte entry point.
+		t.received.connect(_on_received)
+	if main == null or main.party == null or main.party.members.is_empty():
+		return
+	if t == null:
+		local_id = main.party.members[0].id
+		return
+	# With a transport the provisional member (id 1) is only ours once the
+	# transport has handed out an id; until then `local_id` stays unknown.
+	_adopt_transport_id()
+
+## The host names every player, and the guest learns its own id only when the
+## transport connects. Adopt it then, and again if a state arrives after the
+## transport learned it, so no row is attributed to the wrong body.
+func _adopt_transport_id() -> void:
+	if transport == null or transport.local_id <= 0:
+		return
+	if local_id == transport.local_id:
+		return
 	if main == null or main.party == null or main.party.members.is_empty():
 		return
 	var mine: PartyMember = main.party.members[0]
-	local_id = mine.id
-	if t == null:
-		return
-	if t.local_id > 0:
-		mine.id = t.local_id
-		local_id = t.local_id
-	if not t.received.is_connected(on_bytes):
-		t.received.connect(on_bytes)
+	mine.id = transport.local_id
+	local_id = transport.local_id
+
+func _on_received(_peer_id: int, bytes: PackedByteArray) -> void:
+	_adopt_transport_id()
+	on_bytes(bytes)
 
 func on_bytes(bytes: PackedByteArray) -> void:
 	var decoded := CoopProtocol.decode(bytes)
@@ -64,14 +92,24 @@ func apply(state: Dictionary) -> void:
 	last_state = state
 	if main == null:
 		return
-	_apply_players(state.get("players", []))
-	_apply_enemies(state.get("enemies", []))
-	_apply_gems(state.get("gems", []))
+	# Every container is wire data: a malformed one must cost its own section,
+	# never the rest of the state or the frame.
+	var player_rows: Variant = state.get("players", [])
+	if player_rows is Array:
+		_apply_players(player_rows)
+	var enemy_rows: Variant = state.get("enemies", [])
+	if enemy_rows is Array:
+		_apply_enemies(enemy_rows)
+	var gem_rows: Variant = state.get("gems", [])
+	if gem_rows is Array:
+		_apply_gems(gem_rows)
 	var rune_rows: Variant = state.get("runes", [])
 	runes = rune_rows if rune_rows is Array else []
 	var boss_row: Variant = state.get("boss", {})
 	boss = boss_row if boss_row is Dictionary else {}
-	paused = bool(state.get("paused", false))
+	var paused_row: Variant = state.get("paused", false)
+	if paused_row is bool:
+		paused = paused_row
 	_expire_missing()
 
 ## The local body is corrected against the host; every other body takes the row
@@ -81,7 +119,28 @@ func _apply_players(rows: Array) -> void:
 	for row in rows:
 		if not row is Array or row.size() < 13:
 			continue
+		# Parse every field the row is used for before touching the party: a
+		# half-built member from a malformed row would be worse than no row.
+		if (
+			not _is_number(row[0])
+			or not _is_number(row[2])
+			or not _is_number(row[3])
+			or not _is_number(row[4])
+			or not _is_number(row[5])
+			or not _is_number(row[6])
+			or not _is_number(row[9])
+			or not _is_number(row[10])
+			or not _is_number(row[11])
+		):
+			continue
 		var id := int(row[0])
+		if id <= 0:
+			continue
+		# Before the transport tells us our id, the provisional local member
+		# still carries the host's id (1). That row belongs to the host; taking
+		# it as ours would drag the guest's own body to the host's position.
+		if local_id == 0 and not main.party.members.is_empty() and id == main.party.members[0].id:
+			continue
 		var member: PartyMember = main.party.member(id)
 		var fresh := member == null
 		if fresh:
@@ -118,12 +177,26 @@ func _apply_enemies(rows: Array) -> void:
 	for row in rows:
 		if not row is Array or row.size() < 7:
 			continue
+		if (
+			not _is_number(row[0])
+			or not _is_number(row[1])
+			or not _is_number(row[2])
+			or not _is_number(row[3])
+			or not _is_number(row[4])
+			or not (row[5] is bool)
+			or not _is_number(row[6])
+		):
+			continue
 		var id := int(row[0])
+		if id <= 0:
+			continue
 		seen[id] = true
 		_missing_at.erase(id)
+		_missing_for.erase(id)
 		var at := Vector3(float(row[2]), 0.0, float(row[3]))
-		var body: Node3D = actors.get(id)
-		if not is_instance_valid(body):
+		var body: Node3D = _live_body(actors.get(id))
+		if body == null:
+			actors.erase(id)
 			body = _make_actor(id, row)
 			if body == null:
 				continue
@@ -137,13 +210,14 @@ func _apply_enemies(rows: Array) -> void:
 	for id in actors.keys():
 		if seen.has(int(id)):
 			continue
-		var body: Node3D = actors[id]
-		if not is_instance_valid(body):
+		var body: Node3D = _live_body(actors[id])
+		if body == null:
 			actors.erase(id)
 			continue
 		body.visible = false
 		if not _missing_at.has(int(id)):
 			_missing_at[int(id)] = Time.get_ticks_msec()
+			_missing_for[int(id)] = 0.0
 
 func _make_actor(id: int, row: Array) -> Enemy:
 	var body := Main.ENEMY_SCENE.instantiate() as Enemy
@@ -178,6 +252,8 @@ func _apply_gems(rows: Array) -> void:
 	for row in rows:
 		if not row is Array or row.size() < 3:
 			continue
+		if not _is_number(row[0]) or not _is_number(row[1]) or not _is_number(row[2]):
+			continue
 		gems.append({
 			"position": Vector3(float(row[0]), 0.0, float(row[1])),
 			"value": float(row[2]),
@@ -188,17 +264,22 @@ func _apply_gems(rows: Array) -> void:
 ## exponential approach the latency budget wants: at twenty hertz a body crosses
 ## roughly a third of its remaining gap per state, so 100 ms reads as motion.
 func interpolate(delta: float) -> void:
+	if delta > 0.0:
+		for id in _missing_for.keys():
+			_missing_for[id] = float(_missing_for[id]) + delta
 	var weight := clampf(delta * POSE_RATE, 0.0, 1.0)
-	if weight <= 0.0:
-		return
-	for key in posers.keys():
-		var body := _posed_body(str(key))
-		if body == null or not body.visible:
-			continue
-		var pose: Dictionary = posers[key]
-		var to: Vector3 = pose.get("to", _place(body))
-		pose["at"] = float(pose.get("at", 0.0)) + delta
-		_set_place(body, _place(body).lerp(to, weight))
+	if weight > 0.0:
+		for key in posers.keys():
+			var body := _posed_body(str(key))
+			if body == null or not body.visible:
+				continue
+			var pose: Dictionary = posers[key]
+			var to: Vector3 = pose.get("to", _place(body))
+			pose["at"] = float(pose.get("at", 0.0)) + delta
+			_set_place(body, _place(body).lerp(to, weight))
+	# The frame clock is what expires a hidden enemy, so a body disappears even
+	# when no new state arrives to run the check.
+	_expire_missing()
 
 func correction_for(_id: int, local_position: Vector3, host_position: Vector3) -> Vector3:
 	var flat := Vector2(host_position.x - local_position.x, host_position.z - local_position.z)
@@ -207,12 +288,21 @@ func correction_for(_id: int, local_position: Vector3, host_position: Vector3) -
 func _posed_body(key: String) -> Node3D:
 	var id := int(key.substr(1))
 	if key.begins_with("e"):
-		var enemy: Node3D = actors.get(id)
-		return enemy if is_instance_valid(enemy) else null
+		return _live_body(actors.get(id))
 	if key.begins_with("p"):
-		var player: Node3D = _remote_bodies.get(id)
-		return player if is_instance_valid(player) else null
+		return _live_body(_remote_bodies.get(id))
 	return null
+
+## A dictionary lookup can return an object the rest of the game already freed.
+## Relying on the typed assignment to reject it raises instead of returning
+## null, so every wire-id lookup goes through this guard.
+func _live_body(value: Variant) -> Node3D:
+	if typeof(value) != TYPE_OBJECT or not is_instance_valid(value):
+		return null
+	return value if value is Node3D else null
+
+func _is_number(value: Variant) -> bool:
+	return typeof(value) == TYPE_INT or typeof(value) == TYPE_FLOAT
 
 func _remember_pose(key: String, body: Node3D, at: Vector3) -> void:
 	posers[key] = {"from": _place(body), "to": at, "at": 0.0}
@@ -229,11 +319,14 @@ func _set_place(body: Node3D, at: Vector3) -> void:
 func _expire_missing() -> void:
 	var now := float(Time.get_ticks_msec())
 	for id in _missing_at.keys():
-		if now - float(_missing_at[id]) < MISSING_SECONDS * 1000.0:
+		var by_wall := now - float(_missing_at[id]) >= MISSING_SECONDS * 1000.0
+		var by_frame := float(_missing_for.get(id, 0.0)) >= MISSING_SECONDS
+		if not by_wall and not by_frame:
 			continue
-		var body: Node3D = actors.get(id)
-		if is_instance_valid(body):
+		var body: Node3D = _live_body(actors.get(id))
+		if body != null:
 			body.queue_free()
 		actors.erase(id)
 		posers.erase("e%d" % int(id))
 		_missing_at.erase(id)
+		_missing_for.erase(id)

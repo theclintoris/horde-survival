@@ -1088,6 +1088,7 @@ func _remote_tick(delta: float) -> void:
 	player.move(movement, step)
 	if guest != null:
 		guest.interpolate(delta)
+		_apply_remote_clock()
 	if player.is_inside_tree():
 		rig.global_position = player.global_position
 		if not _rig_attached:
@@ -1098,6 +1099,17 @@ func _remote_tick(delta: float) -> void:
 		world.update(player.position)
 	if field != null:
 		field.position = Vector3(player.position.x, 0.0, player.position.z)
+
+## The host owns the run clock; the guest only mirrors the newest snapshot. The
+## HUD reads `clock` in `_process`, so this updates it on the tick that also
+## catches the bodies up, before the next HUD frame renders.
+func _apply_remote_clock() -> void:
+	if guest.last_state.is_empty():
+		return
+	var tick_row: Variant = guest.last_state.get("tick", 0.0)
+	if tick_row is int or tick_row is float:
+		clock.time = clampf(float(tick_row), 0.0, RunClock.RUN_LENGTH)
+	clock.paused = guest.paused
 
 ## Folds the player and everything else into the torus together, so the lap
 ## looks like walking and never like teleporting: every position moves by the
