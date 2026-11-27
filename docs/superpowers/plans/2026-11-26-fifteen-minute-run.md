@@ -2015,6 +2015,65 @@ func test_finishing_banks_the_gold_it_earned() -> void:
 
 ---
 
+### Task 23b: Dispatch on the emitter kind
+
+Task 23 loaded the cleric's weapon definition but nothing consumed it: `Ability.tick` emits `cast_fired` and `Main.cast_at` always makes a projectile, so a cleric run still throws a bolt. This task closes that, and stops the suite touching the player's real gold profile.
+
+**Files:**
+- Modify: `game/scenes/main.gd`, `game/tests/test_run_wiring.gd`, `game/tests/test_slice_flow.gd`, `game/tests/test_kill_grants_xp.gd`
+- Test: the three modified files
+
+**Interfaces:**
+- Produces on `Main`: `var kit_row := {}` (the raw JSON row for the ability in slot 1, from `ClassKit.row`), `func resolve_cast(origin: Vector3, target: Vector3, damage: float) -> void`, and `func blessing_entries(row: Dictionary) -> Array`.
+- `ability.cast_fired` connects to `resolve_cast` instead of `cast_at`. `resolve_cast` dispatches on `ability.emitter_kind()`: `"weapon"` swings through `CombatWiring.resolve_weapon` and spawns no projectile; `"blessing"` applies `blessing.apply(id, duration, blessing_entries(kit_row))`; anything else calls the existing `cast_at`.
+- `blessing_entries(row)` maps the kit's own keys: `damage_bonus` → `{"kind": "damage_mult", "value": 1.0 + bonus}` (`RunModifiers.mult` starts at 1.0, so a +30% blessing is `1.30`, never `0.30` — D66), `cast_speed_bonus` → `{"kind": "cast_speed_mult", "value": 1.0 + bonus}`, `speed_bonus` → `{"kind": "speed_mult", "value": 1.0 + bonus}`, `dodge_bonus` → `{"kind": "dodge_add", "value": bonus}`.
+- `Main.tick` also ticks `blessing` so a buff expires, and re-applies `ability.apply_modifiers(blessing.mods())` merge only through `mods` (the run stack stays the scroll stack; blessings are read by their own `mods()`).
+
+- [ ] **Step 1: Write the failing test** — appended to `game/tests/test_run_wiring.gd`:
+
+```gdscript
+func test_the_mace_swing_hits_without_a_projectile() -> void:
+	var main := Main.new()
+	main.profile_path = "user://test_meta_run_wiring.json"
+	main.start_run("cleric")
+	var foe := Enemy.new()
+	foe.position = Vector3(0.0, 0.0, -1.5)
+	main.spawner.add_child(foe)
+	var before := foe.health
+	main.resolve_cast(Vector3.ZERO, Vector3(0.0, 0.0, -1.5), 12.0)
+	assert_almost_eq(foe.health, before - 12.0, 0.001, "the mace lands")
+	var projectiles := 0
+	for child in main.get_children():
+		if child is Projectile:
+			projectiles += 1
+	assert_eq(projectiles, 0, "a weapon never spawns a projectile")
+	main.free()
+
+func test_zeal_blesses_until_its_duration_runs_out() -> void:
+	var main := Main.new()
+	main.profile_path = "user://test_meta_run_wiring.json"
+	main.start_run("cleric")
+	main.kit_row = ClassKit.row("cleric", "zeal")
+	main.resolve_cast(Vector3.ZERO, Vector3(0.0, 0.0, -1.0), 1.0)
+	assert_true(main.blessing.has("zeal"), "zeal is live")
+	assert_almost_eq(main.blessing.mods().mult("damage_mult"), 1.30, 0.001, "a +30% blessing is 1.30, not 0.30")
+	main.blessing.tick(6.1)
+	assert_true(not main.blessing.has("zeal"), "and it expires")
+	main.free()
+```
+
+Two existing tests must stop writing the player's real profile, because `_finish` now banks gold: in `game/tests/test_slice_flow.gd` and `game/tests/test_kill_grants_xp.gd`, set `main.profile_path = "user://test_meta_<file>.json"` immediately after `Main.new()` (and delete that file first), exactly as `game/tests/test_meta_progress.gd` already does for its own path.
+
+- [ ] **Step 2: Run and watch it fail** — `Cannot infer the type of "before" variable` is not the shape; the failure is `Invalid call. Nonexistent function 'resolve_cast' in base 'Node (main.gd)'` for both new methods, `TESTS 232 passed 2 failed`.
+
+- [ ] **Step 3: Implement** — `ClassKit.row` is already produced in Task 23; keep it. In `start_run`, set `kit_row = ClassKit.row(class_id, build.abilities[0]["ability_id"])` and connect `ability.cast_fired.connect(resolve_cast)`. Write `resolve_cast` and `blessing_entries` as specified. In `tick`, after `ability.tick(...)`, call `blessing.tick(delta)`.
+
+- [ ] **Step 4: Suite** — `TESTS 234 passed 0 failed`, empty stderr, and running the suite twice in a row leaves the player's `user://meta.json` byte-identical (prove it with a hash before and after).
+
+- [ ] **Step 5: Commit** — `git commit -m "feat: dispatch on the emitter kind and keep tests off the real profile"`
+
+---
+
 ### Task 24: The seeded end-to-end probe
 
 **Files:**
