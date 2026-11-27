@@ -1412,13 +1412,140 @@ Note `assert_eq` on arrays compares element-wise in this harness (Task 4 already
 - Test: `game/tests/test_class_registry.gd`
 
 **Interfaces:**
-- Produces: `class_name ClassRegistry`; `static func load_all(path: String) -> Dictionary`; `static func get_class_row(id: String) -> Dictionary`; `static func innate_bonus(row: Dictionary, level: int) -> Dictionary` (party-wide innate scaling 25% → 100% from level 1 → 20).
+- `class_name ClassRegistry extends RefCounted`. `static func load_all(path: String) -> Dictionary` parses the JSON **array** and returns `{id: row}`. `static func get_class_row(id: String) -> Dictionary` returns the last-loaded row for `id` or `{}`. `static func innate_bonus(row: Dictionary, level: int) -> Dictionary` returns the **slot-1 party innate** with its `value` scaled by `0.25 + 0.75 * clampf((level - 1) / 19.0, 0.0, 1.0)` — 25% of full strength at level 1, 100% at level 20 — plus the unscaled `"full"` value for the hover text.
+- Each row: `id`, `name`, `max_hp`, `armour`, `move_speed`, `cast_speed`, `class_damage`, `crit_chance`, `regen`, `innates` (exactly three, `slot` 1/2/3, each with `id`, `slot`, `kind`, `effect`, `value`, `label`, and `deferred` only where applicable).
+- Wizard: `max_hp 90`, `armour 0`, `move_speed 100`, `cast_speed 105`, `class_damage 105`, `crit_chance 5`, `regen 0.0`. Innates: `exp_gain_mult 0.20` (party), `cast_range_mult 1.25` (self affinity), `fifth_cast_bonus 0.60` (Arcane Recursion).
+- Cleric: `max_hp 110`, `armour 1`, `move_speed 95`, `cast_speed 100`, `class_damage 80`, `crit_chance 5`, `regen 0.3`. Innates: `pickup_radius_mult 1.30` (party), `heal_upgrade_mult 1.20` (self), `revive_speed_mult 0.75` with `"id": "martyr_grip"` and `"deferred": true` — the revive system it needs is out of this milestone.
 
-- [ ] **Step 1: Write the failing test** — `wizard` and `cleric` both load with `max_hp`, `armour`, `move_speed`, `cast_speed`, `crit_chance`, `regen`, `class_damage`, `innates` (three entries); cleric is `max_hp 110`, `class_damage 80`; the party innate at level 1 returns 25% of its full value and at level 20 returns 100%; a cleric's unique innate list has `martyr_grip` marked `"deferred": true`; wizard's has none deferred.
-- [ ] **Step 2: Run it and watch it fail.**
-- [ ] **Step 3: Implement** the registry and both class rows, values verbatim from `HANDOFF.md` §5.10.
+**Exact data — `game/classes/classes.json`:**
+
+```json
+[
+	{
+		"id": "wizard",
+		"name": "Wizard",
+		"max_hp": 90.0,
+		"armour": 0,
+		"move_speed": 100.0,
+		"cast_speed": 105.0,
+		"class_damage": 105.0,
+		"crit_chance": 5.0,
+		"regen": 0.0,
+		"innates": [
+			{"id": "wizard_party", "slot": 1, "kind": "party", "effect": "exp_gain_mult", "value": 0.20, "label": "+20% party Exp Gain"},
+			{"id": "wizard_affinity", "slot": 2, "kind": "self", "effect": "cast_range_mult", "value": 1.25, "label": "cast range x1.25"},
+			{"id": "wizard_arcane_recursion", "slot": 3, "kind": "unique", "effect": "fifth_cast_bonus", "value": 0.60, "label": "Arcane Recursion — every 5th cast of the same ability +60%"}
+		]
+	},
+	{
+		"id": "cleric",
+		"name": "Cleric",
+		"max_hp": 110.0,
+		"armour": 1,
+		"move_speed": 95.0,
+		"cast_speed": 100.0,
+		"class_damage": 80.0,
+		"crit_chance": 5.0,
+		"regen": 0.3,
+		"innates": [
+			{"id": "cleric_party", "slot": 1, "kind": "party", "effect": "pickup_radius_mult", "value": 1.30, "label": "Pickup x1.3 for the party"},
+			{"id": "cleric_affinity", "slot": 2, "kind": "self", "effect": "heal_upgrade_mult", "value": 1.20, "label": "healing and regen upgrades x1.2"},
+			{"id": "cleric_martyr", "slot": 3, "kind": "unique", "effect": "revive_speed_mult", "value": 0.75, "label": "Martyr's Grip — revives 25% faster", "deferred": true}
+		]
+	}
+]
+```
+
+**Test — `game/tests/test_class_registry.gd`** (four functions; 204 + 4 = 208):
+
+```gdscript
+extends TestCase
+
+func _rows() -> Dictionary:
+	return ClassRegistry.load_all("res://classes/classes.json")
+
+func test_both_launch_classes_load() -> void:
+	var rows := _rows()
+	assert_eq(rows.size(), 2, "wizard and cleric")
+	for id in ["wizard", "cleric"]:
+		assert_true(rows.has(id), id + " loads")
+		var row: Dictionary = rows[id]
+		for key in ["max_hp", "armour", "move_speed", "cast_speed", "class_damage", "crit_chance", "regen", "innates"]:
+			assert_true(row.has(key), id + " has " + key)
+		assert_eq((row["innates"] as Array).size(), 3, id + " has three innates")
+		assert_eq(str(row["innates"][0]["kind"]), "party", "the first innate is party-wide")
+		assert_eq(int(row["innates"][0]["slot"]), 1, "slot one")
+
+func test_the_cleric_is_tougher_and_weaker() -> void:
+	var rows := _rows()
+	assert_almost_eq(float(rows["cleric"]["max_hp"]), 110.0, 0.001, "cleric health")
+	assert_almost_eq(float(rows["cleric"]["class_damage"]), 80.0, 0.001, "cleric damage")
+	assert_almost_eq(float(rows["wizard"]["max_hp"]), 90.0, 0.001, "wizard health")
+	assert_almost_eq(float(rows["wizard"]["class_damage"]), 105.0, 0.001, "wizard damage")
+
+func test_the_party_innate_scales_with_character_level() -> void:
+	var wizard: Dictionary = get_class_row_for("wizard")
+	assert_almost_eq(float(ClassRegistry.innate_bonus(wizard, 1)["value"]), 0.05, 0.001, "25% of 0.20 at level one")
+	assert_almost_eq(float(ClassRegistry.innate_bonus(wizard, 20)["value"]), 0.20, 0.001, "full strength at twenty")
+	assert_eq(str(ClassRegistry.innate_bonus(wizard, 20)["effect"]), "exp_gain_mult", "the effect travels")
+
+func test_martyrs_grip_is_marked_deferred() -> void:
+	var cleric: Dictionary = get_class_row_for("cleric")
+	var deferred := 0
+	for innate in cleric["innates"]:
+		if bool(innate.get("deferred", false)):
+			deferred += 1
+			assert_eq(str(innate["id"]), "martyr_grip", "the revive innate waits")
+	assert_eq(deferred, 1, "exactly one deferred")
+	var wizard: Dictionary = get_class_row_for("wizard")
+	for innate in wizard["innates"]:
+		assert_eq(bool(innate.get("deferred", false)), false, "nothing deferred for the wizard")
+```
+
+`get_class_row_for(id)` in that test is a one-line helper: `return ClassRegistry.load_all("res://classes/classes.json")[id]` — declare it in the test file as `func get_class_row_for(id: String) -> Dictionary`.
+
+- [ ] **Step 1: Write the failing test** — as above; fails on the missing `ClassRegistry`.
+- [ ] **Step 2: Run and watch it fail.**
+- [ ] **Step 3: Implement** — `game/classes/class_registry.gd`:
+
+```gdscript
+extends RefCounted
+class_name ClassRegistry
+
+static var _rows: Dictionary = {}
+
+static func load_all(path: String) -> Dictionary:
+	var text := FileAccess.get_file_as_string(path)
+	var parsed = JSON.parse_string(text)
+	var rows := {}
+	if parsed is Array:
+		for row in parsed:
+			rows[str(row.get("id", ""))] = row
+	_rows = rows
+	return rows
+
+static func get_class_row(id: String) -> Dictionary:
+	return _rows.get(id, {}).duplicate(true)
+
+static func innate_bonus(row: Dictionary, level: int) -> Dictionary:
+	var party := {}
+	for innate in row.get("innates", []):
+		if int(innate.get("slot", 0)) == 1:
+			party = innate
+			break
+	if party.is_empty():
+		return {}
+	var factor := 0.25 + 0.75 * clampf((float(level) - 1.0) / 19.0, 0.0, 1.0)
+	var out := party.duplicate(true)
+	out["full"] = float(party.get("value", 0.0))
+	out["value"] = float(party.get("value", 0.0)) * factor
+	out["factor"] = factor
+	return out
+```
+
+and the JSON above. Test 3 calls `ClassRegistry.load_all(...)` first (via `get_class_row_for`), which populates `_rows`; test 4 does the same. `get_class_row` returns a copy so a caller cannot mutate the registry.
 - [ ] **Step 4: Suite** — `TESTS 208 passed 0 failed`.
-- [ ] **Step 5: Commit** — `git commit -m "feat: add the class registry with stat blocks and innates"`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: add the class registry with stat blocks and innates"`
 
 ---
 
