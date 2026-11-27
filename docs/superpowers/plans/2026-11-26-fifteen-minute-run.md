@@ -1913,7 +1913,101 @@ func test_a_purchase_deducts_the_row_cost() -> void:
 
 ---
 
-### Task 23: The seeded end-to-end probe
+### Task 23: Wire the run
+
+**Files:**
+- Create: `game/classes/class_kit.gd`, `game/tests/test_class_kit.gd`, `game/tests/test_run_wiring.gd`
+- Modify: `game/scenes/main.gd`, `game/run/timeline.json`
+- Test: the two new files
+
+**Interfaces:**
+- Produces `ClassKit.definition_for(class_id: String, ability_id: String) -> AbilityDef` and `ClassKit.row(class_id, ability_id) -> Dictionary`: reads `res://classes/<class_id>.json`, finds the row by `id`, and maps the JSON onto `AbilityDef` (`emitter`, `base` → `base_1`, `cooldown` → `cadence`, `radius` → `area`, `arc_degrees`, `display_name` → `display_name`, `id` → `id`). An unknown class, unknown id or unreadable file returns the `Arcane Bolt` defaults with `id = "arcane_bolt"` and `emitter = "projectile"`.
+- Produces on `Main`: `mods: RunModifiers`, `hooks: RunHooks`, `blessing: Blessing`, `events: Array`, `scrolls: Array`, `meta: MetaProgress`, `_minibosses: int`, `_boss_spawned: bool`, `_boss_killed: bool`; `func apply_scroll(row: Dictionary) -> void`; `func bank_gold() -> int`; `func due_events(from_s: float, to_s: float) -> Array`.
+- `timeline.json` gains the missing 9:00 scroll, so the table is `180, 300, 360, 540, 600, 720, 900`.
+
+The point of this task is that every system built in Tasks 1–22 is reachable from the run the player actually plays. Six behaviours, six tests, `TESTS 232 passed 0 failed`.
+
+- [ ] **Step 1: Write the failing test** — `game/tests/test_class_kit.gd`:
+
+```gdscript
+extends TestCase
+class_name TestClassKit
+
+func test_the_mace_row_becomes_a_weapon_definition() -> void:
+	var def := ClassKit.definition_for("cleric", "mace")
+	assert_eq(def.emitter, "weapon", "mace is a weapon")
+	assert_eq(def.id, "mace", "id travels")
+	assert_eq(def.display_name, "Mace", "name travels")
+	assert_almost_eq(def.base_1, 9.0, 0.001, "base travels")
+	assert_almost_eq(def.cadence, 1.1, 0.001, "cooldown becomes cadence")
+	assert_almost_eq(def.area, 2.6, 0.001, "radius becomes area")
+	assert_almost_eq(def.arc_degrees, 110.0, 0.001, "arc travels")
+
+func test_a_row_without_a_weapon_is_still_loaded() -> void:
+	var def := ClassKit.definition_for("cleric", "zeal")
+	assert_eq(def.emitter, "blessing", "zeal is a blessing")
+	assert_almost_eq(def.cadence, 12.0, 0.001, "the renewal timer becomes the cadence")
+
+func test_an_unknown_row_falls_back_to_the_opener() -> void:
+	var def := ClassKit.definition_for("cleric", "not_a_spell")
+	assert_eq(def.id, "arcane_bolt", "fallback id")
+	assert_eq(def.emitter, "projectile", "fallback emitter")
+```
+
+`game/tests/test_run_wiring.gd`:
+
+```gdscript
+extends TestCase
+class_name TestRunWiring
+
+func test_the_timeline_covers_every_scripted_moment() -> void:
+	var events := Timeline.load_events("res://run/timeline.json")
+	var ats := []
+	for event in events:
+		ats.append(int(event["at"]))
+	assert_eq(ats, [180, 300, 360, 540, 600, 720, 900], "four scrolls, two minibosses, the boss")
+	var kinds := []
+	for event in events:
+		kinds.append(str(event["kind"]))
+	assert_eq(kinds, ["scroll", "miniboss", "scroll", "scroll", "miniboss", "scroll", "boss"], "kinds in order")
+
+func test_a_scroll_lands_in_the_run_modifiers() -> void:
+	var main := Main.new()
+	main.start_run("wizard")
+	assert_eq(main.scrolls.size(), 0, "no scrolls yet")
+	main.apply_scroll({"id": "cinder_trail", "entries": [{"kind": "damage_mult", "value": 1.25}]})
+	assert_almost_eq(main.mods.mult("damage_mult"), 1.25, 0.001, "the scroll is live")
+	assert_eq(main.scrolls.size(), 1, "and recorded")
+	assert_almost_eq(main.mods.mult("damage_mult"), 1.25, 0.001, "applying again is the caller's job, not a stack")
+
+func test_finishing_banks_the_gold_it_earned() -> void:
+	var main := Main.new()
+	main.start_run("wizard")
+	main._kills = 10
+	main._minibosses = 1
+	main._boss_spawned = true
+	var banked := main.bank_gold()
+	assert_eq(banked, 410, "10 kills x bounty 1 + 250 + 150")
+	assert_eq(main.meta.gold, 410, "and it is recorded on the profile")
+```
+
+- [ ] **Step 2: Run and watch it fail** — `FAIL test_class_kit.gd failed to load`, `Identifier "ClassKit" not declared`.
+
+- [ ] **Step 3: Implement.**
+  - `ClassKit` — read the JSON with `FileAccess`, parse with `JSON.new().parse` (never `JSON.parse_string`: it prints `ERROR:` on garbage, which this project counts as a failure), find the row, and return `_def_from_row(row)`. Map only the fields the kits actually use; leave everything else at `AbilityDef`'s defaults.
+  - `main.gd` — in `start_run`, after `build` exists, build `mods = RunModifiers.new()`, `hooks = RunHooks.new(mods)`, `blessing = Blessing.new()`, `events = Timeline.load_events("res://run/timeline.json")`, `meta = MetaProgress.new()`, `meta.load_from(META_PATH)`, `scrolls = []`, and set `ability.definition = ClassKit.definition_for(class_id, build.abilities[0]["ability_id"])` in place of the constant `ABILITY_RESOURCE`.
+  - `apply_scroll(row)` appends the row and adds each entry through `mods.add_entry`, then re-applies `ability.apply_modifiers(mods)`.
+  - `bank_gold()` computes `meta.run_payout(_kills, 1.0 + build.stat_total("Bounty") / 100.0, _minibosses, _boss_spawned, _boss_killed)`, adds it to `meta.gold`, saves to the profile path, returns the payout. `_finish` calls it once.
+  - `due_events(from_s, to_s)` returns `Timeline.events_between(events, from_s, to_s)`; `tick` keeps the last time it fired at and dispatches `scroll` (open the reliquary offer) and `miniboss`/`boss` (summon) — the summoning body itself lands in the probe task, so that this task stays testable without an arena.
+  - `timeline.json` gains `{"at": 540.0, "kind": "scroll", "payload": {"tier": 1}}` after the 360 entry.
+
+- [ ] **Step 4: Suite** — `TESTS 232 passed 0 failed`.
+
+- [ ] **Step 5: Commit** — `git commit -m "feat: wire the run to the scrolls, timeline and gold"`
+
+---
+
+### Task 24: The seeded end-to-end probe
 
 **Files:**
 - Create: `game/tests/test_run_outcome.gd`, `game/run/tuning.json`
@@ -1931,7 +2025,7 @@ func test_a_purchase_deducts_the_row_cost() -> void:
 
 ---
 
-### Task 24: Record the milestone
+### Task 25: Record the milestone
 
 **Files:**
 - Modify: `HANDOFF.md`, `CODEX_HANDOFF.md`, `docs/testing-results.csv`, `docs/testing-progress.png`, `docs/superpowers/specs/2026-11-26-fifteen-minute-run-design.md`
