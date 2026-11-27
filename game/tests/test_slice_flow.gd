@@ -21,11 +21,11 @@ func test_run_finishes_at_five_minutes() -> void:
 	main.build.ability_level = 5
 	main.tick(0.016)
 	assert_eq(main.ability.level, 5, "the build is the source of truth for ability level")
-	main.clock.time = RunClock.SLICE_END - 0.05
+	main.clock.time = Timeline.RUN_END - 0.05
 	main.tick(0.10)
 	main.tick(0.10)
-	assert_eq(finished[0], 1, "run finished once")
-	assert_eq(main.clock.time, RunClock.SLICE_END, "the clock stays at 5:00")
+	assert_eq(finished[0], 1, "run finished once at 15:00")
+	assert_eq(main.clock.time, Timeline.RUN_END, "the clock stays at 15:00")
 	assert_eq(main.get_tree().paused, true, "the arena freezes")
 	main.get_tree().paused = false
 	main.free()

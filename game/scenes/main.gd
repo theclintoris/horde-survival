@@ -76,8 +76,8 @@ func tick(delta: float) -> void:
 	if _finished or clock.paused or player == null:
 		return
 	clock.advance(delta)
-	if clock.time >= RunClock.SLICE_END:
-		clock.time = RunClock.SLICE_END
+	if clock.time >= Timeline.RUN_END:
+		clock.time = Timeline.RUN_END
 		_finish(true)
 		return
 
