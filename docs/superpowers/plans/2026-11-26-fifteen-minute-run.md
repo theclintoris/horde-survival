@@ -467,20 +467,25 @@ func test_share_and_lethal_hit() -> void:
 
 **Files:**
 - Create: `game/run/timeline.gd`, `game/run/timeline.json`
-- Modify: `game/core/run_clock.gd`, `game/scenes/main.gd`
+- Modify: `game/core/run_clock.gd`, `game/scenes/main.gd`, `game/tests/test_slice_flow.gd`
 - Test: `game/tests/test_timeline.gd`
 
 **Interfaces:**
 - Produces: `class_name Timeline`; `static func load_events(path: String) -> Array`; `static func events_between(events: Array, from_s: float, to_s: float) -> Array`; `const RUN_END := 900.0`.
-- Event shape: `{"at": float, "kind": String, "payload": Dictionary}` with `kind ∈ {scroll, miniboss, boss, end}`.
-- `RunClock` gains `var events_fired: Array` and `func due_events(events: Array) -> Array` (events crossed since the last call).
+- Event shape: `{"at": float, "kind": String, "payload": Dictionary}` with `kind in {scroll, miniboss, boss}`.
+- `RunClock` keeps `advance()` **clamped to `MAX_STEP = 0.10`** (pinned by `game/tests/test_run_clock.gd`, which asserts `advance(2.0)` moves 0.10 — do not weaken it), keeps `var time`, and gains `var events_fired: Array` plus `func due_events(events: Array) -> Array` returning events crossed since the last call using `time`.
+- `RunClock.SLICE_END` is **deleted**; `main.gd` and `game/tests/test_slice_flow.gd` switch to `Timeline.RUN_END`.
 
-- [ ] **Step 1: Write the failing test** — five tests in `game/tests/test_timeline.gd`:
+- [ ] **Step 1: Write the failing test** — five tests in `game/tests/test_timeline.gd`. Because `advance` clamps, the tests step the clock through a helper; never call `advance(170.0)` expecting 170 s:
 
 ```gdscript
 extends TestCase
 
 const PATH := "res://run/timeline.json"
+
+func _run(clock: RunClock, seconds: float) -> void:
+	for i in int(round(seconds / RunClock.MAX_STEP)):
+		clock.advance(RunClock.MAX_STEP)
 
 func test_data_has_six_events() -> void:
 	var events := Timeline.load_events(PATH)
@@ -496,18 +501,18 @@ func test_data_has_six_events() -> void:
 func test_a_scroll_fires_once_at_three_minutes() -> void:
 	var clock := RunClock.new()
 	var events := Timeline.load_events(PATH)
-	clock.advance(170.0)
+	_run(clock, 170.0)
 	assert_eq(clock.due_events(events).size(), 0, "nothing yet")
-	clock.advance(10.0)
+	_run(clock, 10.0)
 	var due := clock.due_events(events)
 	assert_eq(due.size(), 1, "one event")
 	assert_eq(due[0]["kind"], "scroll", "the scroll")
 	assert_eq(clock.due_events(events).size(), 0, "never twice")
 
-func test_a_long_jump_returns_every_crossed_event_in_order() -> void:
+func test_every_crossed_event_is_returned_in_order() -> void:
 	var clock := RunClock.new()
 	var events := Timeline.load_events(PATH)
-	clock.advance(610.0)
+	_run(clock, 610.0)
 	var due := clock.due_events(events)
 	assert_eq(due.size(), 4, "180, 300, 360 and 600 all crossed")
 	assert_almost_eq(due[0]["at"], 180.0, 0.001, "first crossed")
@@ -516,11 +521,9 @@ func test_a_long_jump_returns_every_crossed_event_in_order() -> void:
 func test_the_clock_stops_at_the_run_end() -> void:
 	assert_almost_eq(Timeline.RUN_END, 900.0, 0.001, "fifteen minutes")
 	var clock := RunClock.new()
-	clock.advance(899.0)
-	assert_almost_eq(clock.elapsed, 899.0, 0.01, "before the end")
-	clock.advance(5.0)
-	assert_almost_eq(clock.elapsed, 900.0, 0.001, "clamped at the end")
-	assert_true(clock.finished, "the run is over")
+	clock.time = 899.95
+	clock.advance(0.10)
+	assert_almost_eq(clock.time, 900.0, 0.001, "clamped at the end")
 
 func test_events_between_is_half_open() -> void:
 	var events := Timeline.load_events(PATH)
@@ -528,8 +531,13 @@ func test_events_between_is_half_open() -> void:
 	assert_eq(Timeline.events_between(events, 0.0, 180.0).size(), 0, "excludes the upper bound")
 ```
 
-- [ ] **Step 2: Run it and watch it fail.**
-- [ ] **Step 3: Implement** — `game/run/timeline.json` holds the six events in `{"at", "kind", "payload"}` shape (`scroll` at 180/360/720 with `payload: {"tier": 1}`, `miniboss` at 300/600 with `payload: {"tier": 2}`, `boss` at 900 with `payload: {}`). `Timeline.load_events` reads it with `FileAccess` and sorts by `at`; `Timeline.events_between(events, from_s, to_s)` returns `from_s < at <= to_s` in order. `RunClock` gains `var events_fired: Array`, `func due_events(events: Array) -> Array` returning every event with `from < at <= elapsed` that is not already in `events_fired` (then recording it), `var finished: bool` set when `elapsed` reaches `RUN_END`, and `RUN_END` replaces `SLICE_END` in both `run_clock.gd` and `main.gd`.
+- [ ] **Step 2: Run it and watch it fail.** Expect a load failure (`Timeline` does not exist) and `TESTS 134 passed 1 failed`.
+- [ ] **Step 3: Implement.**
+  - `game/run/timeline.json`: the six events in `{"at", "kind", "payload"}` shape — `scroll` at 180/360/720 with `payload: {"tier": 1}`, `miniboss` at 300/600 with `payload: {"tier": 2}`, `boss` at 900 with `payload: {}`.
+  - `game/run/timeline.gd`: `class_name Timeline`; `const RUN_END := 900.0`; `load_events` reads the file with `FileAccess`, parses with `JSON`, and returns an `Array` sorted by `at`; `events_between(events, from_s, to_s)` returns `from_s < at <= to_s` in order.
+  - `game/core/run_clock.gd`: delete `SLICE_END`, add `var events_fired: Array`, and `func due_events(events: Array) -> Array` which collects every event with `event["at"] <= time` that is not already recorded in `events_fired`, appends each to `events_fired`, and returns them in order.
+  - `game/scenes/main.gd:79-80`: replace `RunClock.SLICE_END` with `Timeline.RUN_END` (both the comparison and the clamp). Nothing else in `main.gd` changes.
+  - `game/tests/test_slice_flow.gd:24-28`: replace `RunClock.SLICE_END` with `Timeline.RUN_END` and reword the two assertion messages from "5:00" to "15:00". These are edits to two existing tests, **not new tests**, so the count is unchanged.
 - [ ] **Step 4: Suite** — `TESTS 139 passed 0 failed`.
 - [ ] **Step 5: Commit** — `git commit -m "feat: add the fifteen-minute timeline"`.
 
