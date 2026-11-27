@@ -18,6 +18,11 @@ func remove_player(id: int) -> void:
 	players.erase(id)
 	picks.erase(id)
 
+## Whether a vote is still collecting picks. `resolved()` is also true when no
+## vote was ever opened, so a caller that must not act twice checks this first.
+func is_pending() -> bool:
+	return _pending
+
 func begin(_offers_by_player: Dictionary) -> void:
 	picks.clear()
 	for id in players:

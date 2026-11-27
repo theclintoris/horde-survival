@@ -6,6 +6,13 @@ func _model() -> CardScreenModel:
 	model.open(offers, {"ability_level": 3, "ability_count": 1, "slots": 4})
 	return model
 
+func test_the_default_timeout_is_exactly_twenty_seconds() -> void:
+	# `open` owns the default; a drifting constant would change both the countdown
+	# and the real deadline without any other test noticing.
+	var model := CardScreenModel.new()
+	model.open([], {})
+	assert_eq(model.seconds_left, 20.0, "the default is exactly 20.0 s")
+
 func test_choose_resolves_once() -> void:
 	# The screen must render the offers and wire them. A bind that draws
 	# nothing still auto-picks after 20 s, so every model assertion below would
