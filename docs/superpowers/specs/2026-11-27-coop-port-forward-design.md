@@ -90,16 +90,19 @@ The guest never runs `Spawner`, `GemField`, `Ability.tick`, `DraftActions` or th
 
 ### Wire format
 
-Two message kinds, both on the existing ENet channel, both prefixed by `Snapshot.encode`'s dictionary:
+Every message is a dictionary through `Snapshot.encode`/`Snapshot.decode`, and **every message carries `tick`** — the host's run clock at send time. `Snapshot.decode` refuses a frame without a numeric `tick`, so the rule applies to the six non-state kinds too; it also gives both sides a common clock for ordering and debugging.
 
 ```gdscript
 # host -> guest, 20 Hz
 {"kind": "state", "tick": 123.4, "players": [...], "enemies": [...],
- "gems": [...], "runes": [...], "boss": {...}, "events": [...]}
+ "gems": [...], "runes": [...], "boss": {...}, "events": [...],
+ "paused": false, "reason": ""}
 
 # guest -> host, 20 Hz (or on change)
-{"kind": "input", "seq": 91, "move": Vector2(0.3, -0.9)}
+{"kind": "input", "tick": 123.3, "seq": 91, "move": Vector2(0.3, -0.9)}
 ```
+
+The other kinds are `offers`, `pick`, `forced`, `build` and `summary`; each carries `tick` and only the fields its name implies.
 
 - Player row: `[id, class_id, x, z, health, max_health, shield, level, xp_fraction, state, deaths, revive_progress, ability_line]` — `state` is `0` alive / `1` downed / `2` out, `revive_progress` is 0..1 and only meaningful while downed.
 - Enemy row: `[id, archetype, x, z, health_fraction, elite, element_index]`. 60 enemies ≈ 1.0 KB; at 20 Hz with deltas that is under 25 KB/s.

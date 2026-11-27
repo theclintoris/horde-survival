@@ -17,6 +17,7 @@
 - Time is stepped in `RunClock.MAX_STEP` (0.10) increments in loops: `for i in int(round(seconds / RunClock.MAX_STEP)): main.tick(RunClock.MAX_STEP)`. Never `tick(5.0)` when an effect's arithmetic matters.
 - No new dependencies. No `@rpc` anywhere: replication is raw datagrams via `Transport.send`.
 - Wire budget: a full state must encode to `<= Snapshot.MAX_BYTES` (65536) at the worst case (2 players, 60 enemies, gems, runes). The host drops a too-large frame rather than truncating it.
+- Every wire message carries `tick: float` (the host's run clock at send time) — `Snapshot.decode` (`game/net/snapshot.gd:25-30`) refuses a frame without a numeric `tick`, so `input`, `offers`, `pick`, `forced`, `build` and `summary` include it too. `CoopProtocol.kind_of` is the only kind switch.
 - Host authority: only the host runs `Spawner`, `Ability.tick`, `RunClock.advance`, XP, card offers, revive progress and the run end. The guest's `Main` must never call any of them.
 - Constants fixed by the spec: `PORT := 7777`, `SNAPSHOT_HZ := 20.0` (0.05 s interval), `CORRECTION_METERS := 0.75`, `INTERPOLATION_MS := 100.0`, `REVIVE_SECONDS := 5.0`, `REVIVE_HEALTH_FRACTION := 0.5`, `MAX_DEATHS := 3`, `PICK_SECONDS := 20.0`.
 - Write UTF-8 without a BOM. Never round-trip content files through PowerShell 5.1 `Get-Content`/`Set-Content` (it double-encodes non-ASCII).
@@ -1106,7 +1107,7 @@ func test_the_guest_banks_the_hosts_payout() -> void:
 	main.profile_path = "user://test_meta_coop_session.json"
 	main.start_run("wizard")
 	var before := main.meta.gold
-	main._on_summary({"kind": "summary", "survived": true, "gold": 42, "kills": 7})
+	main._on_summary({"kind": "summary", "tick": 900.0, "survived": true, "gold": 42, "kills": 7})
 	assert_eq(main.meta.gold, before + 42, "the host's gold is banked")
 	main.free()
 ```
