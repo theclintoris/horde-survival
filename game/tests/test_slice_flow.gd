@@ -7,6 +7,7 @@ func _arena() -> Main:
 		return null
 	var main := packed.instantiate() as Main
 	tree.root.add_child(main)
+	main.start_run()
 	await tree.process_frame
 	return main
 

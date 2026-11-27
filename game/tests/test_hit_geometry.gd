@@ -53,10 +53,10 @@ func test_enemy_attack_can_be_dodged_during_its_windup() -> void:
 	await _frames(11)
 	assert_true(enemy._attack_elapsed >= 0.0, "attack has wound up")
 	assert_true(enemy._attack_marker != null and enemy._attack_marker.visible, "the strike area is marked during wind-up")
-	assert_eq(main.player.health, 100.0, "no damage during wind-up")
+	assert_eq(main.player.health, 90.0, "no damage during wind-up")
 	main.player.position.z = -1.35
 	await _frames(15)
-	assert_eq(main.player.health, 100.0, "the committed swing misses behind the attacker")
+	assert_eq(main.player.health, 90.0, "the committed swing misses behind the attacker")
 	main.free()
 
 func test_enemy_swing_lands_once_when_you_stay_in_reach() -> void:
@@ -65,6 +65,6 @@ func test_enemy_swing_lands_once_when_you_stay_in_reach() -> void:
 	main.player.position = Vector3(0, 0, 1.21)
 	enemy.target = main.player
 	await _frames(29)
-	assert_eq(main.player.health, 93.0, "one impact lands at the advertised reach")
+	assert_eq(main.player.health, 83.0, "one impact lands at the advertised reach")
 	assert_true(enemy._attack_marker != null and not enemy._attack_marker.visible, "the marker clears after impact")
 	main.free()

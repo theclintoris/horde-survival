@@ -12,6 +12,7 @@ const SLICE_XP_SCALE := 0.5
 const HUD_SCENE := preload("res://ui/hud.tscn")
 const PROJECTILE_SCENE := preload("res://combat/projectile.tscn")
 const CARD_SCREEN_SCENE := preload("res://ui/card_screen.tscn")
+const HERO_SELECT_SCENE := preload("res://ui/hero_select.tscn")
 const ENEMY_SCENE := preload("res://combat/enemy.tscn")
 const WIZARD_SCENE := preload("res://player/wizard.tscn")
 const RIG_SCENE := preload("res://player/camera_rig.tscn")
@@ -35,15 +36,35 @@ var _pending_drafts := 0
 var _card_view: CardScreen
 var _kills := 0
 var _debug_element_index := -1
+var _class_damage := 100.0
+var _class_base_health := Wizard.BASE_HEALTH
+var _hero_select: HeroSelect = null
 
 func _ready() -> void:
-	start_run()
+	_show_hero_select()
+
+func _show_hero_select() -> void:
+	_hero_select = HERO_SELECT_SCENE.instantiate() as HeroSelect
+	add_child(_hero_select)
+	_hero_select.bind(ClassRegistry.load_all("res://classes/classes.json"))
+	_hero_select.hero_chosen.connect(_on_hero_chosen)
+
+func _on_hero_chosen(class_id: String) -> void:
+	if is_instance_valid(_hero_select):
+		_hero_select.queue_free()
+		_hero_select = null
+	start_run(class_id)
 	# Draft actions are per run: one of each, plus whatever the meta stats grant.
 	draft.bind(1 + int(build.stat_total("Reroll")), 1 + int(build.stat_total("Banish")), 1 + int(build.stat_total("Lock")))
 
-func start_run() -> void:
+func start_run(class_id: String = "wizard") -> void:
 	if spawner != null:
 		return
+	var row := ClassRegistry.get_class_row(class_id)
+	if row.is_empty():
+		row = ClassRegistry.load_all("res://classes/classes.json").get(class_id, {})
+	_class_damage = float(row.get("class_damage", 100.0))
+	_class_base_health = float(row.get("max_hp", Wizard.BASE_HEALTH))
 	clock = RunClock.new()
 	xp = XpPool.new(SLICE_XP_SCALE)
 	build = BuildState.new()
@@ -60,6 +81,9 @@ func start_run() -> void:
 	player.arena_limit = ARENA_LIMIT
 	player.defeated.connect(_finish.bind(false))
 	add_child(player)
+	player.set_max_health(_class_base_health)
+	var openers: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://classes/class_openers.json"))
+	build.abilities[0]["ability_id"] = str(openers.get(class_id, "arcane_bolt"))
 	rig = RIG_SCENE.instantiate()
 	add_child(rig)
 	ability = Ability.new()
@@ -246,7 +270,7 @@ func _apply_and_resume(card: Dictionary) -> void:
 
 func _sync_build_stats() -> void:
 	player.speed_multiplier = 1.0 + build.stat_total("Move Speed") / 100.0
-	player.set_max_health(Wizard.BASE_HEALTH * (1.0 + build.stat_total("Max HP") / 100.0))
+	player.set_max_health(_class_base_health * (1.0 + build.stat_total("Max HP") / 100.0))
 	ability.cast_speed_multiplier = 1.0 + build.stat_total("Cast Speed") / 100.0
 	ability.character_dps = DamageModel.char_dps(WIZARD_DAMAGE)
 	ability.damage_bonus = build.stat_total("Damage") / 100.0
