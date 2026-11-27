@@ -1917,12 +1917,12 @@ func test_a_purchase_deducts_the_row_cost() -> void:
 
 **Files:**
 - Create: `game/classes/class_kit.gd`, `game/tests/test_class_kit.gd`, `game/tests/test_run_wiring.gd`
-- Modify: `game/scenes/main.gd`, `game/run/timeline.json`
-- Test: the two new files
+- Modify: `game/scenes/main.gd`, `game/run/timeline.json`, `game/tests/test_timeline.gd`
+- Test: the two new files, and the authorised edit to the timeline data test
 
 **Interfaces:**
-- Produces `ClassKit.definition_for(class_id: String, ability_id: String) -> AbilityDef` and `ClassKit.row(class_id, ability_id) -> Dictionary`: reads `res://classes/<class_id>.json`, finds the row by `id`, and maps the JSON onto `AbilityDef` (`emitter`, `base` → `base_1`, `cooldown` → `cadence`, `radius` → `area`, `arc_degrees`, `display_name` → `display_name`, `id` → `id`). An unknown class, unknown id or unreadable file returns the `Arcane Bolt` defaults with `id = "arcane_bolt"` and `emitter = "projectile"`.
-- Produces on `Main`: `mods: RunModifiers`, `hooks: RunHooks`, `blessing: Blessing`, `events: Array`, `scrolls: Array`, `meta: MetaProgress`, `_minibosses: int`, `_boss_spawned: bool`, `_boss_killed: bool`; `func apply_scroll(row: Dictionary) -> void`; `func bank_gold() -> int`; `func due_events(from_s: float, to_s: float) -> Array`.
+- Produces `ClassKit.definition_for(class_id: String, ability_id: String) -> AbilityDef` and `ClassKit.row(class_id, ability_id) -> Dictionary`: reads `res://classes/<class_id>.json`, finds the row by `id`, and maps the JSON onto `AbilityDef` (`emitter`, `base` → `base_1`, `cooldown` → `cadence`, `radius` → `area`, `arc_degrees`, **`name` → `display_name`**, `id` → `id`). An unknown class, unknown id or unreadable file returns the `Arcane Bolt` defaults with `id = "arcane_bolt"`, `display_name = "Arcane Bolt"` and `emitter = "projectile"`.
+- Produces on `Main`: `mods: RunModifiers`, `hooks: RunHooks`, `blessing: Blessing`, `events: Array`, `scrolls: Array`, `meta: MetaProgress`, `_minibosses: int`, `_boss_spawned: bool`, `_boss_killed: bool`, `profile_path := "user://meta.json"` (assignable so a test never touches the player's real profile); `func apply_scroll(row: Dictionary) -> void`; `func bank_gold() -> int`; `func due_events(from_s: float, to_s: float) -> Array`.
 - `timeline.json` gains the missing 9:00 scroll, so the table is `180, 300, 360, 540, 600, 720, 900`.
 
 The point of this task is that every system built in Tasks 1–22 is reachable from the run the player actually plays. Six behaviours, six tests, `TESTS 232 passed 0 failed`.
@@ -1973,15 +1973,21 @@ func test_the_timeline_covers_every_scripted_moment() -> void:
 
 func test_a_scroll_lands_in_the_run_modifiers() -> void:
 	var main := Main.new()
+	main.profile_path = "user://test_meta_run_wiring.json"
 	main.start_run("wizard")
 	assert_eq(main.scrolls.size(), 0, "no scrolls yet")
 	main.apply_scroll({"id": "cinder_trail", "entries": [{"kind": "damage_mult", "value": 1.25}]})
 	assert_almost_eq(main.mods.mult("damage_mult"), 1.25, 0.001, "the scroll is live")
 	assert_eq(main.scrolls.size(), 1, "and recorded")
 	assert_almost_eq(main.mods.mult("damage_mult"), 1.25, 0.001, "applying again is the caller's job, not a stack")
+	main.free()
 
 func test_finishing_banks_the_gold_it_earned() -> void:
 	var main := Main.new()
+	main.profile_path = "user://test_meta_run_wiring.json"
+	var f := FileAccess.open(main.profile_path, FileAccess.WRITE)
+	if f != null:
+		f.close()
 	main.start_run("wizard")
 	main._kills = 10
 	main._minibosses = 1
@@ -1989,9 +1995,10 @@ func test_finishing_banks_the_gold_it_earned() -> void:
 	var banked := main.bank_gold()
 	assert_eq(banked, 410, "10 kills x bounty 1 + 250 + 150")
 	assert_eq(main.meta.gold, 410, "and it is recorded on the profile")
+	main.free()
 ```
 
-- [ ] **Step 2: Run and watch it fail** — `FAIL test_class_kit.gd failed to load`, `Identifier "ClassKit" not declared`.
+- [ ] **Step 2: Run and watch it fail** — both new files fail to load: `Identifier "ClassKit" not declared` in `test_class_kit.gd`, and `Cannot infer the type of "banked" variable` in `test_run_wiring.gd` because `Main` has no `bank_gold` yet. Two `FAIL ... failed to load` lines, `TESTS 226 passed 2 failed`.
 
 - [ ] **Step 3: Implement.**
   - `ClassKit` — read the JSON with `FileAccess`, parse with `JSON.new().parse` (never `JSON.parse_string`: it prints `ERROR:` on garbage, which this project counts as a failure), find the row, and return `_def_from_row(row)`. Map only the fields the kits actually use; leave everything else at `AbilityDef`'s defaults.
@@ -1999,9 +2006,10 @@ func test_finishing_banks_the_gold_it_earned() -> void:
   - `apply_scroll(row)` appends the row and adds each entry through `mods.add_entry`, then re-applies `ability.apply_modifiers(mods)`.
   - `bank_gold()` computes `meta.run_payout(_kills, 1.0 + build.stat_total("Bounty") / 100.0, _minibosses, _boss_spawned, _boss_killed)`, adds it to `meta.gold`, saves to the profile path, returns the payout. `_finish` calls it once.
   - `due_events(from_s, to_s)` returns `Timeline.events_between(events, from_s, to_s)`; `tick` keeps the last time it fired at and dispatches `scroll` (open the reliquary offer) and `miniboss`/`boss` (summon) — the summoning body itself lands in the probe task, so that this task stays testable without an arena.
-  - `timeline.json` gains `{"at": 540.0, "kind": "scroll", "payload": {"tier": 1}}` after the 360 entry.
+  - `timeline.json` gains `{"at": 540.0, "kind": "scroll", "payload": {"tier": 1}}` after the 360 entry, and `game/tests/test_timeline.gd` is **authorised for exactly this realignment**: the six-event test becomes seven events with `at == [180.0, 300.0, 360.0, 540.0, 600.0, 720.0, 900.0]` and `kinds == ["scroll", "miniboss", "scroll", "scroll", "miniboss", "scroll", "boss"]`, and the crossed-events test's 610 s window expects `due.size() == 5` with `due[4]["at"] == 600.0`. The design (§6.4) has scrolls at 3/6/9/12, so the data is right and the old test predates the 9:00 row; its other three methods are untouched.
+  - `start_run` uses `profile_path` for `meta.load_from`/`save_to`, so a test can point it at `user://test_meta_run_wiring.json` and never touch the player's real gold.
 
-- [ ] **Step 4: Suite** — `TESTS 232 passed 0 failed`.
+- [ ] **Step 4: Suite** — `TESTS 232 passed 0 failed`, empty stderr. Every test that builds a `Main` ends with `main.free()`, or the run finishes on `WARNING: 1 ObjectDB instance was leaked at exit`.
 
 - [ ] **Step 5: Commit** — `git commit -m "feat: wire the run to the scrolls, timeline and gold"`
 
