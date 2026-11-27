@@ -37,25 +37,33 @@ func tick(delta: float, enemies: Array, context: Dictionary = {}) -> void:
 	_cooldown = maxf(step, definition.duration) if definition.cadence <= 0.0 else step
 	casts += 1
 	if target == null:
-		# A persistent effect or a heal: it happens where the caster stands.
+		# A persistent effect or a heal: it happens where the caster stands. The
+		# cast still carries its damage: a rune placed with nothing in sight
+		# burns for its levelled base with the same draft bonus and crit roll a
+		# target in range would get. A heal-only row has no base and carries 0.
 		last_target = origin
-		last_damage = 0.0
-		cast_fired.emit(origin, origin, 0.0)
+		last_damage = _cast_damage(step)
+		cast_fired.emit(origin, origin, last_damage)
 		return
 	last_target = _position_of(target)
-	var base := DamageModel.ability_base(definition.base_1, level)
-	# The character DPS term belongs to weapons. A nova, aura or rune resolves
-	# exactly its own `base`, and a heal row has none, so casting a heal with an
-	# enemy nearby must never double as a burst.
-	var dps := character_dps if definition.emitter == "weapon" else 0.0
-	last_damage = DamageModel.hit(dps, step, base, damage_bonus, 0.0)
-	if _rng.randf() < clampf(crit_chance, 0.0, DamageModel.CRIT_CAP):
-		last_damage *= 2.0 + crit_damage
+	last_damage = _cast_damage(step)
 	var aim := last_target
 	if target is Enemy:
 		var travel_time := minf(origin.distance_to(last_target) / Projectile.SPEED, 0.45)
 		aim += target.velocity * travel_time
 	cast_fired.emit(origin, aim, last_damage)
+
+## The number a cast carries: its levelled base, the draft's damage bonus and the
+## crit roll, rolled once per cast. The character DPS term belongs to weapons. A
+## nova, aura or rune resolves exactly its own `base`, and a heal row has none, so
+## a heal cast with an enemy nearby must never double as a burst.
+func _cast_damage(step: float) -> float:
+	var base := DamageModel.ability_base(definition.base_1, level)
+	var dps := character_dps if definition.emitter == "weapon" else 0.0
+	var damage := DamageModel.hit(dps, step, base, damage_bonus, 0.0)
+	if _rng.randf() < clampf(crit_chance, 0.0, DamageModel.CRIT_CAP):
+		damage *= 2.0 + crit_damage
+	return damage
 
 func apply_modifiers(mods: RunModifiers) -> void:
 	bonus_area = mods.mult("area_mult")

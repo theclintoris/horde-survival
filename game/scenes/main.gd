@@ -358,7 +358,7 @@ func _nova(ability: Ability, damage: float) -> void:
 				spawner.get_children())
 		for body in caught:
 			if body is Enemy:
-				CombatWiring.resolve_hit(body, damage, "", "hit")
+				CombatWiring.resolve_area(body, damage, "", "hit", effective_mods())
 	if player == null:
 		return
 	if def.base_heal > 0.0:
@@ -447,9 +447,10 @@ func _place_rune(def: AbilityDef, at: Vector3, damage := 0.0, level := 1) -> voi
 	runes.append(rune)
 
 ## Runes tick on the same clamped step as auras. Damage goes through
-## `CombatWiring` so a rune and a weapon hit obey the same rules. The owner's
-## heal is landed here, per pulse, so the run's current heal scaling and missing
-## health apply; a rune whose clock has emptied is removed and freed.
+## `CombatWiring` so a rune and a weapon hit obey the same rules, including the
+## run's damage modifiers. The owner's heal is landed here, per pulse, so the
+## run's current heal scaling and missing health apply; a rune whose clock has
+## emptied is removed and freed.
 func _tick_runes(step: float) -> void:
 	for i in range(runes.size() - 1, -1, -1):
 		var rune := runes[i]
@@ -459,7 +460,7 @@ func _tick_runes(step: float) -> void:
 		var reported := rune.tick(step, spawner.get_children(), player)
 		for body in reported.get("damaged", []):
 			if body is Enemy:
-				CombatWiring.resolve_hit(body, rune.damage, "", "hit")
+				CombatWiring.resolve_area(body, rune.damage, "", "hit", effective_mods())
 		if bool(reported.get("owner_inside", false)) and rune.definition != null:
 			player.heal(HealMath.landing(rune.definition, heal_mult(rune.level),
 					player.max_health - player.health, true, 0))
@@ -807,8 +808,9 @@ func tick(delta: float) -> void:
 		gem_view.sync(gems.gems)
 
 	# Every slot ticks, and a cast is only wanted when its own rule agrees. The
-	# context is what lets the heal rules see the missing health the cast would
-	# land on and what that landing would actually restore for this ability.
+	# context is what lets the heal rules see the missing health and what the
+	# cast *would* land; the trigger compares the gap against that potential, so
+	# a heal is not spent on a gap smaller than the heal it would restore.
 	for who in abilities:
 		who.origin = player.global_position if player.is_inside_tree() else player.position
 		if who.definition != null:
@@ -819,7 +821,7 @@ func tick(delta: float) -> void:
 		var missing := player.max_health - player.health
 		var context := {
 			"missing_hp": missing,
-			"landing_heal": HealMath.landing(who.definition, heal_mult(who.level), missing,
+			"landing_heal": HealMath.potential(who.definition, heal_mult(who.level),
 					_in_own_zone(), 0) if who.definition != null else 0.0,
 		}
 		who.tick(delta, spawner.get_children(), context)

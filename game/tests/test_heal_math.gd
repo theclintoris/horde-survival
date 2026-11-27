@@ -27,5 +27,29 @@ func test_with_allies_present_a_targeted_heal_skips_the_caster() -> void:
 func test_a_heal_never_exceeds_the_missing_health() -> void:
 	assert_almost_eq(HealMath.landing(_def(30.0), 1.0, 4.0, true, 0), 4.0, 0.001, "clamped to the gap")
 
+func test_potential_is_the_amount_before_the_gap_caps_it() -> void:
+	# The heal trigger compares missing health against what the cast *would*
+	# land. That number cannot be the capped one, or "missing >= landing" is
+	# true at every gap and the cooldown is burnt on a one-point heal.
+	assert_almost_eq(HealMath.potential(_def(30.0), 1.0, false, 0), 15.0, 0.001,
+			"solo targeted heals are half")
+	assert_almost_eq(HealMath.potential(_def(30.0), 1.2, true, 0), 36.0, 0.001,
+			"a zone heal is full")
+	assert_almost_eq(HealMath.potential(_def(30.0), 1.0, false, 1), 0.0, 0.001,
+			"a party member present means no self-heal")
+	assert_almost_eq(HealMath.potential(_def(0.0), 1.0, true, 0), 0.0, 0.001,
+			"a damaging cast heals nothing")
+
+func test_landing_is_the_potential_limited_by_the_gap() -> void:
+	var def := _def(30.0)
+	assert_almost_eq(HealMath.potential(def, 1.0, true, 0), 30.0, 0.001,
+			"the potential ignores the gap")
+	assert_almost_eq(HealMath.landing(def, 1.0, 4.0, true, 0), 4.0, 0.001,
+			"the landing does not")
+	assert_almost_eq(HealMath.landing(def, 1.0, 100.0, true, 0), 30.0, 0.001,
+			"the full amount when the gap is wide")
+	assert_almost_eq(HealMath.landing(def, 1.0, -5.0, true, 0), 0.0, 0.001,
+			"never negative")
+
 func test_the_cleanse_list_uses_the_enemy_spelling() -> void:
 	assert_eq(Healing.CLEANSED, ["burn", "poison", "chilled"], "chilled is what enemies apply")

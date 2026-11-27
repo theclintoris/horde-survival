@@ -45,6 +45,14 @@ static func _chain(center: Enemy, remaining: int, damage: float) -> Array[Vector
 static func _position_of(node: Node3D) -> Vector3:
 	return node.global_position if node.is_inside_tree() else node.position
 
+## A ground effect's hit: a nova or rune burn takes the same damage-modifier seam
+## a weapon swing does, so a drafted +30% or the glass cannon reaches the burst
+## as well. `resolve_hit` still owns the element, statuses and the kill.
+static func resolve_area(foe: Enemy, base_damage: float, element: String,
+		event_kind: String, mods: RunModifiers) -> Dictionary:
+	var damage := base_damage * (mods.mult("damage_mult") if mods != null else 1.0)
+	return resolve_hit(foe, damage, element, event_kind)
+
 static func resolve_weapon(ability: Ability, enemies: Array, mods: RunModifiers,
 		from: Vector3, facing: Vector3) -> Array:
 	var hit: Array = []
