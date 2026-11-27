@@ -2168,6 +2168,62 @@ func test_killing_the_boss_wins_the_run() -> void:
 
 ---
 
+### Task 24b: Make the scroll offer and the boss bar visible
+
+Task 24 can offer and pick a scroll, but nothing draws the offer, and no production code calls the HUD's boss bar, so in a real run a scroll event is invisible and the boss has no name or health on screen. Two behaviours, two tests, `TESTS 242 passed 0 failed`.
+
+**Files:**
+- Modify: `game/ui/card_screen.gd`, `game/scenes/main.gd`
+- Test: `game/tests/test_scroll_offer.gd` (new)
+
+**Interfaces:**
+- `CardScreen.bind_scrolls(rows: Array, on_pick: Callable) -> void`: hides `Actions` and `Countdown`, sets `Title.text = "Choose a scroll"`, clears `Offers`, adds one `Button` per row (text `"%s - %s %s" % [name, kind, formatted value]`), connects `pressed` to `on_pick.bind(index)` inside the loop, and focuses the first. It does **not** set `model`, so `_process` and `_update_countdown` short-circuit; the screen never frees itself in this mode.
+- `Main` scroll branch of `handle_event`: after `offer_scroll(tier)`, instantiate `CARD_SCREEN_SCENE` into `_card_view`, `add_child`, `clock.pause()`, `get_tree().paused = true`. On the pick callback: `pick_scroll(index)`, free the view, `clock.resume()`, `get_tree().paused = false`.
+- `Main.summon_boss` calls `hud.show_boss(str(row.get("name", "")), 1.0)` when the row is the final boss; `tick` refreshes it with `hud.show_boss(name, boss.hp_fraction)` while `_boss` lives; `_on_boss_died` with `is_final` calls `hud.hide_boss()`.
+
+- [ ] **Step 1: Write the failing test** — `game/tests/test_scroll_offer.gd`:
+
+```gdscript
+extends TestCase
+class_name TestScrollOffer
+
+func test_the_scroll_offer_builds_one_button_per_row() -> void:
+	var screen: Control = load("res://ui/card_screen.tscn").instantiate()
+	var picked := []
+	screen.bind_scrolls([
+		{"id": "a", "name": "Cinder Trail", "kind": "damage_mult", "value": 1.25},
+		{"id": "b", "name": "Static Bloom", "kind": "chain_count_add", "value": 1.0},
+		{"id": "c", "name": "Magnetised", "kind": "pickup_radius_mult", "value": 1.3},
+	], func(index: int) -> void: picked.append(index))
+	var offers: Node = screen.get_node("Offers")
+	assert_eq(offers.get_child_count(), 3, "three scrolls offered")
+	assert_true(not screen.get_node("Countdown").visible, "no auto-pick countdown")
+	assert_eq(str(screen.get_node("Title").text), "Choose a scroll", "the title says what it is")
+	(offers.get_child(1) as Button).pressed.emit()
+	assert_eq(picked, [1], "the second button picks index 1")
+	screen.free()
+
+func test_the_boss_bar_appears_with_the_boss() -> void:
+	var main := Main.new()
+	main.profile_path = "user://test_meta_scroll_offer.json"
+	main.start_run("wizard")
+	main.handle_event({"at": 900.0, "kind": "boss", "payload": {}})
+	var bar: Control = main.hud.get_node("Top/Boss")
+	assert_true(bar.visible, "the boss bar is on screen")
+	assert_eq(str(main.hud.get_node("Top/Boss").get("theme_override_colors/font_color")) != "", true, "and it can show a name")
+	main.free()
+```
+
+- [ ] **Step 2: Run and watch it fail** — `Nonexistent function 'bind_scrolls'` and a hidden `Top/Boss`; `TESTS 240 passed 2 failed`.
+
+- [ ] **Step 3: Implement** as specified. The scroll buttons are plain `Button`s, not `CardView`s: a catalogue row has no `stat`, `base` or `rarity`, so `CardText.face` would print `+0%` and the card model's auto-pick would emit an empty pick. Reusing the screen's shell (paused `process_mode = 3`, `Offers` container, `Title`) gives a real interactive offer without touching the card pipeline.
+
+- [ ] **Step 4: Suite** — `TESTS 242 passed 0 failed`, empty stderr, profile hash unchanged twice.
+
+- [ ] **Step 5: Commit** — `git commit -m "feat: show the scroll offer and the boss bar"`
+
+---
+
 ### Task 25: The seeded end-to-end probe
 
 **Files:**
