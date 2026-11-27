@@ -628,6 +628,7 @@ func _sync_member(member: PartyMember) -> void:
 func _push_ability_line() -> void:
 	if is_instance_valid(hud):
 		hud.ability_text = _ability_line()
+		hud.set_abilities(abilities, str(build.imbue) if build != null else "")
 
 ## The hud's one-line kit summary: display names and levels, in slot order, with
 ## the slot-0 imbues appended in the shape the old hardcoded label printed:

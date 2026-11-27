@@ -19,6 +19,10 @@ var damage_bonus := 0.0
 var crit_chance := 0.0
 var crit_damage := 0.0
 var _cooldown := 0.0
+## The value `_cooldown` was last armed with, so the HUD can draw the wait as a
+## fraction of the spell's own re-arm time (a weapon's cadence, an aura's
+## duration) instead of guessing at a single global scale.
+var _rearm := 0.0
 var _rng := RandomNumberGenerator.new()
 
 func tick(delta: float, enemies: Array, context: Dictionary = {}) -> void:
@@ -35,6 +39,7 @@ func tick(delta: float, enemies: Array, context: Dictionary = {}) -> void:
 		return
 	var step := cadence(definition.cadence)
 	_cooldown = maxf(step, definition.duration) if definition.cadence <= 0.0 else step
+	_rearm = _cooldown
 	casts += 1
 	if target == null:
 		# A persistent effect or a heal: it happens where the caster stands. The
@@ -64,6 +69,14 @@ func _cast_damage(step: float) -> float:
 	if _rng.randf() < clampf(crit_chance, 0.0, DamageModel.CRIT_CAP):
 		damage *= 2.0 + crit_damage
 	return damage
+
+## How ready the spell is: 1.0 the moment it can cast, falling to 0.0 right
+## after a cast and climbing back as the cooldown burns. A spell that never
+## armed reads ready.
+func cooldown_fraction() -> float:
+	if _rearm <= 0.0:
+		return 1.0
+	return clampf(1.0 - _cooldown / _rearm, 0.0, 1.0)
 
 func apply_modifiers(mods: RunModifiers) -> void:
 	bonus_area = mods.mult("area_mult")

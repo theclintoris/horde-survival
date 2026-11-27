@@ -23,6 +23,11 @@ var build: BuildState
 ## the kit changes. Empty means no build has been synced yet, and the label
 ## falls back to the opener the HUD always used to print.
 var ability_text := ""
+## The live abilities behind the bar, pushed by `Main` on every sync. The bar
+## reads their readiness itself each frame.
+var abilities: Array = []
+## The spell bar, built on first push so `hud.tscn` keeps only the fixed readouts.
+var spell_bar: SpellBar = null
 var boss_name := ""
 var _arrow: Polygon2D = null
 var _arrow_label: Label = null
@@ -34,6 +39,35 @@ var boss_fraction := 0.0
 
 func _ready() -> void:
 	_ensure_partner_labels()
+	# The bar now carries the equipped names, so the old one-line readout in the
+	# stats stack is retired. Its text stays available for the tests and for the
+	# unsynced fallback a bare HUD still prints.
+	if is_instance_valid(ability_label):
+		ability_label.visible = false
+
+## Builds the spell bar a single time and hangs it along the bottom-centre.
+func _ensure_bar() -> SpellBar:
+	if is_instance_valid(spell_bar):
+		return spell_bar
+	spell_bar = SpellBar.new()
+	spell_bar.name = "SpellBar"
+	spell_bar.anchor_left = 0.5
+	spell_bar.anchor_right = 0.5
+	spell_bar.anchor_top = 1.0
+	spell_bar.anchor_bottom = 1.0
+	spell_bar.offset_left = -300.0
+	spell_bar.offset_right = 300.0
+	spell_bar.offset_top = -124.0
+	spell_bar.offset_bottom = -96.0
+	spell_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(spell_bar)
+	return spell_bar
+
+## Replaces the bar's slots with the run's equipped abilities. `imbue` is the
+## build's current element, printed on the weapon slot only.
+func set_abilities(next: Array, imbue := "") -> void:
+	abilities = next.duplicate()
+	_ensure_bar().refresh(abilities, imbue)
 
 ## Builds the partner labels inside the normal stats stack, so the scene needs
 ## no new node and a test-driven HUD can create them off-tree too.
@@ -94,10 +128,13 @@ func _process(_delta: float) -> void:
 	var element := "" if build.imbue.is_empty() else "  /  " + build.imbue
 	# A synced build prints its own list; an unsynced one falls back to the
 	# opener, which is what a HUD driven without `Main` (a test) sees.
-	if ability_text != "":
-		ability_label.text = ability_text
-	else:
-		ability_label.text = "Arcane Bolt %d%s" % [build.ability_level, element]
+	if is_instance_valid(ability_label):
+		if ability_text != "":
+			ability_label.text = ability_text
+		else:
+			ability_label.text = "Arcane Bolt %d%s" % [build.ability_level, element]
+	if is_instance_valid(spell_bar):
+		spell_bar.tick(_delta)
 	health_bar.max_value = player.max_health
 	health_bar.value = player.health
 	health_value.text = "HP  %d / %d" % [ceili(player.health), ceili(player.max_health)]
