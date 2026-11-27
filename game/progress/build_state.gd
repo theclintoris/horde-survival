@@ -2,28 +2,69 @@ extends RefCounted
 class_name BuildState
 
 var stats: Dictionary = {}
-var ability_level := 1
+var abilities: Array = []
 var imbue := ""
 var slots := 4
-var ability_count := 1
 var luck := 0
+var finalised := false
+
+var ability_level: int:
+	get:
+		return int(abilities[0]["level"]) if abilities.size() > 0 else 1
+	set(value):
+		if abilities.size() > 0:
+			abilities[0]["level"] = clampi(value, 1, 15)
+
+func _init() -> void:
+	add_ability("arcane_bolt")
 
 func stat_total(name: String) -> float:
 	return float(stats.get(name, 0.0))
 
+func slot_of(id: String) -> int:
+	for i in abilities.size():
+		if str(abilities[i]["ability_id"]) == id:
+			return i
+	return -1
+
+func level_of(id: String) -> int:
+	var slot := slot_of(id)
+	if slot < 0:
+		return -1
+	return int(abilities[slot]["level"])
+
+func is_full() -> bool:
+	return abilities.size() >= slots
+
+func add_ability(id: String) -> int:
+	var held := slot_of(id)
+	if held >= 0:
+		return held
+	if is_full():
+		return -1
+	abilities.append({"ability_id": id, "level": 1, "imbue": "", "second_imbue": ""})
+	return abilities.size() - 1
+
+func finalise() -> void:
+	finalised = true
+
 func apply(card: Dictionary) -> void:
 	match card.get("kind", "stat"):
 		"ability":
-			if str(card.get("ability_id", "arcane_bolt")) != "arcane_bolt":
+			var id := str(card.get("ability_id", "arcane_bolt"))
+			var slot := slot_of(id)
+			if slot < 0:
 				return
+			var level := int(abilities[slot]["level"])
 			if card.has("new_level"):
-				ability_level = int(card["new_level"])
+				level = int(card["new_level"])
 			else:
-				ability_level += Rarity.ability_levels(int(card.get("rarity", 0)))
-			ability_level = mini(ability_level, 15)
+				level += Rarity.ability_levels(int(card.get("rarity", 0)))
+			abilities[slot]["level"] = mini(level, 15)
 		"imbue":
 			if imbue == "":
 				imbue = str(card.get("element", ""))
+				abilities[0]["imbue"] = imbue
 		_:
 			var stat_name := str(card.get("stat", ""))
 			if stat_name == "":
@@ -37,5 +78,6 @@ func as_context() -> Dictionary:
 	for key in stats:
 		totals[key] = stat_total(key)
 	return {"stat_total": stat_total("Damage"), "totals": totals, "luck": luck,
-		"ability_id": "arcane_bolt", "ability_level": ability_level,
-		"ability_count": ability_count, "slots": slots, "imbue": imbue}
+		"ability_id": str(abilities[0]["ability_id"]) if abilities.size() > 0 else "arcane_bolt",
+		"ability_level": ability_level, "ability_count": abilities.size(), "slots": slots,
+		"imbue": imbue, "abilities": abilities}
