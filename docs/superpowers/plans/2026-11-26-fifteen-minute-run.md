@@ -1797,8 +1797,9 @@ func test_buying_deducts_the_cost_and_raises_the_level() -> void:
 	assert_true(meta.buy("Damage"), "bought")
 	assert_eq(meta.level("Damage"), 1, "one level")
 	assert_eq(meta.gold, 1000 - 130, "paid exactly")
-	assert_eq(meta.cost("Damage"), 196, "195.0 rounds to 196")
-	assert_true(not meta.buy("Damage") or meta.gold == 870 - 196, "the next level costs more")
+	assert_eq(meta.cost("Damage"), 195, "130 x 1.5 is exactly 195")
+	assert_true(meta.buy("Damage"), "the second level")
+	assert_eq(meta.gold, 870 - 195, "paid the second price")
 
 func test_a_maxed_stat_cannot_be_bought() -> void:
 	var meta := _fresh()
@@ -1831,7 +1832,7 @@ func test_a_corrupt_or_missing_file_loads_a_fresh_profile() -> void:
 
 - [ ] **Step 1: Write the failing test** — as above; fails on the missing class.
 - [ ] **Step 2: Run and watch it fail.**
-- [ ] **Step 3: Implement** `game/progress/meta_progress.gd` with the interfaces above. `load_from` must `DirAccess.remove_absolute` nothing itself (tests own cleanup), catch `JSON.parse_string` returning `null`, and accept only a `Dictionary` with a numeric `gold` and a `Dictionary` `levels` — anything else keeps the fresh profile and returns false. `save_to` uses `FileAccess.open(path, FileAccess.WRITE)` and returns false when the handle is null.
+- [ ] **Step 3: Implement** `game/progress/meta_progress.gd` with the interfaces above. `load_from` must `DirAccess.remove_absolute` nothing itself (tests own cleanup) and must parse with `JSON.new().parse(text)`, **not** `JSON.parse_string`, because the latter prints `ERROR: Parse JSON failed` to stderr and this project treats any `ERROR:` line as a failed run; both fail safe, but only the first is quiet. Accept only a `Dictionary` with a numeric `gold` and a `Dictionary` `levels` — anything else keeps the fresh profile and returns false. `save_to` uses `FileAccess.open(path, FileAccess.WRITE)` and returns false when the handle is null.
 - [ ] **Step 4: Suite** — `TESTS 222 passed 0 failed`.
 - [ ] **Step 5: Commit** — `git commit -m "feat: bank gold and persist meta progression"`
 
