@@ -1,0 +1,37 @@
+extends RefCounted
+class_name ClassKit
+
+## Turns a row from `res://classes/<class>.json` into the `AbilityDef` the run
+## casts with.
+##
+## The kits describe every number a class needs in JSON; this is the one place
+## that projection happens, so `Main` never has to know a field name.
+
+static func definition_for(class_id: String, ability_id: String) -> AbilityDef:
+	return _def_from_row(row(class_id, ability_id))
+
+static func row(class_id: String, ability_id: String) -> Dictionary:
+	var file := FileAccess.open("res://classes/%s.json" % class_id, FileAccess.READ)
+	if file == null:
+		return {}
+	var json := JSON.new()
+	if json.parse(file.get_as_text()) != OK:
+		return {}
+	var parsed: Variant = json.data
+	if not parsed is Array:
+		return {}
+	for entry in parsed:
+		if entry is Dictionary and str(entry.get("id", "")) == ability_id:
+			return entry
+	return {}
+
+static func _def_from_row(row: Dictionary) -> AbilityDef:
+	var def := AbilityDef.new()
+	def.id = str(row.get("id", "arcane_bolt"))
+	def.display_name = str(row.get("name", "Arcane Bolt"))
+	def.emitter = str(row.get("emitter", "projectile"))
+	def.base_1 = float(row.get("base", def.base_1))
+	def.cadence = float(row.get("cooldown", def.cadence))
+	def.area = float(row.get("radius", def.area))
+	def.arc_degrees = float(row.get("arc_degrees", def.arc_degrees))
+	return def

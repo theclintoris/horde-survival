@@ -16,7 +16,6 @@ const HERO_SELECT_SCENE := preload("res://ui/hero_select.tscn")
 const ENEMY_SCENE := preload("res://combat/enemy.tscn")
 const WIZARD_SCENE := preload("res://player/wizard.tscn")
 const RIG_SCENE := preload("res://player/camera_rig.tscn")
-const ABILITY_RESOURCE := preload("res://ability/arcane_bolt.tres")
 
 var clock := RunClock.new()
 var spawner: Spawner = null
@@ -39,6 +38,17 @@ var _debug_element_index := -1
 var _class_damage := 100.0
 var _class_base_health := Wizard.BASE_HEALTH
 var _hero_select: HeroSelect = null
+var mods: RunModifiers = null
+var hooks: RunHooks = null
+var blessing: Blessing = null
+var events: Array = []
+var scrolls: Array = []
+var meta: MetaProgress = null
+var profile_path := "user://meta.json"
+var _minibosses := 0
+var _boss_spawned := false
+var _boss_killed := false
+var _last_event_at := 0.0
 
 func _ready() -> void:
 	_show_hero_select()
@@ -68,6 +78,17 @@ func start_run(class_id: String = "wizard") -> void:
 	clock = RunClock.new()
 	xp = XpPool.new(SLICE_XP_SCALE)
 	build = BuildState.new()
+	mods = RunModifiers.new()
+	hooks = RunHooks.new(mods)
+	blessing = Blessing.new()
+	events = Timeline.load_events("res://run/timeline.json")
+	scrolls = []
+	meta = MetaProgress.new()
+	meta.load_from(profile_path)
+	_last_event_at = 0.0
+	_minibosses = 0
+	_boss_spawned = false
+	_boss_killed = false
 	kill_times.clear()
 	_finished = false
 	_pending_drafts = 0
@@ -87,7 +108,7 @@ func start_run(class_id: String = "wizard") -> void:
 	rig = RIG_SCENE.instantiate()
 	add_child(rig)
 	ability = Ability.new()
-	ability.definition = ABILITY_RESOURCE
+	ability.definition = ClassKit.definition_for(class_id, str(build.abilities[0]["ability_id"]))
 	ability.cast_fired.connect(cast_at)
 	add_child(ability)
 	hud = HUD_SCENE.instantiate()
@@ -96,6 +117,41 @@ func start_run(class_id: String = "wizard") -> void:
 	hud.restart_requested.connect(_restart)
 	_sync_build_stats()
 
+func apply_scroll(row: Dictionary) -> void:
+	scrolls.append(row)
+	var entries: Array = row.get("entries", [])
+	for entry in entries:
+		if entry is Dictionary:
+			mods.add_entry(str(entry.get("kind", "")), float(entry.get("value", 0.0)))
+	ability.apply_modifiers(mods)
+
+func bank_gold() -> int:
+	var payout := meta.run_payout(_kills, 1.0 + build.stat_total("Bounty") / 100.0,
+			_minibosses, _boss_spawned, _boss_killed)
+	meta.gold += payout
+	meta.save_to(profile_path)
+	return payout
+
+func due_events(from_s: float, to_s: float) -> Array:
+	return Timeline.events_between(events, from_s, to_s)
+
+func _dispatch_events() -> void:
+	# The upper bound nudges by the clock's epsilon so the 15:00 boss still
+	# fires while the clock is clamped at RUN_END.
+	var until := clock.time + RunClock.EVENT_EPSILON
+	for event in due_events(_last_event_at, until):
+		match str(event.get("kind", "")):
+			"scroll":
+				# The reliquary marker and its hold-to-open pause land with the
+				# seeded probe; retiring the event is this task's whole job.
+				pass
+			"miniboss":
+				# The summon body lands in the probe task too: no arena here.
+				pass
+			"boss":
+				_boss_spawned = true
+	_last_event_at = until
+
 func _physics_process(delta: float) -> void:
 	tick(delta)
 
@@ -103,6 +159,7 @@ func tick(delta: float) -> void:
 	if _finished or clock.paused or player == null:
 		return
 	clock.advance(delta)
+	_dispatch_events()
 	if clock.time >= Timeline.RUN_END:
 		clock.time = Timeline.RUN_END
 		_finish(true)
@@ -131,6 +188,7 @@ func _finish(survived: bool) -> void:
 		_card_view = null
 	screen = null
 	_pending_drafts = 0
+	bank_gold()
 	clock.pause()
 	get_tree().paused = true
 	hud.show_result(survived, _kills)
