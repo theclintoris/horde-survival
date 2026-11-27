@@ -35,6 +35,9 @@ func test_level_up_pauses_and_opens_a_screen() -> void:
 
 func test_pick_applies_and_resumes_once() -> void:
 	var main := await _main()
+	# Narrow the pool to the owned spell so this test is about apply-then-resume,
+	# not about which ability the draft happens to roll (see test_ability_pool).
+	main.ability_pool = ["arcane_bolt"]
 	var before := main.build.ability_level
 	main.grant_xp(5.0)
 	var model := main.screen

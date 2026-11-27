@@ -46,6 +46,10 @@ var events: Array = []
 var scrolls: Array = []
 var meta: MetaProgress = null
 var kit_row := {}
+## Every ability the hero may be offered, in kit order. The draft falls back to
+## the single starting id when this stays empty, which is why a wizard used to
+## only ever see upgrades of Arcane Bolt.
+var ability_pool: Array = []
 var profile_path := "user://meta.json"
 var _minibosses := 0
 var _boss_spawned := false
@@ -119,6 +123,10 @@ func start_run(class_id: String = "wizard") -> void:
 	var openers: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://classes/class_openers.json"))
 	build.abilities[0]["ability_id"] = str(openers.get(class_id, "arcane_bolt"))
 	kit_row = ClassKit.row(class_id, str(build.abilities[0]["ability_id"]))
+	ability_pool = []
+	for entry in ClassKit.rows_for(class_id):
+		if entry is Dictionary and str(entry.get("id", "")) != "":
+			ability_pool.append(str(entry["id"]))
 	rig = RIG_SCENE.instantiate()
 	add_child(rig)
 	ability = Ability.new()
@@ -454,7 +462,7 @@ func _draw_offers(context: Dictionary) -> Array[Dictionary]:
 	var attempts := 0
 	while offers.size() < 3 and attempts < 20:
 		attempts += 1
-		for card in CardDeck.offers(context, rng, ability.definition.event_kinds):
+		for card in CardDeck.offers(context, rng, ability.definition.event_kinds, ability_pool):
 			var id := str(card.get("id", ""))
 			if seen.has(id) or draft.is_banished(id):
 				continue
