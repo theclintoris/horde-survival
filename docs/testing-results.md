@@ -58,7 +58,8 @@ One row per completed task: the cumulative passing count at that task's green HE
 50,2026-11-27,0df6b32,242,240,2,2,Task 24b visible offer: scroll picker reuses the card screen shell |
 | 51 | 2026-11-27 | `f95b911` | 257 | 257 passed / 0 failed | 2 | Post-playtest round: xp gems with size tiers and a real pickup radius, Magnetised scroll back, meta levels seeding a run, shop door with persisted purchases, ground snap and the ability pool fix |
 | 52 | 2026-11-27 | `c486bdb` | 264 | 264 passed / 0 failed | 2 | Looping meadow torus plus walk-to scrolls: streamed cells, seam-preserving wrap, tier-2 scroll off a miniboss, edge arrow |
+| 53 | 2026-11-27 | `b3d2031` | 265 | 265 passed / 0 failed | 3 | Scroll polish: pulsing ground glow, edge arrow distance readout; probe tool written but not yet a passing gate |
 
-**50 tasks logged, 264 passing tests at the latest HEAD, 82 defects surfaced.**
+**51 tasks logged, 265 passing tests at the latest HEAD, 85 defects surfaced.**
 
 ![Testing progress](testing-progress.png)

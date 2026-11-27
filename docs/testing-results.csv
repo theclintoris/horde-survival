@@ -51,3 +51,4 @@ task,date,commit,tests,red_passed,red_failed,defects,note
 50,2026-11-27,0df6b32,242,240,2,2,"Task 24b visible offer: scroll picker reuses the card screen shell, boss bar shown and refreshed, discarded on the final kill
 51,2026-11-27,f95b911,257,257,0,2,"Post-playtest round: xp gems with size tiers and a real pickup radius, Magnetised scroll back, meta levels seeding a run, shop door with persisted purchases, ground snap and the ability pool fix"
 52,2026-11-27,c486bdb,264,264,0,2,"Looping meadow torus plus walk-to scrolls: streamed cells, seam-preserving wrap, tier-2 scroll off a miniboss, edge arrow"
+53,2026-11-27,b3d2031,265,265,0,3,"Scroll polish: pulsing ground glow, edge arrow distance readout; probe tool written but not yet a passing gate"
