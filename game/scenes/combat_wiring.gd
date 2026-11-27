@@ -44,3 +44,19 @@ static func _chain(center: Enemy, remaining: int, damage: float) -> Array[Vector
 
 static func _position_of(node: Node3D) -> Vector3:
 	return node.global_position if node.is_inside_tree() else node.position
+
+static func resolve_weapon(ability: Ability, enemies: Array, mods: RunModifiers,
+		from: Vector3, facing: Vector3) -> Array:
+	var hit: Array = []
+	if ability == null or ability.definition == null:
+		return hit
+	var damage := ability.last_damage * (mods.mult("damage_mult") if mods != null else 1.0)
+	var targets: Array = MeleeArc.hits(from, facing, ability.area(),
+		ability.definition.arc_degrees, enemies)
+	for target in targets:
+		var foe := target as Enemy
+		if foe == null:
+			continue
+		resolve_hit(foe, damage, "", "hit")
+		hit.append(foe)
+	return hit
