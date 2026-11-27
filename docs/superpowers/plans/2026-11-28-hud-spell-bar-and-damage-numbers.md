@@ -168,6 +168,6 @@
 
 ## Status: COMPLETE (2026-11-28)
 
-Shipped in commits `b8d6b82` (damage numbers wiring, on top of `d1f88ed` bar commit). Suite 451 → **480 passed 0 failed**. Live arena probe: bar read `Mace 1`, four mace casts in four seconds, 500 → 446.4 on a planted guard, one number on screen. Build uilds/windows/HordeSurvival.exe, 109,562,744 bytes.
+Shipped in commits `ffa685f` (bar), `9d82a18` (numbers view), `b8d6b82` (wiring). Suite 451 → **480 passed 0 failed**. Live arena probe: bar read `Mace 1`, four mace casts in four seconds, 500 → 446.4 on a planted guard, one number on screen. Build uilds/windows/HordeSurvival.exe, 109,562,744 bytes.
 
 Known limits: a guest's own dealt damage is resolved on the host, so a guest only sees the damage it takes; DoT ticks (burn/poison) drain health without passing `take_damage` and print no number; the numbers pool is 32 labels and recycles the oldest.
