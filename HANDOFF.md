@@ -2224,3 +2224,27 @@ The owner's `~/.dsh/AGENTS.md` mandates the Superpowers skill collection. The ac
   `heal_mult` the player can see on a card.
 - **Solo consequence:** with no allies and no aura, the cleric's only sustain is regen,
   so his solo power budget sits in the mace and the damaging half of Absolution.
+
+## Cleric model brief (asked 2026-11-27, m07217)
+
+Owner: "give the cleric his own unique model in the same art style as the rest of the game".
+Where it goes: `game/visuals/actor_visual.gd` already owns one enum, `ActorVisual.Model`,
+and one builder per character (`WIZARD` today) plus the shared outline shell. Add
+`Model.CLERIC` and a `_build_cleric()` beside the wizard builder; `game/player/wizard.gd:_ready`
+sets `rig.model` from the chosen class, so the cleric path is one assignment, not a new scene.
+Style rules: low-poly primitives, flat vertex-colour palette, unshaded-ish toon shading, and the
+same black outline shell every other body wears (scaled duplicate with `cull_front`) - no new
+shader.
+
+Silhouette must read differently from the wizard at 20 m and from behind:
+- **Mitre**, not a pointed hat: a wide, tall trapezoid with a vertical gold band, flat-topped,
+  so the head shape is instantly not the wizard's cone.
+- **Robe** built from a tapered cylinder to the ankles, wider at the hem than the wizard's, with
+  a **stole** (two narrow ribbons) down the front in cream - a vertical accent the wizard lacks.
+- **Mace** in the right hand: short haft plus a blocky flanged head, held low, versus the wizard's
+  staff which is tall and central.
+- Palette: deep blue-violet robe, cream stole and mitre band, muted gold trim, skin tone shared
+  with the wizard so they read as the same world.
+
+Animation: reuse the existing pose path (`pose(facing, speed, delta, cast)`) - same walk bob and
+cast lunge; the mace swings on cast instead of the staff raising. No new rig.
