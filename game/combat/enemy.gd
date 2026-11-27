@@ -188,10 +188,10 @@ func take_damage(amount: float, element: String = "") -> void:
 	if not _alive:
 		return
 	var dealt := amount
-	# An imbued elite takes half from its own element, but resistance never
-	# turns a lethal blow aside: a hit that already outweighs the remaining
-	# health lands in full, so an execute mark still kills it.
-	if amount < health and element != "" and element == self.element:
+	# An imbued elite takes half from its own element, even when the blow is
+	# lethal: resistance is even, so the halving is never skipped. The execute
+	# path calls take_damage without an element and is therefore never halved.
+	if element != "" and element == self.element:
 		dealt *= 0.5
 	health -= dealt
 	_hurt_time = 0.13

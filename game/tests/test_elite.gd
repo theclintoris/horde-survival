@@ -46,7 +46,19 @@ func test_share_and_lethal_hit() -> void:
 	foe.health = 4.0
 	var deaths := []
 	foe.died.connect(func(pos: Vector3) -> void: deaths.append(pos))
-	foe.take_damage(4.0, "Fire")
+	foe.take_damage(8.0, "Fire")
 	assert_eq(deaths.size(), 1, "a lethal hit kills even at half damage")
 	assert_almost_eq(foe.health, 0.0, 0.001, "health floored")
 	foe.free()
+	# Even resistance: the same 4-point blow on 4 health is halved to 2 and no
+	# longer kills, so the halving is not skipped just because the full amount
+	# would have been lethal.
+	var spared := Enemy.new()
+	spared.make_elite("Fire")
+	spared.health = 4.0
+	var spared_deaths := []
+	spared.died.connect(func(pos: Vector3) -> void: spared_deaths.append(pos))
+	spared.take_damage(4.0, "Fire")
+	assert_eq(spared_deaths.size(), 0, "a would-be-lethal hit is halved and survives")
+	assert_almost_eq(spared.health, 2.0, 0.001, "strict half damage")
+	spared.free()
