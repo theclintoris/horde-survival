@@ -52,7 +52,9 @@ One row per completed task: the cumulative passing count at that task's green HE
 | 44 | 2026-11-27 | `5e71b83` | 217 | 213 passed / 4 failed | 0 | Task 20 cleric weapon path; Zeal values are multiplicative (1.30) not additive (0.30) - RunModifiers.mult has no +1 base |
 | 45 | 2026-11-27 | `3741933` | 222 | 217 passed / 5 failed | 0 | Task 21 MetaProgress: payouts, 1.5^level costs, user:// persistence with the quiet JSON parser |
 | 46 | 2026-11-27 | `1eb1d12` | 226 | 222 passed / 4 failed | 2 | Task 22 shop: 20 rows 16 live; two follow-ups (Lock/Reroll/Banish moved to tier A, Rows wrapped in a ScrollContainer) |
+| 47 | 2026-11-27 | `895828b` | 232 | 226 passed / 6 failed | 4 | Task 23 wiring: ClassKit, scrolls, timeline events, gold banking; four brief defects stopped it once (stale timeline test, non-hermetic gold test, unfreed Main, name key)
+48,2026-11-27,012af24,234,232,2,3,Task 23b emitter dispatch: weapon swings without a projectile |
 
-**46 tasks logged, 226 passing tests at the latest HEAD, 68 defects surfaced.**
+**47 tasks logged, 232 passing tests at the latest HEAD, 72 defects surfaced.**
 
 ![Testing progress](testing-progress.png)
