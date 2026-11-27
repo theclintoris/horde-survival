@@ -25,9 +25,14 @@ func test_a_heal_fires_exactly_when_it_would_land_in_full() -> void:
 func test_a_heal_never_fires_at_full_health() -> void:
 	assert_true(not CastRules.wants(_def("nova", 30.0), true, _ctx(false, 0.0, 0.0)), "0 missing is not a reason to heal")
 
+func test_a_null_def_never_fires() -> void:
+	var nothing: AbilityDef = null
+	assert_eq(CastRules.wants(nothing, true, _ctx()), false, "no def, no cast")
+
 func test_persistent_emitters_fire_on_cooldown_alone() -> void:
 	for emitter in ["aura", "barrier", "placed_rune"]:
 		assert_true(CastRules.wants(_def(emitter), true, _ctx(false, 0.0, 0.0)), emitter + " ignores HP and enemies")
+	assert_true(not CastRules.wants(_def("aura"), false, _ctx()), "cooldown outranks persistence")
 
 func test_a_healing_aura_is_persistent_not_targeted() -> void:
 	var hymn := _def("aura", 4.0)
