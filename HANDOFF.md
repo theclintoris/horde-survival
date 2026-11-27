@@ -2206,10 +2206,16 @@ The owner's `~/.dsh/AGENTS.md` mandates the Superpowers skill collection. The ac
 - **Higher natural regeneration.** His class row's `regen` is raised above every other
   class (wizard 0, cleric 0.3 -> the "higher" value is set when the healing pass lands);
   regen is his floor, not his engine.
-- **He heals others, he does not out-heal the horde.** Incoming damage must exceed his
-  throughput by design; the job is to keep a player who is playing well alive through a
-  spike - a few seconds of relief, not immortality. Concretely: a heal is worth roughly
-  one second of contact damage from the crowd around the target, and a cooldown of
-  several seconds, so a second spike cannot be covered immediately.
+- **Early game: a rescue tool, not a wall.** At run start a heal is worth roughly one
+  second of contact damage from the crowd around the target, on a several-second
+  cooldown, so a second spike cannot be covered immediately. His job early is to pull a
+  player out of a momentary bad situation, not to hold a position.
+- **Late game: he CAN out-heal, if the run feeds him.** Owner ruling (m07179): with good
+  upgrades he should be able to out-heal the horde in the late run, but that must be
+  *earned* and never guaranteed. Mechanism: `heal_mult` grows from ability levels, heal
+  cards and scrolls, while incoming damage grows on the authored enemy ramp; the two
+  curves are tuned so a cleric who drafted healing overtakes the horde in the last third
+  of the run, and one who drafted damage does not. No hidden scaling - it is the same
+  `heal_mult` the player can see on a card.
 - **Solo consequence:** with no allies and no aura, the cleric's only sustain is regen,
   so his solo power budget sits in the mace and the damaging half of Absolution.
