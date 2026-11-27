@@ -70,6 +70,9 @@ var _pick_time_left := 0.0
 ## The host's streamer, when this run is hosted. A forced pick is echoed to the
 ## guests through it so their screens close on the same card the host took.
 var coop_host: CoopHost = null
+## The transport `_on_peer_left` was connected to, so the first tick after a
+## host is attached wires the disconnect seam exactly once.
+var _wired_transport: Transport = null
 var rng := RandomNumberGenerator.new()
 var rig: CameraRig
 var hud: Hud
@@ -245,7 +248,9 @@ func start_run(hero_id: String = "wizard") -> void:
 	# this line `resolved()` is trivially true and no pause would ever wait.
 	session.add_player(member.id)
 	player = member.wizard
-	player.defeated.connect(_finish.bind(false))
+	# A death is the party's business now, not the run's: the member goes down,
+	# and only the verdict that nobody is left standing ends the run.
+	player.defeated.connect(_on_member_defeated.bind(member.id))
 	add_child(player)
 	build = member.build
 	draft = member.draft
@@ -319,6 +324,9 @@ func spawn_guest_body(id: int, member_class: String) -> Wizard:
 		return null
 	var guest := member.wizard
 	add_child(guest)
+	# The guest dies into the party exactly like the host: a downed body can be
+	# picked back up, and three deaths take it out of the run.
+	guest.defeated.connect(_on_member_defeated.bind(member.id))
 	# A free-standing Main (tests) is not in a tree, where global coordinates
 	# refuse to answer; the local transform means the same thing there.
 	var host_at := player.global_position if player.is_inside_tree() else player.position
@@ -714,12 +722,135 @@ func _reduction(member: PartyMember = null) -> float:
 	return clampf(total, 0.0, 0.5)
 
 ## The one seam every hit on the hero should come through: reduction first, then
-## `Wizard.take_damage` soaks the shield before health. Enemy attacks do not call
-## this yet — wiring them is a later slice.
+## `Wizard.take_damage` soaks the shield before health. The reduction is written
+## onto the body as `damage_scale`, the very field an enemy's own hit reads, so
+## the two callers can never stack the same aura twice.
 func _damage_taken(amount: float) -> void:
 	if player == null:
 		return
-	player.take_damage(amount * (1.0 - _reduction()))
+	player.damage_scale = 1.0 - _reduction()
+	player.take_damage(amount)
+
+## A member's body ran out of health. The party decides what that means: downed
+## (revivable), out (three deaths, no longer drafting) or the end of the run.
+func _on_member_defeated(id: int) -> void:
+	if _finished or party == null:
+		return
+	var member := party.member(id)
+	if member == null:
+		return
+	apply_death(member)
+
+## Applies one death to the party and to the body, and returns the party's
+## verdict: "downed", "out" or "run_end". A body that is already out is a
+## duplicate signal and must not count a fourth death.
+func apply_death(member: PartyMember) -> String:
+	if member == null or member.wizard == null or party == null:
+		return ""
+	if member.is_out():
+		return "out"
+	var verdict := party.on_defeated(member.id)
+	if verdict == "downed" or verdict == "out":
+		var body := member.wizard
+		# Health zero is what every targeting rule reads, and a downed body is
+		# neither drawn nor solid: it is a body to be picked up, not an obstacle.
+		body.health = 0.0
+		body.visible = false
+		body.collision_layer = 0
+		_set_member_casts(member, false)
+		if verdict == "out":
+			# Three deaths: this player will never pick again, so an open vote
+			# must stop waiting on them instead of sticking for 20 seconds.
+			on_member_left(member.id)
+		return verdict
+	if verdict == "run_end":
+		_finish(false)
+	return verdict
+
+## Silences or restores a member's ability nodes. A downed body must not keep
+## auto-casting on its own, and a revive has to hand the slots back.
+func _set_member_casts(member: PartyMember, enabled: bool) -> void:
+	for slot in member.abilities:
+		var who := slot as Ability
+		if who != null:
+			who.set_process(enabled)
+
+## Ticks the revive each downed member is owed. A living player inside the
+## downed body's pickup reach for `Party.REVIVE_SECONDS` brings it back at half
+## health; walking away resets the bar.
+func _tick_revives(step: float) -> void:
+	if party == null or party.members.size() < 2:
+		return
+	var revived := party.tick_revives(step, func(_member: PartyMember) -> float: return pickup_radius())
+	if revived.is_empty():
+		return
+	for id in revived:
+		_revive_member(party.member(int(id)))
+	# A body that just stood back up is a legal target again this frame.
+	_refresh_enemy_targets()
+
+## Puts a revived member's body back on its feet: half health, drawn, solid and
+## casting again. The party half of the revive (state and the half-health
+## fraction) already happened inside `Party.tick_revives`.
+func _revive_member(member: PartyMember) -> void:
+	if member == null or member.wizard == null:
+		return
+	member.revive()
+	var body := member.wizard
+	body.heal(member.base_health * member.revive_fraction)
+	body.visible = true
+	body.collision_layer = 1
+	_set_member_casts(member, true)
+
+## How far along a downed member's revive is, in seconds on the run clock. An
+## unknown id reads zero.
+func revive_progress_of(id: int) -> float:
+	if party == null:
+		return 0.0
+	var member := party.member(id)
+	return member.revive_progress if member != null else 0.0
+
+## The first player who is not the local hero, or null in a solo run. The HUD's
+## partner line is the only thing that reads it.
+func _partner_member() -> PartyMember:
+	if party == null:
+		return null
+	for member in party.members:
+		if member.wizard != player:
+			return member
+	return null
+
+## Pushes the partner's numbers to the HUD. A solo run, or a partner who is out
+## of the run, has no line to show.
+func _push_partner_line() -> void:
+	if not is_instance_valid(hud):
+		return
+	var partner := _partner_member()
+	if partner == null or partner.is_out() or partner.wizard == null:
+		hud.hide_partner()
+		return
+	var body := partner.wizard
+	hud.show_partner(clampf(body.health / maxf(body.max_health, 1.0), 0.0, 1.0),
+			partner.state, partner.revive_progress)
+
+## Connects the host's transport the first time one is attached, so a guest who
+## drops out of the session stops a party pause waiting on them.
+func _sync_coop_transport() -> void:
+	if coop_host == null or coop_host.transport == null:
+		return
+	if _wired_transport == coop_host.transport:
+		return
+	_wired_transport = coop_host.transport
+	if not _wired_transport.peer_left.is_connected(_on_peer_left):
+		_wired_transport.peer_left.connect(_on_peer_left)
+
+## A guest left mid-run. Their body is a real party member, so this uses the
+## same seam a third death does: the vote must not wait for a pick that can
+## never arrive.
+func _on_peer_left(id: int) -> void:
+	if party == null or party.member(id) == null:
+		return
+	on_member_left(id)
 
 ## Whether the hero stands in a friendly aura or rune. A zone heal lands in
 ## full; a targeted heal outside one takes the solo 50% rate (or misses when an
@@ -984,12 +1115,20 @@ func tick(delta: float) -> void:
 	if remote:
 		_remote_tick(delta)
 		return
+	_sync_coop_transport()
 	if clock.paused:
 		# A party pause is real time: the card screen's own timer covers the
 		# local pick while the tree is paused, and this seam lets a caller (or
 		# an in-tree process that still ticks) drive the party-wide deadline.
 		tick_pick_timer(delta)
 		return
+	# Reduction rides on each living body, refreshed every frame: an enemy's own
+	# hit then needs no knowledge of whose aura it stepped into, and Sanctuary
+	# applies exactly once because `take_damage` is the only place it multiplies.
+	if party != null:
+		for member in party.members:
+			if member.is_alive() and member.wizard != null:
+				member.wizard.damage_scale = 1.0 - _reduction(member)
 	clock.advance(delta)
 	_dispatch_events()
 	if clock.time >= Timeline.RUN_END:
@@ -1030,6 +1169,9 @@ func tick(delta: float) -> void:
 		var owner := party.member(int(id)) if party != null else null
 		if owner != null and owner.wizard != null:
 			owner.wizard.shield = 0.0
+	# A downed body is picked back up by contact, so this runs on the same
+	# clamped step the rest of the party's state uses.
+	_tick_revives(step)
 	# Ground effects share the same clamped step as movement: a long frame buys
 	# them exactly one pulse, never a burst of catch-up healing or damage.
 	_tick_auras(step)
@@ -1085,6 +1227,7 @@ func tick(delta: float) -> void:
 		if boss != null:
 			hud.show_boss(boss.boss_name,
 					clampf(boss.health / maxf(boss.max_health, 1.0), 0.0, 1.0))
+	_push_partner_line()
 
 ## A guest's frame: the local body walks through the same `move` call the host
 ## uses, the replicated bodies catch up, and the camera follows. The clock,

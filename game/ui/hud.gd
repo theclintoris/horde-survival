@@ -26,7 +26,58 @@ var ability_text := ""
 var boss_name := ""
 var _arrow: Polygon2D = null
 var _arrow_label: Label = null
+## The second player's two lines. They are built in `_ready` rather than in the
+## scene so a solo `hud.tscn` stays exactly as it was; both start hidden.
+var _partner_label: Label = null
+var _partner_revive: Label = null
 var boss_fraction := 0.0
+
+func _ready() -> void:
+	_ensure_partner_labels()
+
+## Builds the partner labels inside the normal stats stack, so the scene needs
+## no new node and a test-driven HUD can create them off-tree too.
+func _ensure_partner_labels() -> void:
+	if not is_instance_valid(_partner_label):
+		_partner_label = _make_partner_label("Partner")
+	if not is_instance_valid(_partner_revive):
+		_partner_revive = _make_partner_label("PartnerRevive")
+
+func _make_partner_label(node_name: String) -> Label:
+	var label := Label.new()
+	label.name = node_name
+	label.add_theme_font_size_override("font_size", 12)
+	label.visible = false
+	var content := get_node_or_null("Stats/Content")
+	if content != null:
+		content.add_child(label)
+	else:
+		add_child(label)
+	return label
+
+## The second player's health and, while they are down, how far their revive bar
+## has filled: "Down 62%" is the share of `Party.REVIVE_SECONDS` a helper has
+## already stood for. A negative fraction means there is no partner at all.
+func show_partner(health_fraction: float, state: int, revive_progress: float) -> void:
+	_ensure_partner_labels()
+	if health_fraction < 0.0:
+		hide_partner()
+		return
+	_partner_label.text = "Partner %d%%" % int(round(clampf(health_fraction, 0.0, 1.0) * 100.0))
+	_partner_label.show()
+	if state == PartyMember.State.DOWNED:
+		var filled := clampf(revive_progress / Party.REVIVE_SECONDS, 0.0, 1.0)
+		_partner_revive.text = "Down %d%%" % int(round(filled * 100.0))
+		_partner_revive.show()
+	else:
+		_partner_revive.hide()
+
+## No second player in the run: both partner lines go away.
+func hide_partner() -> void:
+	if is_instance_valid(_partner_label):
+		_partner_label.hide()
+	if is_instance_valid(_partner_revive):
+		_partner_revive.hide()
 
 func bind(new_clock: RunClock, new_xp: XpPool, new_player: Wizard, new_build: BuildState) -> void:
 	clock = new_clock

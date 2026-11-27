@@ -13,6 +13,10 @@ var max_health := BASE_HEALTH
 ## Damage the hero can absorb before health is touched. A barrier grants it;
 ## nothing here ticks it down, because `Main` owns its duration.
 var shield := 0.0
+## The multiplier every hit on this body passes through before the shield soaks
+## it. `Main` refreshes it each tick from the auras the body stands in, so an
+## enemy can call `take_damage` directly and still have Sanctuary apply once.
+var damage_scale := 1.0
 var speed_multiplier := 1.0
 var arena_limit := 0.0
 ## Debuffs the hero is carrying, as ids a cleanse can answer ("burn", "poison",
@@ -73,14 +77,15 @@ func set_max_health(value: float) -> void:
 	max_health = value
 
 ## Damage spends the shield before it reaches health, so a fully absorbed hit
-## leaves the hero untouched. The sheet is the first layer; reduction and armour
-## are applied by the caller, before this point.
+## leaves the hero untouched. The sheet is the first layer; reduction rides on
+## `damage_scale` and is applied here, once, before the shield soaks the hit.
 func take_damage(amount: float) -> void:
 	if health <= 0.0:
 		return
-	var soak := minf(shield, amount)
+	var hit := amount * damage_scale
+	var soak := minf(shield, hit)
 	shield -= soak
-	health = maxf(0.0, health - (amount - soak))
+	health = maxf(0.0, health - (hit - soak))
 	_hurt_time = 0.18
 	if health == 0.0:
 		defeated.emit()
