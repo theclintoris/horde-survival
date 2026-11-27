@@ -2020,7 +2020,7 @@ func test_finishing_banks_the_gold_it_earned() -> void:
 Task 23 loaded the cleric's weapon definition but nothing consumed it: `Ability.tick` emits `cast_fired` and `Main.cast_at` always makes a projectile, so a cleric run still throws a bolt. This task closes that, and stops the suite touching the player's real gold profile.
 
 **Files:**
-- Modify: `game/scenes/main.gd`, `game/tests/test_run_wiring.gd`, `game/tests/test_slice_flow.gd`, `game/tests/test_kill_grants_xp.gd`
+- Modify: `game/scenes/main.gd`, `game/tests/test_run_wiring.gd`, `game/tests/test_slice_flow.gd`
 - Test: the three modified files
 
 **Interfaces:**
@@ -2062,7 +2062,7 @@ func test_zeal_blesses_until_its_duration_runs_out() -> void:
 	main.free()
 ```
 
-Two existing tests must stop writing the player's real profile, because `_finish` now banks gold: in `game/tests/test_slice_flow.gd` and `game/tests/test_kill_grants_xp.gd`, set `main.profile_path = "user://test_meta_<file>.json"` immediately after `Main.new()` (and delete that file first), exactly as `game/tests/test_meta_progress.gd` already does for its own path.
+One existing test must stop writing the player's real profile, because `_finish` now banks gold: `game/tests/test_slice_flow.gd` is the only test that finishes a run. Give its arena a test profile (`main.profile_path = "user://test_meta_slice_flow.json"` right after `Main.new()`, deleting that file first), exactly as `game/tests/test_meta_progress.gd` already does for its own path. This is an authorised one-line isolation edit, not a behavioural change.
 
 - [ ] **Step 2: Run and watch it fail** — `Cannot infer the type of "before" variable` is not the shape; the failure is `Invalid call. Nonexistent function 'resolve_cast' in base 'Node (main.gd)'` for both new methods, `TESTS 232 passed 2 failed`.
 
