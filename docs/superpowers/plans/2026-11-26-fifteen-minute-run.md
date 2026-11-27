@@ -1756,17 +1756,84 @@ static func resolve_weapon(ability: Ability, enemies: Array, mods: RunModifiers,
 
 **Files:**
 - Create: `game/progress/meta_progress.gd`
-- Modify: `game/scenes/main.gd`, `game/ui/hud.gd`
 - Test: `game/tests/test_meta_progress.gd`
 
 **Interfaces:**
-- Produces: `class_name MetaProgress`; `func load_from(path: String) -> void`; `func save_to(path: String) -> void`; `func gold() -> int`; `func run_payout(kills: int, bounty: float, minibosses: int, boss_spawned: bool, boss_killed: bool) -> int`; `func level(stat: String) -> int`; `func cost(stat: String) -> int`; `func buy(stat: String) -> bool`.
+- `class_name MetaProgress extends RefCounted`; `var gold := 0`; `var levels: Dictionary = {}`.
+- `func load_from(path: String) -> bool` — returns false and leaves a fresh profile when the file is missing or unparseable; `func save_to(path: String) -> bool`; `func level(stat: String) -> int`; `func cost(stat: String) -> int`; `func buy(stat: String) -> bool`.
+- `func run_payout(kills: int, bounty: float, minibosses: int, boss_spawned: bool, boss_killed: bool) -> int` — returns `roundi(kills * bounty) + minibosses * 250 + (150 if boss_spawned else 0) + (400 if boss_killed else 0)`. The boss-spawn and boss-kill bonuses are **independent flags**, which is what makes a loss after the boss appears pay 150 but never 400.
+- Cost curve: `cost(stat) = roundi(base * pow(1.5, level))` with `base` from the tier table — C offence `130` (Damage, Critical Damage, Cast Speed, Ability Size, Critical Chance, Luck, Reroll, Banish, Lock), B defence `90` (Max HP, Armour, Regen, Move Speed, Dodge), A utility `60` (Exp Gain, Bounty); an unknown stat costs `0` and cannot be bought. `MAX_LEVEL := 10`.
+- Persistence shape: `{"gold": int, "levels": {stat: int}}` written with `JSON.stringify` and read back with `JSON.parse_string`, always through the passed path so tests use `user://test_meta.json` (delete it at the start of every test).
 
-- [ ] **Step 1: Write the failing test** — a run of 100 kills at bounty 1.5 with one miniboss and a boss killed pays `150 + 250 + 400 + 150` (the working values from the spec §6.4/§6.7); **a loss with the boss spawned pays 150 + 250 and never 400**; buying deducts exactly `cost(stat)` and raises the level by one; a level-10 stat cannot be bought; a missing file loads a fresh profile; **a corrupt file loads fresh with an empty log-free state rather than crashing** — the Review Focus case.
-- [ ] **Step 2: Run it and watch it fail.**
-- [ ] **Step 3: Implement** — `user://meta.json` round-trip with `JSON.stringify` and a `{"gold", "levels"}` shape; payouts computed once per run and never on restart.
+**Test — `game/tests/test_meta_progress.gd`** (five functions; 217 + 5 = 222):
+
+```gdscript
+extends TestCase
+
+const PATH := "user://test_meta.json"
+
+func _fresh() -> MetaProgress:
+	if FileAccess.file_exists(PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(PATH))
+	var meta := MetaProgress.new()
+	meta.load_from(PATH)
+	return meta
+
+func test_a_won_run_banks_every_bonus() -> void:
+	var meta := _fresh()
+	assert_eq(meta.run_payout(100, 1.5, 1, true, true), 950, "150 kills + 250 + 150 + 400")
+	assert_eq(meta.run_payout(0, 1.0, 0, false, false), 0, "an empty run pays nothing")
+
+func test_a_loss_after_the_boss_appears_never_pays_the_kill_bonus() -> void:
+	var meta := _fresh()
+	assert_eq(meta.run_payout(100, 1.5, 1, true, false), 550, "150 + 250 + 150")
+	assert_eq(meta.run_payout(100, 1.5, 0, false, false), 150, "kills only")
+
+func test_buying_deducts_the_cost_and_raises_the_level() -> void:
+	var meta := _fresh()
+	meta.gold = 1000
+	var price := meta.cost("Damage")
+	assert_eq(price, 130, "offence tier base")
+	assert_true(meta.buy("Damage"), "bought")
+	assert_eq(meta.level("Damage"), 1, "one level")
+	assert_eq(meta.gold, 1000 - 130, "paid exactly")
+	assert_eq(meta.cost("Damage"), 196, "195.0 rounds to 196")
+	assert_true(not meta.buy("Damage") or meta.gold == 870 - 196, "the next level costs more")
+
+func test_a_maxed_stat_cannot_be_bought() -> void:
+	var meta := _fresh()
+	meta.gold = 1000000
+	for i in MetaProgress.MAX_LEVEL:
+		assert_true(meta.buy("Max HP"), "level %d" % i)
+	assert_eq(meta.level("Max HP"), 10, "capped")
+	assert_true(not meta.buy("Max HP"), "refused at the cap")
+	assert_eq(meta.level("Max HP"), 10, "still ten")
+
+func test_a_corrupt_or_missing_file_loads_a_fresh_profile() -> void:
+	var meta := _fresh()
+	assert_eq(meta.gold, 0, "fresh gold")
+	assert_eq(meta.level("Damage"), 0, "fresh levels")
+	meta.gold = 500
+	meta.levels["Luck"] = 3
+	assert_true(meta.save_to(PATH), "saved")
+	var reloaded := MetaProgress.new()
+	assert_true(reloaded.load_from(PATH), "loaded")
+	assert_eq(reloaded.gold, 500, "gold survived")
+	assert_eq(reloaded.level("Luck"), 3, "levels survived")
+	var broken := FileAccess.open(PATH, FileAccess.WRITE)
+	broken.store_string("{ this is not json")
+	broken.close()
+	var recovered := MetaProgress.new()
+	assert_true(not recovered.load_from(PATH), "reports the failure")
+	assert_eq(recovered.gold, 0, "fresh gold, no crash")
+	assert_eq(recovered.level("Luck"), 0, "fresh levels")
+```
+
+- [ ] **Step 1: Write the failing test** — as above; fails on the missing class.
+- [ ] **Step 2: Run and watch it fail.**
+- [ ] **Step 3: Implement** `game/progress/meta_progress.gd` with the interfaces above. `load_from` must `DirAccess.remove_absolute` nothing itself (tests own cleanup), catch `JSON.parse_string` returning `null`, and accept only a `Dictionary` with a numeric `gold` and a `Dictionary` `levels` — anything else keeps the fresh profile and returns false. `save_to` uses `FileAccess.open(path, FileAccess.WRITE)` and returns false when the handle is null.
 - [ ] **Step 4: Suite** — `TESTS 222 passed 0 failed`.
-- [ ] **Step 5: Commit** — `git commit -m "feat: bank gold and persist meta progression"`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: bank gold and persist meta progression"`
 
 ---
 
