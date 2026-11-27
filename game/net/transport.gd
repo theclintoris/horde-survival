@@ -29,3 +29,6 @@ func poll() -> void:
 
 func get_peer_count() -> int:
 	return 0
+
+func has_peer() -> bool:
+	return false

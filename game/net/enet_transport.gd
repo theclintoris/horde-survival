@@ -17,9 +17,15 @@ var _announced := false
 var _peer_ids: Array[int] = []
 
 func host(port: int) -> void:
+	# A second host()/join() replaces the previous session: the old peer is
+	# closed explicitly rather than left to the destructor, and local_id is 0
+	# until this session is actually ready (ruling R1). Unlike a client, a host
+	# never emits `peer_joined` for itself - it is ready at local_id = 1 - so
+	# there is no join announcement to match.
+	_host = false
+	if _peer != null:
+		_peer.close()
 	_peer_ids.clear()
-	# A second host()/join() is a fresh session: local_id is 0 until this
-	# session is actually ready (ruling R1), and the transition is announced.
 	_announced = false
 	_last_status = MultiplayerPeer.CONNECTION_DISCONNECTED
 	local_id = 0
@@ -33,6 +39,12 @@ func host(port: int) -> void:
 	_host = true
 
 func join(ip: String, port: int) -> void:
+	# A second host()/join() replaces the previous session: the old peer is
+	# closed explicitly rather than left to the destructor, and the new link is
+	# not ready until it connects (local_id is 0 in the meantime, ruling R1).
+	_host = false
+	if _peer != null:
+		_peer.close()
 	_peer_ids.clear()
 	_announced = false
 	_last_status = MultiplayerPeer.CONNECTION_DISCONNECTED
@@ -78,6 +90,7 @@ func poll() -> void:
 			_peer = null
 			_peer_ids.clear()
 			local_id = 0
+			_host = false
 			_last_status = MultiplayerPeer.CONNECTION_DISCONNECTED
 			_announced = false
 			return
@@ -100,6 +113,9 @@ func get_peer_count() -> int:
 	if _peer == null or not _host:
 		return 0
 	return _peer_ids.size()
+
+func has_peer() -> bool:
+	return _peer != null and _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
 
 # Godot reports the server to a client twice: `peer_connected(1)` for the server
 # peer and CONNECTION_CONNECTED for the local link. Emitting from both would
@@ -130,6 +146,9 @@ func _handle_status(status: MultiplayerPeer.ConnectionStatus) -> void:
 	elif status == MultiplayerPeer.CONNECTION_DISCONNECTED:
 		if _announced:
 			_announced = false
+			# Ruling R1: local_id is 0 without a connection, so a peer_left
+			# handler that reads it must not see the dead id.
+			local_id = 0
 			peer_left.emit(1)
 		elif not _host:
 			failed.emit("No host answered.")

@@ -92,13 +92,15 @@ func test_a_lost_host_is_reported_once_and_the_socket_is_reaped() -> void:
 		client.poll()
 		await tree.process_frame
 	assert_eq(client.local_id, 0, "the reaped transport clears the local id")
-	assert_eq(client.get_peer_count(), 0, "the reaped transport leaves no peers")
+	assert_eq(client.has_peer(), false, "the socket is reaped")
 	assert_eq(left.size(), 1, "polling after the loss does not repeat peer_left")
 	client.close()
 
 func test_close_is_idempotent() -> void:
 	var transport := EnetTransport.new()
 	transport.host(PORT)
+	assert_eq(transport.local_id, 1, "a host is ready as peer 1 (is port %d already in use?)" % PORT)
+	assert_true(transport.is_host(), "host() takes the host role")
 	transport.close()
 	transport.close()
 	assert_eq(transport.local_id, 0, "close clears the local id")
@@ -106,3 +108,32 @@ func test_close_is_idempotent() -> void:
 	assert_eq(transport.get_peer_count(), 0, "close leaves no peers")
 	transport.poll()
 	assert_eq(transport.local_id, 0, "polling a closed transport is a no-op")
+
+func test_a_refused_join_reports_once_and_leaves_nothing_polling() -> void:
+	var transport := EnetTransport.new()
+	var failures: Array = []
+	transport.failed.connect(func(reason: String) -> void: failures.append(reason))
+	transport.join("127.0.0.1", 7842)
+	# Nothing listens on 7842, so ENet reports the refusal on its own - but only
+	# after its default timeout of tens of seconds. Shortening the peer's timeout
+	# surfaces that same refusal quickly without faking the transport's state.
+	# Poll in a wall-clock loop: a headless frame is far shorter than an ENet
+	# timeout, so counting frames would race the clock.
+	var peer := transport._peer.get_peer(1)
+	assert_true(peer != null, "the client tracks its server peer before the first poll")
+	if peer != null:
+		peer.set_timeout(100, 100, 300)
+	for i in 600:
+		transport.poll()
+		if failures.size() > 0:
+			break
+		OS.delay_msec(5)
+	assert_eq(failures.size(), 1, "the refused join is reported exactly once")
+	assert_eq(transport.local_id, 0, "a refused join leaves no local id")
+	assert_eq(transport.has_peer(), false, "a refused join leaves no peer")
+	# The reaped transport is inert: polling and sending must not raise.
+	for i in 2:
+		transport.poll()
+	transport.send(0, PackedByteArray([1]))
+	assert_eq(failures.size(), 1, "polling and sending after the refusal stay silent")
+	transport.close()
