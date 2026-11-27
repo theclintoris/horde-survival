@@ -6,6 +6,7 @@ signal defeated
 const SPEED := 5.0
 const BODY_RADIUS := 0.38
 const BASE_HEALTH := 100.0
+const GROUND_Y := 0.0
 
 var health := BASE_HEALTH
 var max_health := BASE_HEALTH
@@ -20,6 +21,12 @@ func _ready() -> void:
 	rig = ActorVisual.new()
 	rig.model = ActorVisual.Model.WIZARD
 	add_child(rig)
+
+## The meadow is flat, so a body belongs at y = 0. A collision resolve can push
+## a body out along a downward normal, and with no floor collider and no gravity
+## nothing would ever lift it back out of the ground.
+func snap_to_ground() -> void:
+	position.y = GROUND_Y
 
 func move(direction: Vector2, delta: float) -> void:
 	var planar := Vector3(direction.x, 0.0, direction.y)
@@ -39,6 +46,7 @@ func move(direction: Vector2, delta: float) -> void:
 		else:
 			position += motion
 	velocity = (position - start) / delta if delta > 0.0 else Vector3.ZERO
+	position.y = GROUND_Y
 	if not planar.is_zero_approx():
 		facing = planar.normalized()
 	_cast_time = maxf(0.0, _cast_time - delta)

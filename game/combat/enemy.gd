@@ -87,6 +87,13 @@ func make_boss(boss_name: String, multiplier: float, element: String) -> void:
 func move_speed() -> float:
 	return _move_speed
 
+## The meadow is flat, so a body belongs at y = 0. `move_and_slide` resolves
+## overlap between packed capsules by pushing one out along an arbitrary normal;
+## a downward push leaves the body under the ground with only its head showing,
+## and nothing lifts it back (no floor collider, no gravity).
+func snap_to_ground() -> void:
+	position.y = 0.0
+
 func _ready() -> void:
 	rig = ActorVisual.new()
 	_body = get_node_or_null("CollisionShape3D") as CollisionShape3D
@@ -126,6 +133,7 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(target):
 		_pursue(step, speed, attack_rate)
 	_update_pose(step)
+	snap_to_ground()
 
 func _pursue(step: float, speed: float, attack_rate: float) -> void:
 	var offset := target.global_position - global_position
