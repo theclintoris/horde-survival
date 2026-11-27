@@ -921,20 +921,148 @@ var ability_level: int:
 
 ---
 
-### Task 14: Ability cards in the deck
+### Task 14: Ability cards from the hero pool
 
 **Files:**
-- Modify: `game/cards/card_deck.gd`, `game/progress/build_state.gd`
+- Modify: `game/cards/card_deck.gd`
 - Test: `game/tests/test_ability_cards.gd`
 
 **Interfaces:**
-- Produces: `CardDeck.offers(state: Dictionary, pool: Array, rng: RandomNumberGenerator) -> Array` where `pool` is the hero's ten-ability list; ability cards carry `{"kind": "ability", "ability_id", "replaces", "new_level"}`.
+- Produces: `CardDeck.offers(state: Dictionary, rng: RandomNumberGenerator, event_kinds: Array = ["hit"], pool: Array = []) -> Array[Dictionary]` — `pool` is the hero's ten-ability list. The new parameter is **appended and optional**, so every existing caller and test keeps its behaviour.
+- An ability card carries `{"kind": "ability", "ability_id": String, "replaces": String, "new_level": int, "levels_gained": int}`. `replaces == ""` means "new ability"; otherwise it names the held ability being upgraded.
+- The pool resolves as `pool` when non-empty, else `state.get("pool", ["arcane_bolt"])`, so a state built by `BuildState.as_context()` with no pool still upgrades the wizard's bolt exactly as today.
+- Held abilities resolve from `state["abilities"]`; when that key is missing, fall back to the single `ability_id`/`ability_level` pair.
+- Rule: a **new** ability is only offered while a slot is free and the pool holds an unowned id; an **upgrade** is only offered for a held ability below level 15. When both are possible the deck picks by `rng.randf() < 0.5`; when neither is, no ability card is added.
 
-- [ ] **Step 1: Write the failing test** — with an empty slot the deck can offer a **new** ability with `replaces == ""`; with four slots full every ability card names a `replaces` id; an upgrade card names a held id and a `new_level` above its current level; a pool with only owned abilities offers no duplicates.
+**Test — `game/tests/test_ability_cards.gd`** (six functions; 179 + 6 = 185):
+
+```gdscript
+extends TestCase
+
+const POOL := ["arcane_bolt", "zap", "heal", "guard", "nova"]
+
+func _state(entries: Array) -> Dictionary:
+	var abilities: Array = []
+	for entry in entries:
+		abilities.append({"ability_id": entry[0], "level": int(entry[1]), "imbue": "", "second_imbue": ""})
+	return {"abilities": abilities, "ability_count": abilities.size(), "slots": 4, "luck": 0, "imbue": ""}
+
+func _ability_cards(offers: Array) -> Array:
+	var cards: Array = []
+	for offer in offers:
+		if str(offer.get("kind", "")) == "ability":
+			cards.append(offer)
+	return cards
+
+func test_a_free_slot_can_offer_a_new_ability() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var state := _state([["arcane_bolt", 15], ["zap", 15]])
+	for i in 20:
+		var cards := _ability_cards(CardDeck.offers(state, rng, ["hit"], POOL))
+		assert_eq(cards.size(), 1, "one ability card")
+		assert_eq(str(cards[0]["replaces"]), "", "a new ability")
+		assert_true(POOL.has(str(cards[0]["ability_id"])), "from the pool")
+		assert_true(str(cards[0]["ability_id"]) != "arcane_bolt" and str(cards[0]["ability_id"]) != "zap", "not one already held")
+
+func test_a_full_build_only_offers_replacements() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	var state := _state([["arcane_bolt", 3], ["zap", 3], ["heal", 3], ["guard", 3]])
+	for i in 20:
+		var cards := _ability_cards(CardDeck.offers(state, rng, ["hit"], POOL))
+		assert_eq(cards.size(), 1, "one ability card")
+		assert_true(str(cards[0]["replaces"]) != "", "names what it replaces")
+		assert_true(["arcane_bolt", "zap", "heal", "guard"].has(str(cards[0]["replaces"])), "a held ability")
+
+func test_an_upgrade_names_a_held_ability_and_raises_it() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	var held := ["arcane_bolt", "zap", "heal", "guard"]
+	var state := _state([["arcane_bolt", 15], ["zap", 3], ["heal", 15], ["guard", 15]])
+	for i in 20:
+		var cards := _ability_cards(CardDeck.offers(state, rng, ["hit"], held))
+		assert_eq(cards.size(), 1, "one ability card")
+		assert_eq(str(cards[0]["replaces"]), "zap", "the only upgradeable one")
+		assert_eq(str(cards[0]["ability_id"]), "zap", "the card's own ability")
+		assert_true(int(cards[0]["new_level"]) > 3, "a real upgrade")
+		assert_true(int(cards[0]["new_level"]) <= 15, "never past the ceiling")
+
+func test_a_pool_of_owned_abilities_offers_no_new_card() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var held := ["arcane_bolt", "zap", "heal", "guard"]
+	var state := _state([["arcane_bolt", 10], ["zap", 10], ["heal", 10], ["guard", 10]])
+	for i in 20:
+		for card in _ability_cards(CardDeck.offers(state, rng, ["hit"], held)):
+			assert_true(str(card["replaces"]) != "", "every card is a replacement")
+
+func test_a_capped_build_is_offered_no_upgrade() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 13
+	var state := _state([["arcane_bolt", 15], ["zap", 15], ["heal", 15], ["guard", 15]])
+	for i in 20:
+		for card in _ability_cards(CardDeck.offers(state, rng, ["hit"], POOL)):
+			assert_eq(int(card["new_level"]), Rarity.ability_levels(int(card["rarity"])), "a new ability starts at its rolled level")
+
+func test_the_deck_keeps_three_distinct_offers() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 17
+	var state := _state([["arcane_bolt", 3], ["zap", 3]])
+	var offers := CardDeck.offers(state, rng, ["hit"], POOL)
+	assert_eq(offers.size(), 3, "three offers")
+	var ids: Array = []
+	for offer in offers:
+		assert_true(not ids.has(str(offer["id"])), "distinct ids")
+		ids.append(str(offer["id"]))
+```
+
+- [ ] **Step 1: Write the failing test** — `game/tests/test_ability_cards.gd` exactly as above (`FAIL ... failed to load`, `TESTS 179 passed 1 failed`).
 - [ ] **Step 2: Run it and watch it fail.**
-- [ ] **Step 3: Implement.**
+- [ ] **Step 3: Implement** — in `game/cards/card_deck.gd`, change the signature to `static func offers(state: Dictionary, rng: RandomNumberGenerator, event_kinds: Array = ["hit"], pool: Array = []) -> Array[Dictionary]`, then replace the single-ability block with one call to a new `static func _ability_offer(state, pool, luck, rng) -> Dictionary` that returns `{}` when no ability applies:
+
+```gdscript
+static func _ability_offer(state: Dictionary, pool: Array, luck: int, rng: RandomNumberGenerator) -> Dictionary:
+	var candidates: Array = pool if not pool.is_empty() else state.get("pool", ["arcane_bolt"])
+	var held: Array = state.get("abilities", [])
+	if held.is_empty():
+		held = [{"ability_id": str(state.get("ability_id", "arcane_bolt")), "level": int(state.get("ability_level", 1))}]
+	var owned := {}
+	var upgradable: Array = []
+	for entry in held:
+		var id := str(entry.get("ability_id", ""))
+		owned[id] = true
+		if int(entry.get("level", 1)) < 15:
+			upgradable.append(id)
+	var fresh: Array = []
+	for id in candidates:
+		if not owned.has(str(id)):
+			fresh.append(str(id))
+	var make_new := not fresh.is_empty() and (upgradable.is_empty() or rng.randf() < 0.5)
+	if make_new:
+		var id: String = str(fresh[rng.randi_range(0, fresh.size() - 1)])
+		var card := _roll({"id": "ability_" + id, "kind": "ability", "ability_id": id}, luck, rng)
+		card["replaces"] = ""
+		card["new_level"] = Rarity.ability_levels(int(card["rarity"]))
+		card["levels_gained"] = int(card["new_level"])
+		return card
+	if upgradable.is_empty():
+		return {}
+	var target: String = str(upgradable[rng.randi_range(0, upgradable.size() - 1)])
+	var level: int = 1
+	for entry in held:
+		if str(entry.get("ability_id", "")) == target:
+			level = int(entry.get("level", 1))
+	var upgrade := _roll({"id": "ability_" + target, "kind": "ability", "ability_id": target}, luck, rng)
+	upgrade["replaces"] = target
+	upgrade["new_level"] = mini(level + Rarity.ability_levels(int(upgrade["rarity"])), 15)
+	upgrade["levels_gained"] = int(upgrade["new_level"]) - level
+	return upgrade
+```
+
+Then in `offers`, after the typed `offers`/`used_ids` declarations: `var ability_card := _ability_offer(state, pool, luck, rng); if not ability_card.is_empty(): offers.append(ability_card); used_ids.append(str(ability_card["id"]))`. Everything else (imbue offer at level ≥ 10, stat fill to three) stays as it is.
 - [ ] **Step 4: Suite** — `TESTS 185 passed 0 failed`.
-- [ ] **Step 5: Commit** — `git commit -m "feat: draft new abilities and upgrades from the hero pool"`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: draft new abilities and upgrades from the hero pool"`
 
 ---
 
