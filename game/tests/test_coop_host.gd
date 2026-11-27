@@ -10,7 +10,12 @@ func _host() -> Main:
 
 func test_a_second_body_is_spawned_and_registered() -> void:
 	var main := _host()
+	var enemy := Enemy.new()
+	main.spawner.add_child(enemy)
+	enemy.position = Vector3(1.0, 0, 0)
+	enemy.set_targets([main.player])
 	var guest: Wizard = main.spawn_guest_body(2, "cleric")
+	assert_eq(enemy.target, guest, "spawn re-aims existing enemies")
 	assert_true(guest != null, "guest body exists")
 	assert_eq(main.party.members.size(), 2, "two members")
 	assert_eq(main.party.member(2).wizard, guest, "registered")
@@ -69,4 +74,31 @@ func test_a_drafted_card_reaches_only_the_picking_body() -> void:
 	main._apply_and_resume({"kind": "ability", "ability_id": "mend", "rarity": 0})
 	assert_true(main.build.level_of("mend") >= 1, "host took mend")
 	assert_eq(main.party.member(2).build.level_of("mend"), -1, "guest did not")
+	main.free()
+
+func test_a_guest_barrier_expires_on_its_own_clock() -> void:
+	var main := _host()
+	var guest: Wizard = main.spawn_guest_body(2, "cleric")
+	var def := ClassKit.definition_for("cleric", "warding_light")
+	main._cast_barrier(def, main.party.member(2))
+	assert_almost_eq(guest.shield, 40.0, 0.001, "guest shield up")
+	assert_almost_eq(main.player.shield, 0.0, 0.001, "host shield was never granted")
+	for i in int(round(8.1 / RunClock.MAX_STEP)):
+		main.tick(RunClock.MAX_STEP)
+	assert_almost_eq(guest.shield, 0.0, 0.001, "guest shield expires")
+	assert_almost_eq(main.player.shield, 0.0, 0.001, "host shield still untouched")
+	main.free()
+
+func test_a_guest_barrier_does_not_restart_the_host_clock() -> void:
+	var main := _host()
+	var guest: Wizard = main.spawn_guest_body(2, "cleric")
+	var def := ClassKit.definition_for("cleric", "warding_light")
+	main._cast_barrier(def)
+	for i in 79:
+		main.tick(RunClock.MAX_STEP)
+	main._cast_barrier(def, main.party.member(2))
+	for i in 5:
+		main.tick(RunClock.MAX_STEP)
+	assert_almost_eq(main.player.shield, 0.0, 0.001, "host clock still expired")
+	assert_almost_eq(guest.shield, 40.0, 0.001, "guest shield still up")
 	main.free()

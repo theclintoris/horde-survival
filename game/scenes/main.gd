@@ -65,9 +65,11 @@ var _class_heal_affinity := 1.0
 ## Hit points per second the hero restores while the run is live. Zero until a
 ## class row or a meta stat supplies a rate.
 var _regen := 0.0
-## Seconds left on the current barrier. Warding Light sets it from the row's
-## duration; at zero the shield it granted is spent.
-var _shield_time := 0.0
+## Seconds left on each body's barrier, keyed by party member id. Warding Light
+## sets a member's entry from the row's duration; at zero that member's shield
+## is spent. The clock is per body so a guest's barrier cannot outlive its own
+## timer on the host's clock.
+var _shield_times: Dictionary = {}
 ## Live auras, one record per ability id. The record carries the circle, its
 ## clock, its reduction and the heal one pulse lands for the ability's level.
 var auras: Dictionary = {}
@@ -521,7 +523,8 @@ func _cast_barrier(def: AbilityDef, member: PartyMember = null) -> void:
 	if def == null or caster == null:
 		return
 	caster.shield = maxf(caster.shield, def.shield)
-	_shield_time = def.duration
+	var owner := member if member != null else _local_member()
+	_shield_times[owner.id if owner != null else 0] = def.duration
 
 ## Aura records: one per ability id, so a re-cast refreshes the timer and the
 ## centre rather than stacking. The record keeps the ability's level because
@@ -615,14 +618,24 @@ func _tick_runes(step: float) -> void:
 			runes.remove_at(i)
 			rune.queue_free()
 
-## The run owns the numbers, the rig owns the shapes. The aura dome is sized to
-## the aura the hero is standing in and fades with that aura's clock; the
-## barrier shell shows exactly while a shield is left to spend.
+## The run owns the numbers, the rig owns the shapes. Every body shows the aura
+## dome it is standing in and its own barrier shell, so a guest's shield is
+## visible on the guest rather than only on the host.
 func _sync_effect_visuals() -> void:
+	if party != null:
+		for member in party.members:
+			var body := member.wizard
+			if body == null or body.rig == null:
+				continue
+			_show_effects(body)
+		return
 	# A run torn down outside the scene tree never ran the hero's `_ready`, so
 	# there is no rig to draw on and nothing to do.
 	if player == null or player.rig == null:
 		return
+	_show_effects(player)
+
+func _show_effects(body: Wizard) -> void:
 	var radius := 0.0
 	var fraction := 0.0
 	for id in auras:
@@ -631,15 +644,15 @@ func _sync_effect_visuals() -> void:
 		if life <= 0.0:
 			continue
 		var center: Vector3 = aura.get("center", Vector3.ZERO)
-		if Torus.wrap_point(player.position - center).length() > float(aura.get("radius", 0.0)):
+		if Torus.wrap_point(body.position - center).length() > float(aura.get("radius", 0.0)):
 			continue
 		var def: AbilityDef = aura.get("def")
 		var total := float(def.duration) if def != null else 1.0
 		if float(aura.get("radius", 0.0)) > radius:
 			radius = float(aura.get("radius", 0.0))
 			fraction = clampf(life / maxf(total, 0.001), 0.0, 1.0)
-	player.rig.set_aura(radius, fraction)
-	player.rig.set_barrier(player.shield > 0.0)
+	body.rig.set_aura(radius, fraction)
+	body.rig.set_barrier(body.shield > 0.0)
 
 ## Incoming damage is reduced by every live aura the hero stands in, clamped so
 ## overlapping ground can never make the hero untouchable.
@@ -938,12 +951,18 @@ func tick(delta: float) -> void:
 	# so a long frame cannot restore more than the clock advanced. A healed hero
 	# never passes `max_health`, which is what stops regen at the cap.
 	player.heal(_regen * step)
-	# A barrier's shield lasts exactly its row's duration, then drops away.
-	if _shield_time > 0.0:
-		_shield_time -= step
-		if _shield_time <= 0.0:
-			_shield_time = 0.0
-			player.shield = 0.0
+	# A barrier's shield lasts exactly its row's duration on its caster's own
+	# clock, then that body's shield drops away. Other bodies' clocks are not
+	# touched by a cast, so a guest's Warding Light cannot extend the host's.
+	for id in _shield_times.keys():
+		var left := float(_shield_times[id]) - step
+		if left > 0.0:
+			_shield_times[id] = left
+			continue
+		_shield_times.erase(id)
+		var owner := party.member(int(id)) if party != null else null
+		if owner != null and owner.wizard != null:
+			owner.wizard.shield = 0.0
 	# Ground effects share the same clamped step as movement: a long frame buys
 	# them exactly one pulse, never a burst of catch-up healing or damage.
 	_tick_auras(step)
