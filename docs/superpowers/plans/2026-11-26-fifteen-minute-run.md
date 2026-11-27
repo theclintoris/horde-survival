@@ -1763,7 +1763,7 @@ static func resolve_weapon(ability: Ability, enemies: Array, mods: RunModifiers,
 - `func load_from(path: String) -> bool` — returns false and leaves a fresh profile when the file is missing or unparseable; `func save_to(path: String) -> bool`; `func level(stat: String) -> int`; `func cost(stat: String) -> int`; `func buy(stat: String) -> bool`.
 - `func run_payout(kills: int, bounty: float, minibosses: int, boss_spawned: bool, boss_killed: bool) -> int` — returns `roundi(kills * bounty) + minibosses * 250 + (150 if boss_spawned else 0) + (400 if boss_killed else 0)`. The boss-spawn and boss-kill bonuses are **independent flags**, which is what makes a loss after the boss appears pay 150 but never 400.
 - Cost curve: `cost(stat) = roundi(base * pow(1.5, level))` with `base` from the tier table — C offence `130` (Damage, Critical Damage, Cast Speed, Ability Size, Critical Chance, Luck, Reroll, Banish, Lock), B defence `90` (Max HP, Armour, Regen, Move Speed, Dodge), A utility `60` (Exp Gain, Bounty); an unknown stat costs `0` and cannot be bought. `MAX_LEVEL := 10`.
-- Persistence shape: `{"gold": int, "levels": {stat: int}}` written with `JSON.stringify` and read back with `JSON.parse_string`, always through the passed path so tests use `user://test_meta.json` (delete it at the start of every test).
+- Persistence shape: `{"gold": int, "levels": {stat: int}}` written with `JSON.stringify` and read back with `JSON.new().parse(text)` (never `JSON.parse_string`, which prints an `ERROR:` line on garbage), always through the passed path so tests use `user://test_meta.json` (delete it at the start of every test).
 
 **Test — `game/tests/test_meta_progress.gd`** (five functions; 217 + 5 = 222):
 
@@ -1841,18 +1841,75 @@ func test_a_corrupt_or_missing_file_loads_a_fresh_profile() -> void:
 ### Task 22: The shop
 
 **Files:**
-- Create: `game/ui/shop.tscn`, `game/ui/shop.gd`
-- Modify: `game/scenes/main.gd`
+- Create: `game/ui/shop.gd`, `game/ui/shop.tscn`
 - Test: `game/tests/test_shop.gd`
 
 **Interfaces:**
-- Produces: `class_name Shop`; `func bind(meta: MetaProgress) -> void`; `func rows() -> Array` (20 entries with `{stat, level, cost, purchasable, label}`); `func purchase(index: int) -> bool`.
+- `class_name Shop extends Control`; `const PURCHASABLE: Array[String]` — the sixteen live rows in display order: `Damage, Critical Chance, Critical Damage, Cast Speed, Ability Size, Max HP, Move Speed, Luck, Reroll, Banish, Lock, Exp Gain, Bounty, Regen, Armour, Dodge`; `const LOCKED := {"Pickup Range": "No pickups yet", "Revive Speed": "Co-op only", "Revive Charges": "Co-op only", "Revive AoE": "Co-op only"}`.
+- `func bind(meta: MetaProgress) -> void`; `func rows() -> Array` — twenty entries, the sixteen then the four, each `{"stat": String, "level": int, "cost": int, "purchasable": bool, "label": String}` where a locked row has `cost = 0` and `label` set, and a live row has `cost = meta.cost(stat)` and `label = ""` unless `meta.level(stat) >= MetaProgress.MAX_LEVEL`, in which case `label = "MAX"` and `purchasable = false`; `func purchase(index: int) -> bool` — buys through `meta.buy` only when the row is purchasable, then refreshes the rows.
+- `shop.tscn` is a full-rect `Control` with a dim `ColorRect`, a `Title` label and a `VBoxContainer` named `Rows`; `bind` fills it with one `Button` per row (`text` = `"%s  Lv %d  %d gold"` or the label), and a button press calls `purchase`. The scene is never shown by `Main` in this task — the between-runs wiring is Task 24's record step, so nothing untested touches `main.gd`.
 
-- [ ] **Step 1: Write the failing test** — twenty rows exactly; sixteen purchasable; the four locked rows are `Pickup Range`, `Revive Speed`, `Revive Charges`, `Revive AoE` and each carries a label; `purchase` on a locked row returns `false` and spends nothing; a successful purchase deducts the cost shown in the row.
-- [ ] **Step 2: Run it and watch it fail.**
-- [ ] **Step 3: Implement** — the row table and costs come from `meta-progression-tuning.xlsx` sheet `Meta shop`; recompute the sixteen-row total and record it in `HANDOFF.md` §5.5 and this plan's final task.
+**Test — `game/tests/test_shop.gd`** (four functions; 222 + 4 = 226):
+
+```gdscript
+extends TestCase
+
+func _meta(gold: int) -> MetaProgress:
+	var meta := MetaProgress.new()
+	meta.gold = gold
+	return meta
+
+func _shop(gold: int) -> Shop:
+	var shop: Shop = preload("res://ui/shop.tscn").instantiate()
+	shop.bind(_meta(gold))
+	return shop
+
+func test_there_are_twenty_rows_and_sixteen_are_buyable() -> void:
+	var shop := _shop(1000)
+	var rows: Array = shop.rows()
+	assert_eq(rows.size(), 20, "twenty rows")
+	var buyable := 0
+	for row in rows:
+		if bool(row["purchasable"]):
+			buyable += 1
+	assert_eq(buyable, 16, "sixteen live rows")
+	shop.free()
+
+func test_the_four_locked_rows_are_named_and_labelled() -> void:
+	var shop := _shop(1000)
+	var locked: Array[String] = []
+	for row in shop.rows():
+		if not bool(row["purchasable"]):
+			locked.append(str(row["stat"]))
+			assert_true(str(row["label"]) != "", "%s explains itself" % row["stat"])
+			assert_eq(int(row["cost"]), 0, "%s costs nothing" % row["stat"])
+	assert_eq(locked, ["Pickup Range", "Revive Speed", "Revive Charges", "Revive AoE"], "the four locked rows")
+	shop.free()
+
+func test_a_locked_row_cannot_be_bought() -> void:
+	var shop := _shop(1000)
+	var index := 16
+	assert_eq(str(shop.rows()[index]["stat"]), "Pickup Range", "first locked row")
+	assert_true(not shop.purchase(index), "refused")
+	assert_eq(shop.meta.gold, 1000, "nothing spent")
+	shop.free()
+
+func test_a_purchase_deducts_the_row_cost() -> void:
+	var shop := _shop(1000)
+	var row: Dictionary = shop.rows()[0]
+	assert_eq(str(row["stat"]), "Damage", "first live row")
+	assert_true(shop.purchase(0), "bought")
+	assert_eq(shop.meta.level("Damage"), 1, "levelled")
+	assert_eq(shop.meta.gold, 1000 - int(row["cost"]), "paid the shown cost")
+	assert_true(int(shop.rows()[0]["level"]) == 1, "rows refreshed")
+	shop.free()
+```
+
+- [ ] **Step 1: Write the failing test** — as above; fails on the missing `shop.tscn`.
+- [ ] **Step 2: Run and watch it fail.**
+- [ ] **Step 3: Implement** `shop.gd` with a `var meta: MetaProgress` (the test reads `shop.meta.gold`) and `shop.tscn`; `rows()` builds a fresh array each call from `PURCHASABLE` + `LOCKED`, so a purchase is reflected without extra bookkeeping. Recompute the sixteen-row total from `meta-progression-tuning.xlsx` sheet `Meta shop` (drop `Pickup Range` and the three revive rows, which were `10,210` of the old total) and write the new figure into `HANDOFF.md` §5.5 and Task 24.
 - [ ] **Step 4: Suite** — `TESTS 226 passed 0 failed`.
-- [ ] **Step 5: Commit** — `git commit -m "feat: add the between-runs shop"`.
+- [ ] **Step 5: Commit** — `git commit -m "feat: add the between-runs shop"`
 
 ---
 
