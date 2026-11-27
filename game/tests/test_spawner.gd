@@ -47,7 +47,7 @@ func test_cap_and_pause_block_spawning() -> void:
 	assert_almost_eq(first.position.y, 0.0, 0.001, "on the ground plane")
 
 	var relayed: Array = []
-	spawner.enemy_died.connect(func(at: Vector3): relayed.append(at))
+	spawner.enemy_died.connect(func(at: Vector3, _value: float): relayed.append(at))
 	first.died.emit(Vector3(1.0, 2.0, 3.0))
 	assert_eq(relayed.size(), 1, "death relayed once")
 	if relayed.size() == 1:
@@ -91,7 +91,7 @@ func test_meadow_spawns_near_the_player_at_the_edge() -> void:
 	assert_eq(roster.size(), 3, "all enemy types arrive during play")
 
 	var deaths := [0]
-	spawner.enemy_died.connect(func(_at): deaths[0] += 1)
+	spawner.enemy_died.connect(func(_at, _value): deaths[0] += 1)
 	var oldest := spawner.get_child(0)
 	oldest.position = Vector3(-41.5, 0, 0)
 	spawner.alive_cap = spawner.get_child_count()

@@ -3,8 +3,8 @@ class_name Shop
 
 ## The between-runs shop: one row per stat the player can buy with gold.
 ##
-## The sixteen live rows map straight onto `MetaProgress`. The four locked rows
-## have nothing behind them yet (pickups and co-op revive), so they are shown
+## The seventeen live rows map straight onto `MetaProgress`. The three locked
+## rows have nothing behind them yet (the co-op revive trio), so they are shown
 ## with a reason, cost nothing and refuse purchase.
 ##
 ## `rows()` rebuilds the list on every call from `PURCHASABLE` + `LOCKED`
@@ -28,20 +28,29 @@ const PURCHASABLE: Array[String] = [
 	"Regen",
 	"Armour",
 	"Dodge",
+	"Pickup Range",
 ]
 
 const LOCKED := {
-	"Pickup Range": "No pickups yet",
 	"Revive Speed": "Co-op only",
 	"Revive Charges": "Co-op only",
 	"Revive AoE": "Co-op only",
 }
 
+signal bought(stat: String)
+signal closed
+
 var meta: MetaProgress = null
 
 func bind(new_meta: MetaProgress) -> void:
 	meta = new_meta
+	var back := get_node_or_null("Back") as Button
+	if back != null and not back.pressed.is_connected(_on_back_pressed):
+		back.pressed.connect(_on_back_pressed)
 	_build_rows()
+
+func _on_back_pressed() -> void:
+	closed.emit()
 
 ## Twenty entries: the sixteen purchasable rows in display order, then the four
 ## locked ones. A live row carries the current level and next cost, and reads
@@ -85,9 +94,11 @@ func purchase(index: int) -> bool:
 	var row: Dictionary = listing[index]
 	if not bool(row["purchasable"]):
 		return false
-	var bought := meta.buy(str(row["stat"]))
+	var ok := meta.buy(str(row["stat"]))
+	if ok:
+		bought.emit(str(row["stat"]))
 	_build_rows()
-	return bought
+	return ok
 
 func _build_rows() -> void:
 	# `get_node` after the scene is instantiated, never `@onready`: the headless
@@ -98,6 +109,9 @@ func _build_rows() -> void:
 	for child in box.get_children():
 		box.remove_child(child)
 		child.queue_free()
+	var gold := get_node_or_null("Gold") as Label
+	if gold != null:
+		gold.text = "%d gold" % (meta.gold if meta != null else 0)
 	var listing := rows()
 	for i in listing.size():
 		var row: Dictionary = listing[i]

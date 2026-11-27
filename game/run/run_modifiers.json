@@ -97,6 +97,14 @@
 		"element": "",
 		"description": "Gain fifty percent more gold but move fifteen percent slower, paying for the next run with this one."
 	},
+	"magnetised": {
+		"name": "Magnetised",
+		"kind": "pickup_radius_mult",
+		"value": 1.5,
+		"tier": 1,
+		"element": "",
+		"description": "Gems are pulled in from half again as far, so a wide sweep of the field costs you less walking."
+	},
 	"echo": {
 		"name": "Echo",
 		"kind": "repeat_damage",

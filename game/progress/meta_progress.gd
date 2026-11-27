@@ -42,7 +42,31 @@ const UTILITY_STATS := [
 	"Reroll",
 	"Banish",
 	"Lock",
+	"Pickup Range",
 ]
+
+## What one purchased level is worth, in the run's own units: percent for most
+## stats, whole points for Armour/Regen and the charge counts. Kept beside the
+## tiers so the shop screen and the run can never disagree about a level.
+const BONUS := {
+	"Damage": 5.0,
+	"Critical Damage": 10.0,
+	"Cast Speed": 5.0,
+	"Ability Size": 5.0,
+	"Critical Chance": 1.0,
+	"Luck": 4.0,
+	"Max HP": 6.0,
+	"Armour": 2.0,
+	"Regen": 0.5,
+	"Move Speed": 2.5,
+	"Dodge": 1.5,
+	"Exp Gain": 5.0,
+	"Bounty": 5.0,
+	"Reroll": 1.0,
+	"Banish": 1.0,
+	"Lock": 1.0,
+	"Pickup Range": 6.0,
+}
 
 const MINIBOSS_BONUS := 250
 const BOSS_SPAWN_BONUS := 150
@@ -63,6 +87,10 @@ func _base_cost(stat: String) -> int:
 
 func level(stat: String) -> int:
 	return int(levels.get(stat, 0))
+
+## The total a stat's purchased levels are worth right now.
+func bonus(stat: String) -> float:
+	return float(level(stat)) * float(BONUS.get(stat, 0.0))
 
 func cost(stat: String) -> int:
 	var base := _base_cost(stat)

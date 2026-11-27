@@ -46,13 +46,18 @@ func test_kill_grants_xp() -> void:
 	var enemy := Main.ENEMY_SCENE.instantiate() as Enemy
 	enemy.position = Vector3(3.0, 0.0, 0.0)
 	enemy.health = 1.0
-	enemy.died.connect(main.spawner.enemy_died.emit)
+	enemy.died.connect(func(at: Vector3): main.spawner.enemy_died.emit(at, 1.0))
 	main.spawner.add_child(enemy)
 	main.ability.cast_fired.emit(Vector3.ZERO, enemy.position, 10.0)
 	assert_almost_eq(main.xp.experience, 0.0, 0.001, "XP waits for the projectile")
 	for i in 12:
 		await (Engine.get_main_loop() as SceneTree).physics_frame
-	assert_almost_eq(main.xp.experience, 1.0, 0.001, "a lethal cast earns one XP")
+	assert_eq(main.gems.gems.size(), 1, "the kill drops a gem, not experience")
+	assert_almost_eq(main.xp.experience, 0.0, 0.001, "and nothing is banked until it is touched")
+	main.player.position = Vector3(1.6, 0.0, 0.0)
+	for i in 20:
+		main.grant_xp(main.gems.tick(0.1, main.player.position, main.pickup_radius()))
+	assert_almost_eq(main.xp.experience, 1.0, 0.001, "walking into it banks one XP")
 	assert_almost_eq(main.kill_rate(), 0.2, 0.001, "kill contributes to current spawn rate")
 	main.grant_xp(4.0)
 	var draft := main.screen

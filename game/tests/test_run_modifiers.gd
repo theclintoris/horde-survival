@@ -2,9 +2,9 @@ extends TestCase
 
 const CATALOGUE := "res://run/run_modifiers.json"
 
-func test_catalogue_has_eighteen_entries() -> void:
+func test_catalogue_has_nineteen_entries() -> void:
 	var cat := RunModifiers.load_catalogue(CATALOGUE)
-	assert_eq(cat.size(), 18, "scroll catalogue size")
+	assert_eq(cat.size(), 19, "scroll catalogue size")
 
 func test_every_entry_uses_a_known_kind() -> void:
 	var cat := RunModifiers.load_catalogue(CATALOGUE)
@@ -83,12 +83,13 @@ func test_catalogue_rows_are_exactly_the_design() -> void:
 	assert_eq(ids, [
 		"cinder_trail", "static_bloom", "last_rites", "creeping_rot", "deep_freeze", "tidecall",
 		"reapers_step", "momentum", "bulwark", "second_wind", "glass_cannon", "hunger",
+		"magnetised",
 		"echo", "overcharged", "overkill_carry", "time_dilation", "blood_tithe", "culling_mark",
 	], "catalogue rows and order")
 	for i in ids.size():
 		var row: Dictionary = cat[ids[i]]
 		var tier_value: Variant = row.get("tier")
-		assert_eq(tier_value, 1 if i < 12 else 2, ids[i] + " tier")
+		assert_eq(tier_value, 1 if i < 13 else 2, ids[i] + " tier")
 		assert_true(tier_value == 1 or tier_value == 2, ids[i] + " tier is one or two")
 		for field in ["name", "kind", "value", "element", "description", "tier"]:
 			assert_true(row.has(field), ids[i] + " has " + field)

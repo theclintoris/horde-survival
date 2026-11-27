@@ -1,7 +1,7 @@
 extends Node
 class_name Spawner
 
-signal enemy_died(position: Vector3)
+signal enemy_died(position: Vector3, xp_value: float)
 
 const IDLE_RATE := 4.0
 const KILL_WEIGHT := 1.2
@@ -72,7 +72,7 @@ func tick(delta: float, kill_rate: float, paused: bool, hp_multiplier: float, ta
 			enemy.max_health = enemy.base_health * hp_multiplier
 		enemy.health = enemy.max_health
 		enemy.target = target
-		enemy.died.connect(_on_enemy_died)
+		enemy.died.connect(_on_enemy_died.bind(enemy))
 		add_child(enemy)
 		_spawned += 1
 	return count
@@ -118,5 +118,11 @@ func _next_archetype() -> int:
 		return Enemy.Archetype.BRAMBLE_HOUND
 	return Enemy.Archetype.BONE_RAIDER
 
-func _on_enemy_died(position: Vector3) -> void:
-	enemy_died.emit(position)
+func _on_enemy_died(position: Vector3, who: Enemy) -> void:
+	# The gem states the kill's worth: a plain body, an elite, a miniboss.
+	var value := 1.0
+	if who.is_boss:
+		value = 20.0
+	elif who.is_elite:
+		value = 5.0
+	enemy_died.emit(position, value)

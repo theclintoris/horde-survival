@@ -5,6 +5,7 @@ const CATALOGUE := "res://run/run_modifiers.json"
 const TIER_ONE := [
 	"cinder_trail", "static_bloom", "last_rites", "creeping_rot", "deep_freeze", "tidecall",
 	"reapers_step", "momentum", "bulwark", "second_wind", "glass_cannon", "hunger",
+	"magnetised",
 ]
 const TIER_TWO := [
 	"echo", "overcharged", "overkill_carry", "time_dilation", "blood_tithe", "culling_mark",

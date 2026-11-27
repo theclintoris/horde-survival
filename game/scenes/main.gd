@@ -8,10 +8,13 @@ const BOLT_HEIGHT := 0.85
 const WIZARD_DAMAGE := 100.0
 const BASE_CRIT_CHANCE := 0.05
 const SLICE_XP_SCALE := 0.5
+const XP_PER_KILL := 1.0
+const BASE_PICKUP := 2.2
 
 const HUD_SCENE := preload("res://ui/hud.tscn")
 const PROJECTILE_SCENE := preload("res://combat/projectile.tscn")
 const CARD_SCREEN_SCENE := preload("res://ui/card_screen.tscn")
+const SHOP_SCENE := preload("res://ui/shop.tscn")
 const HERO_SELECT_SCENE := preload("res://ui/hero_select.tscn")
 const ENEMY_SCENE := preload("res://combat/enemy.tscn")
 const WIZARD_SCENE := preload("res://player/wizard.tscn")
@@ -21,6 +24,8 @@ const BOSS_DEFS_PATH := "res://run/boss_defs.json"
 var clock := RunClock.new()
 var spawner: Spawner = null
 var xp := XpPool.new(SLICE_XP_SCALE)
+var gems := GemField.new()
+var gem_view: GemView = null
 var build := BuildState.new()
 var draft := DraftActions.new()
 var player: Wizard
@@ -39,6 +44,7 @@ var _debug_element_index := -1
 var _class_damage := 100.0
 var _class_base_health := Wizard.BASE_HEALTH
 var _hero_select: HeroSelect = null
+var _shop: Shop = null
 var mods: RunModifiers = null
 var hooks: RunHooks = null
 var blessing: Blessing = null
@@ -69,6 +75,31 @@ func _show_hero_select() -> void:
 	add_child(_hero_select)
 	_hero_select.bind(ClassRegistry.load_all("res://classes/classes.json"))
 	_hero_select.hero_chosen.connect(_on_hero_chosen)
+	_hero_select.shop_requested.connect(open_shop)
+
+## Opens the between-runs shop over the hero screen. Purchases write the profile
+## immediately, so a crash after a purchase cannot lose the gold.
+func open_shop() -> void:
+	if is_instance_valid(_shop):
+		return
+	if meta == null:
+		# The screen can be reached before a run has ever started.
+		meta = MetaProgress.new()
+		meta.load_from(profile_path)
+	_shop = SHOP_SCENE.instantiate() as Shop
+	add_child(_shop)
+	_shop.bind(meta)
+	_shop.closed.connect(_close_shop)
+	_shop.bought.connect(_on_shop_bought)
+
+func _on_shop_bought(_stat: String) -> void:
+	# The profile is the only copy of gold, so a purchase is persisted at once.
+	meta.save_to(profile_path)
+
+func _close_shop() -> void:
+	if is_instance_valid(_shop):
+		_shop.queue_free()
+		_shop = null
 
 func _on_hero_chosen(class_id: String) -> void:
 	if is_instance_valid(_hero_select):
@@ -88,6 +119,10 @@ func start_run(class_id: String = "wizard") -> void:
 	_class_base_health = float(row.get("max_hp", Wizard.BASE_HEALTH))
 	clock = RunClock.new()
 	xp = XpPool.new(SLICE_XP_SCALE)
+	gems = GemField.new()
+	gem_view = GemView.new()
+	add_child(gem_view)
+	gem_view.sync(gems.gems)
 	build = BuildState.new()
 	mods = RunModifiers.new()
 	hooks = RunHooks.new(mods)
@@ -122,6 +157,9 @@ func start_run(class_id: String = "wizard") -> void:
 	player.set_max_health(_class_base_health)
 	var openers: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://classes/class_openers.json"))
 	build.abilities[0]["ability_id"] = str(openers.get(class_id, "arcane_bolt"))
+	for stat in meta.levels:
+		build.stats[stat] = meta.bonus(stat)
+	build.luck = int(build.stat_total("Luck"))
 	kit_row = ClassKit.row(class_id, str(build.abilities[0]["ability_id"]))
 	ability_pool = []
 	for entry in ClassKit.rows_for(class_id):
@@ -358,6 +396,10 @@ func tick(delta: float) -> void:
 			rig.attach_to(player)
 			_rig_attached = true
 
+	grant_xp(gems.tick(delta, player.position, pickup_radius()))
+	if gem_view != null:
+		gem_view.sync(gems.gems)
+
 	ability.level = build.ability_level
 	ability.origin = player.global_position if player.is_inside_tree() else player.position
 	ability.apply_modifiers(effective_mods())
@@ -413,13 +455,18 @@ func kill_rate() -> float:
 			recent += 1
 	return float(recent) / window
 
-func on_enemy_died(_position: Vector3) -> void:
+func on_enemy_died(position: Vector3, xp_value: float = 1.0) -> void:
 	if _finished:
 		return
 	_kills += 1
 	kill_times.append(clock.time)
-	grant_xp(1.0)
+	# The kill drops its worth on the ground; the player has to walk into it.
+	gems.drop(position, xp_value * XP_PER_KILL)
 	kill_times.assign(kill_times.filter(func(stamp): return clock.time - stamp <= 5.0))
+
+func pickup_radius() -> float:
+	var reach := BASE_PICKUP * (1.0 + build.stat_total("Pickup Range") / 100.0)
+	return reach * mods.mult("pickup_radius_mult")
 
 func grant_xp(amount: float) -> void:
 	if _finished:
