@@ -21,6 +21,7 @@ var player: Wizard
 var build: BuildState
 var boss_name := ""
 var _arrow: Polygon2D = null
+var _arrow_label: Label = null
 var boss_fraction := 0.0
 
 func bind(new_clock: RunClock, new_xp: XpPool, new_player: Wizard, new_build: BuildState) -> void:
@@ -62,6 +63,8 @@ func show_scroll_arrow(pickup: Node3D, camera: Camera3D, _player_at: Vector3) ->
 	# with, so the arrow simply stays hidden.
 	if pickup == null or camera == null or not is_inside_tree() or not camera.is_inside_tree():
 		arrow.visible = false
+		if _arrow_label != null:
+			_arrow_label.visible = false
 		return
 	var screen := camera.unproject_position(pickup.global_position)
 	var size := get_viewport_rect().size
@@ -72,6 +75,27 @@ func show_scroll_arrow(pickup: Node3D, camera: Camera3D, _player_at: Vector3) ->
 		var edge := edge_point(screen - size * 0.5, size, margin)
 		arrow.position = edge["position"]
 		arrow.rotation = edge["rotation"]
+		var away := Torus.wrap_point(pickup.global_position - _player_at).length()
+		var label := _ensure_arrow_label()
+		label.text = distance_text(away)
+		label.position = edge["position"] + Vector2(-14.0, 14.0)
+		label.visible = true
+	elif _arrow_label != null:
+		_arrow_label.visible = false
+
+## "34 m" rather than "34.4 m": the arrow is a signpost, not an instrument.
+static func distance_text(meters: float) -> String:
+	return "%d m" % int(round(meters))
+
+func _ensure_arrow_label() -> Label:
+	if _arrow_label == null or not is_instance_valid(_arrow_label):
+		_arrow_label = Label.new()
+		_arrow_label.name = "ScrollDistance"
+		_arrow_label.add_theme_font_size_override("font_size", 15)
+		_arrow_label.add_theme_color_override("font_color", Color(1.0, 0.87, 0.55))
+		_arrow_label.visible = false
+		add_child(_arrow_label)
+	return _arrow_label
 
 ## Where an off-screen direction hits the frame: the position on the inset
 ## rectangle closest to the target, and the angle the arrow should point.

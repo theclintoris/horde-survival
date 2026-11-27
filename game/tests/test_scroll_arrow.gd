@@ -13,3 +13,8 @@ func test_an_offscreen_scroll_lands_on_the_frame_edge() -> void:
 		"a diagonal target stays inside the frame")
 	assert_true(diagonal["position"].y >= 34.0 and diagonal["position"].y <= size.y - 34.0,
 		"both axes stay inside the frame")
+
+func test_the_arrow_reads_out_the_distance_in_whole_metres() -> void:
+	assert_eq(Hud.distance_text(0.0), "0 m", "standing on it")
+	assert_eq(Hud.distance_text(33.6), "34 m", "rounded to a metre")
+	assert_eq(Hud.distance_text(120.4), "120 m", "no decimals")
