@@ -49,3 +49,15 @@ func test_the_zone_answer_matches_the_aura_state() -> void:
 	main._apply_aura(ClassKit.definition_for("cleric", "sanctuary"), main.player.position)
 	assert_true(main._in_own_zone(), "standing in sanctuary")
 	main.free()
+
+func test_a_hymn_pulse_crosses_the_world_seam() -> void:
+	var main := _cleric()
+	main.player.health = 50.0
+	main.player.position = Vector3(1.0, 0.0, 0.0)
+	main._apply_aura(ClassKit.definition_for("cleric", "hymn_of_renewal"),
+			Vector3(Torus.SPAN - 1.0, 0.0, 0.0))
+	for i in int(round(1.1 / RunClock.MAX_STEP)):
+		main.tick(RunClock.MAX_STEP)
+	assert_almost_eq(main.player.health, 50.0 + 4.0 * main.heal_mult(1), 0.01,
+			"two metres apart across the seam are two metres, not a world apart")
+	main.free()

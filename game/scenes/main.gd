@@ -309,9 +309,10 @@ func resolve_cast(origin: Vector3, target: Vector3, damage: float, index: int = 
 			# firing ability's level rides along so a later pulse scales with it.
 			_apply_aura(who.definition, origin, who.level)
 		"placed_rune":
-			# Consecration is a ground effect: a targetless self-cast emits no
-			# damage, and `_place_rune` fills in the row's own base for that case.
-			_place_rune(who.definition, origin, 0.0, who.level)
+			# Consecration is a ground effect: the cast's own damage rides along
+			# and a targetless self-cast emits 0, which `_place_rune` fills in
+			# with the levelled base.
+			_place_rune(who.definition, origin, damage, who.level)
 		"nova":
 			# The burst lands where the cast was aimed. A tick emits its own
 			# origin, but a direct call must not fall back to the last one.
@@ -373,8 +374,11 @@ func _apply_aura(def: AbilityDef, at: Vector3, level := 1) -> void:
 	}
 
 ## One clamped step for every aura: its timer, its pulse and the heal that pulse
-## lands on the hero while they stand inside. An expired record is erased before
-## it can pulse, so a duration of N seconds really is N seconds of pulses.
+## lands on the hero while they stand inside. `Aura` owns the pulse rhythm, but
+## its target filter measures the flat world offset and misses a hero across the
+## seam, so the list is left empty and containment is the run's torus test.
+## An expired record is erased before it can pulse, so a duration of N seconds
+## really is N seconds of pulses.
 func _tick_auras(step: float) -> void:
 	for id in auras.keys():
 		var record: Dictionary = auras[id]
@@ -382,37 +386,43 @@ func _tick_auras(step: float) -> void:
 		if float(record["time_left"]) <= 0.0:
 			auras.erase(id)
 			continue
-		if player == null:
-			continue
 		var pulse: Aura = record.get("aura")
 		if pulse == null:
 			continue
 		var center: Vector3 = record.get("center", Vector3.ZERO)
-		if pulse.tick(step, center, [player]).is_empty():
+		var seen := pulse.pulses()
+		pulse.tick(step, center, [])
+		if pulse.pulses() == seen:
+			continue
+		if player == null:
 			continue
 		var def: AbilityDef = record.get("def")
 		if def == null or float(record.get("heal", 0.0)) <= 0.0:
+			continue
+		if Torus.wrap_point(player.position - center).length() > float(record.get("radius", 0.0)):
 			continue
 		player.heal(HealMath.landing(def, heal_mult(int(record.get("level", 1))),
 				player.max_health - player.health, true, 0))
 
 ## Consecration's rune: a ground circle that burns for the cast and restores the
 ## owner in full on each pulse while they stand in it. A direct caller passes the
-## damage it means; a targetless cast emits 0 and the row's own base fills in.
+## damage it means; a targetless cast emits 0 and the levelled base fills in.
 func _place_rune(def: AbilityDef, at: Vector3, damage := 0.0, level := 1) -> void:
 	if def == null:
 		return
 	var rune := PlacedRune.new()
-	var burn := damage if damage > 0.0 else def.base_1
-	rune.setup(def.area, def.duration, burn, def.base_heal * heal_mult(level))
+	var burn := damage if damage > 0.0 else DamageModel.ability_base(def.base_1, level)
+	rune.setup(def.area, def.duration, burn, def.base_heal)
+	rune.definition = def
+	rune.level = level
 	rune.position = at
 	add_child(rune)
 	runes.append(rune)
 
 ## Runes tick on the same clamped step as auras. Damage goes through
-## `CombatWiring` so a rune and a weapon hit obey the same rules; the owner's
-## heal is full while they stand inside. A rune whose clock has emptied is
-## removed and freed.
+## `CombatWiring` so a rune and a weapon hit obey the same rules. The owner's
+## heal is landed here, per pulse, so the run's current heal scaling and missing
+## health apply; a rune whose clock has emptied is removed and freed.
 func _tick_runes(step: float) -> void:
 	for i in range(runes.size() - 1, -1, -1):
 		var rune := runes[i]
@@ -423,9 +433,9 @@ func _tick_runes(step: float) -> void:
 		for body in reported.get("damaged", []):
 			if body is Enemy:
 				CombatWiring.resolve_hit(body, rune.damage, "", "hit")
-		var healed := float(reported.get("healed", 0.0))
-		if healed > 0.0:
-			player.heal(healed)
+		if bool(reported.get("owner_inside", false)) and rune.definition != null:
+			player.heal(HealMath.landing(rune.definition, heal_mult(rune.level),
+					player.max_health - player.health, true, 0))
 		if rune.expired():
 			runes.remove_at(i)
 			rune.queue_free()
