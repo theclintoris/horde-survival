@@ -2279,4 +2279,4 @@ warlock. Spec: `docs/superpowers/specs/2026-11-28-ten-class-roster-design.md`; p
 - Two approximations the playtest will notice: the cleric's mace now swings on cast (it lives in the
   right arm, so the old wizard-style lunge looked like a left-hand cast), and class stats are build
   stat deltas rather than a separate baseline layer.
-- Suite is `TESTS 679 passed 0 failed`.
+- Suite is `TESTS 741 passed 0 failed` (the merged tree also carries the icon-first hud and spell-help slices).
