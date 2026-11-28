@@ -49,8 +49,19 @@ func join(ip: String, port: int) -> void:
 	_announced = false
 	_last_status = MultiplayerPeer.CONNECTION_DISCONNECTED
 	local_id = 0
+	# A tunnel endpoint arrives as a hostname (`abc.playit.gg:12345`), and ENet wants
+	# an address, so the name is resolved here rather than in the lobby. The lookup
+	# is blocking on purpose: the lobby is already a modal click handler, and a name
+	# that does not resolve must fail with a sentence instead of a silent socket.
+	var address := ip.strip_edges()
+	if not address.is_valid_ip_address():
+		var resolved := IP.resolve_hostname(address, IP.TYPE_ANY)
+		if resolved == "":
+			failed.emit("Could not find %s." % address)
+			return
+		address = resolved
 	_peer = ENetMultiplayerPeer.new()
-	if _peer.create_client(ip, port) != OK:
+	if _peer.create_client(address, port) != OK:
 		_peer = null
 		failed.emit("Could not reach %s." % ip)
 		return

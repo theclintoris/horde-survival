@@ -7,7 +7,9 @@ const PORT := 7777
 
 const MANUAL_FALLBACK := "Open UDP %d on your router, forwarded to %s."
 const MANUAL_NO_LAN := "Open UDP %d on your router."
-const CGNAT_WARNING := "Your ISP may not allow this; if your friend cannot connect, port forwarding will not help and we will need the Steam relay."
+const NO_GATEWAY := "Automatic port opening was refused. Forward UDP %d yourself, or use the tunnel in docs/INTERNET_PLAY.md."
+const CGNAT_WARNING := "Your ISP shares its address, so port forwarding cannot work. Use the tunnel in docs/INTERNET_PLAY.md and give your friend the address it shows."
+const SHARED := "%s Starts a run, then your friend opens Co-op, picks their class, and joins with that address."
 
 ## The port this lobby forwards. It defaults to the co-op convention, and the
 ## session sets it when it binds a non-default socket so the text it prints and
@@ -34,10 +36,11 @@ func code() -> String:
 func instructions() -> String:
 	if PortForwarder.is_cgnat(external_ip):
 		return CGNAT_WARNING
-	var lan := PortForwarder.lan_address()
-	var manual := MANUAL_NO_LAN % port
-	if lan != "":
-		manual = MANUAL_FALLBACK % [port, lan]
 	if forwarded:
-		return "Port %d is open. %s" % [port, manual]
-	return manual
+		return "Friend can join. Copy the code and send it to them."
+	if reason != "":
+		return NO_GATEWAY % port
+	var lan := PortForwarder.lan_address()
+	if lan != "":
+		return MANUAL_FALLBACK % [port, lan]
+	return MANUAL_NO_LAN % port

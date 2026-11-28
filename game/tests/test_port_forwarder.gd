@@ -79,11 +79,7 @@ func test_a_public_address_is_openable_through_the_lobby() -> void:
 	assert_true(code != "", "a code is produced")
 	assert_eq(code, model.code(), "open_port returns the code")
 	assert_true(model.forwarded, "forwarded")
-	var lan := PortForwarder.lan_address()
-	var expected := "Port 7777 is open. Open UDP 7777 on your router."
-	if lan != "":
-		expected = "Port 7777 is open. Open UDP 7777 on your router, forwarded to %s." % lan
-	assert_eq(model.instructions(), expected, "instructions")
+	assert_eq(model.instructions(), "Friend can join. Copy the code and send it to them.", "instructions name the code")
 
 func test_a_cgnat_address_through_the_lobby_points_at_the_relay() -> void:
 	var model := LobbyModel.new()
@@ -93,7 +89,7 @@ func test_a_cgnat_address_through_the_lobby_points_at_the_relay() -> void:
 	assert_eq(code, "", "no code")
 	assert_eq(model.code(), "", "no code")
 	assert_true(not model.forwarded, "not forwarded")
-	assert_eq(model.instructions(), "Your ISP may not allow this; if your friend cannot connect, port forwarding will not help and we will need the Steam relay.", "relay warning")
+	assert_eq(model.instructions(), LobbyModel.CGNAT_WARNING, "cgnat points at the tunnel")
 
 func test_a_failed_mapping_through_the_lobby_is_explained() -> void:
 	var model := LobbyModel.new()

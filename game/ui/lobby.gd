@@ -31,7 +31,7 @@ func bind(session: CoopSession, mode: String, class_id: String) -> void:
 		$Actions/Copy.disabled = code == ""
 		$Instructions.text = _session.lobby_text()
 	else:
-		$Instructions.text = "Join 127.0.0.1 on this machine, or clear the address and paste the host's code."
+		$Instructions.text = "Paste the address the host sent you (like 127.0.0.1:7777 or name.playit.gg:12345), or clear the address and paste their code."
 
 func _wire() -> void:
 	if not $Actions/Start.pressed.is_connected(_on_start):
@@ -55,20 +55,46 @@ func _on_copy() -> void:
 ## chooses it. Both go through the same verified join: no run starts until the
 ## socket is actually connected.
 func _on_join() -> void:
-	var address: String = ($Address as LineEdit).text.strip_edges()
+	var typed: String = ($Address as LineEdit).text.strip_edges()
+	var destination := parse_destination(typed, _session.lobby.port)
 	var joined := false
-	if _looks_like_address(address):
-		joined = _session.join_session_with(null, address, _session.lobby.port)
-	else:
+	if bool(destination["ok"]):
+		joined = _session.join_session_with(null, str(destination["host"]), int(destination["port"]))
+	elif typed == "":
 		joined = _session.join_session($Paste.text.strip_edges())
+	else:
+		$Instructions.text = str(destination["error"])
+		return
 	if joined:
 		_session.start(_class_id, _class_id)
 	else:
 		$Instructions.text = _session.error
 
-func _looks_like_address(text: String) -> bool:
-	if text == "localhost":
-		return true
+## Reads the host's address the way a person copies it: `abc.playit.gg:12345`, a
+## bare name, a bare IPv4, or `localhost`. A missing port falls back to the lobby
+## port, so the short and long forms both work.
+static func parse_destination(text: String, default_port: int) -> Dictionary:
+	var clean := text.strip_edges()
+	if clean == "":
+		return {"ok": false, "host": "", "port": 0, "error": "Type the host's address."}
+	var host := clean
+	var port := default_port
+	var colon := clean.rfind(":")
+	if colon > 0:
+		var tail := clean.substr(colon + 1)
+		if not tail.is_valid_int():
+			return {"ok": false, "host": "", "port": 0, "error": "The port after the colon is not a number."}
+		port = int(tail)
+		if port < 1 or port > 65535:
+			return {"ok": false, "host": "", "port": 0, "error": "Ports run from 1 to 65535."}
+		host = clean.substr(0, colon).strip_edges()
+	if host == "":
+		return {"ok": false, "host": "", "port": 0, "error": "Type the host's address."}
+	if not _is_hostname(host) and not _is_ipv4(host):
+		return {"ok": false, "host": "", "port": 0, "error": "That does not look like an address."}
+	return {"ok": true, "host": host, "port": port, "error": ""}
+
+static func _is_ipv4(text: String) -> bool:
 	var parts := text.split(".")
 	if parts.size() != 4:
 		return false
@@ -79,6 +105,18 @@ func _looks_like_address(text: String) -> bool:
 		if octet < 0 or octet > 255:
 			return false
 	return true
+
+static func _is_hostname(text: String) -> bool:
+	if text.length() > 253 or text.begins_with(".") or text.ends_with(".") or text.contains(".."):
+		return false
+	for i in text.length():
+		var c := text[i]
+		var ok := c >= "a" and c <= "z"
+		ok = ok or (c >= "0" and c <= "9")
+		ok = ok or c == "." or c == "-"
+		if not ok:
+			return false
+	return text.contains(".") or text == "localhost"
 
 func _on_start() -> void:
 	_session.start(_class_id, CoopSession.DEFAULT_GUEST_CLASS)
