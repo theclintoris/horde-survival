@@ -208,10 +208,99 @@ func test_a_hound_closes_at_charger_speed_out_of_charge_range() -> void:
 func test_a_hound_winds_up_inside_charge_range() -> void:
 	var enemy := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3(0.0, 0.0, 5.0), 0)
 	enemy.target = _target(Vector3.ZERO)
+	# The frame that starts the crouch is the frame it commits to nothing: the
+	# crouch itself is next frame onward.
+	assert_eq(_steer(enemy), Vector3.ZERO, "the trigger frame only starts the crouch")
+	assert_eq(enemy._phase, Enemy.Phase.WINDUP, "inside charge range a hound crouches")
 	var velocity := _steer(enemy)
-	assert_eq(velocity, Vector3.ZERO, "inside charge range a hound stops dead")
-	assert_eq(enemy._phase, Enemy.Phase.WINDUP, "and crouches")
-	assert_almost_eq(enemy._charge_left, enemy._charge_windup, 0.001, "for the whole wind-up")
+	assert_almost_eq(velocity.length(), enemy.move_speed(), 0.001, "but keeps running the target down while it crouches")
+	var to_target := (enemy.target.position - enemy.position).normalized()
+	assert_almost_eq(velocity.normalized().dot(to_target), 1.0, 0.01, "straight at the target")
+	assert_almost_eq(enemy._charge_left, enemy._charge_windup - 1.0 / 60.0, 0.001, "through the whole wind-up")
+	# The crouch closes ground, not the heading: the lunge still locks its line
+	# on the commit frame, so a sidestep during the crouch is the dodge window.
+	assert_eq(enemy._charge_dir, Vector3.ZERO, "and the heading stays unlocked until the crouch ends")
+
+## The player-facing bug: the crouch used to stand still, so a player holding W
+## netted it out of the cycle and the lunge never caught them. This drives the
+## real `_pursue` (inside the tree, because `move_and_slide` needs a physics
+## space) against a target running directly away at exactly the player's 5.0 m/s.
+func test_a_fleeing_target_is_run_down_and_lunged_once() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var hound := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3(0.0, 0.0, 5.5), 0)
+	var runner := BiteCounter.new()
+	runner.position = Vector3.ZERO
+	track(runner)
+	tree.root.add_child(hound)
+	tree.root.add_child(runner)
+	# The body's transform has to reach the physics server before the first
+	# `move_and_slide` or that call works off a stale position and every gap
+	# measured after it is wrong.
+	await tree.physics_frame
+	hound.global_position = Vector3(0.0, 0.0, 5.5)
+	runner.global_position = Vector3.ZERO
+	hound.target = runner
+	var step := 1.0 / 60.0
+	var away := Vector3(0.0, 0.0, -1.0)
+	var commit_frame := -1
+	var lunge_start_gap := -1.0
+	var hit_frame := -1
+	var hit_gap := -1.0
+	for i in 240:
+		var gap := (runner.global_position - hound.global_position).length()
+		var phase_before := hound._phase
+		var hits_before := runner.hits
+		hound._pursue(step, hound.move_speed(), 1.0)
+		if hound._phase == Enemy.Phase.LUNGE and phase_before != Enemy.Phase.LUNGE:
+			commit_frame = i
+			lunge_start_gap = gap
+		if runner.hits > hits_before:
+			hit_frame = i
+			hit_gap = gap
+		if commit_frame >= 0 and hound._phase != Enemy.Phase.LUNGE:
+			break
+		runner.global_position += away * 5.0 * step
+	var bubble := hound._strike_offset + hound._strike_radius + Wizard.BODY_RADIUS
+	# 5.5 m trigger, the crouch closing 5.4 vs 5.0 (gap 5.5 - 0.4 * 0.35), then
+	# the lunge closing 12 - 5 = 7 m/s for 0.6 s, which leaves 1.16 m: inside
+	# the 1.48 m bubble, so the hit lands near the end of the lunge.
+	assert_almost_eq(lunge_start_gap, 5.36, 0.10, "the crouch closes 0.4 m/s on a 5.0 m/s runner")
+	assert_almost_eq(lunge_start_gap - (hound._charge_speed - 5.0) * hound._charge_time, 1.16, 0.10, "the lunge arithmetic leaves the owner's 1.16 m at its end")
+	assert_eq(runner.hits, 1, "the runner is caught exactly once on the charge")
+	assert_true(hit_frame - commit_frame >= int(hound._charge_time * 60.0) - 6, "and near the end of the 0.6 s lunge")
+	assert_true(hit_gap > bubble - 0.15 and hit_gap <= bubble, "the hit lands inside the %.2f m bubble" % bubble)
+	assert_eq(hound._phase, Enemy.Phase.SKID, "the landed pass ends in the skid")
+
+## The dodge window the owner kept: the heading locks at the end of the crouch,
+## so a target that steps perpendicular once the lunge is committed is missed by
+## that pass even though the hound now closes during the crouch.
+func test_a_sidestep_off_the_locked_line_beats_the_lunge() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var hound := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3(0.0, 0.0, 5.5), 0)
+	var dodger := BiteCounter.new()
+	dodger.position = Vector3.ZERO
+	track(dodger)
+	tree.root.add_child(hound)
+	tree.root.add_child(dodger)
+	await tree.physics_frame
+	hound.global_position = Vector3(0.0, 0.0, 5.5)
+	dodger.global_position = Vector3.ZERO
+	hound.target = dodger
+	var step := 1.0 / 60.0
+	var sidestep := Vector3(1.0, 0.0, 0.0)
+	# Stand still through the crouch, then step out on the commit frame.
+	for i in 60:
+		hound._pursue(step, hound.move_speed(), 1.0)
+		if hound._phase == Enemy.Phase.LUNGE:
+			break
+	assert_eq(hound._phase, Enemy.Phase.LUNGE, "the crouch commits to a line")
+	for i in 60:
+		hound._pursue(step, hound.move_speed(), 1.0)
+		if hound._phase != Enemy.Phase.LUNGE:
+			break
+		dodger.global_position += sidestep * 5.0 * step
+	assert_eq(dodger.hits, 0, "a perpendicular 5.0 m/s step clears the locked line")
+	assert_eq(hound._phase, Enemy.Phase.SKID, "and the missed pass still ends in the skid")
 
 func test_a_wind_up_ends_in_a_lunge_along_the_locked_heading() -> void:
 	var enemy := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3(0.0, 0.0, 5.0), 0)
@@ -235,6 +324,26 @@ func test_a_lunge_does_not_turn_when_the_target_moves() -> void:
 	var velocity := _steer(enemy)
 	assert_almost_eq(velocity.x, 0.0, 0.001, "no sideways correction toward the moved target")
 	assert_almost_eq(velocity.z, -enemy._charge_speed, 0.001, "still down the committed line")
+
+## The early-out that hands a target in bite reach to the bite must not fire
+## during a lunge: a body that froze there would stop mid-pass and never reach
+## the skid or the cooldown. A sidestepped target sitting beside the committed
+## line is exactly that case.
+func test_a_lunge_beside_a_target_in_bite_reach_keeps_the_lunge() -> void:
+	var enemy := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3.ZERO, 0)
+	var counter := BiteCounter.new()
+	counter.position = Vector3(1.0, 0.0, 0.2)
+	track(counter)
+	enemy.target = counter
+	enemy._phase = Enemy.Phase.LUNGE
+	enemy._charge_dir = Vector3(0.0, 0.0, -1.0)
+	enemy._charge_left = enemy._charge_time
+	enemy._contact_cooldown = 0.0
+	var offset := counter.position - enemy.position
+	assert_true(enemy.strike_reaches(offset, offset.normalized()), "the target sits inside bite reach")
+	var velocity := enemy.steer_velocity(offset, 1.0 / 60.0, enemy.move_speed())
+	assert_almost_eq(velocity.z, -enemy._charge_speed, 0.001, "but the committed lunge keeps its velocity")
+	assert_almost_eq(enemy._charge_left, enemy._charge_time - 1.0 / 60.0, 0.0001, "and its clock keeps ticking")
 
 func test_a_lunge_in_reach_hits_once_and_skids() -> void:
 	var enemy := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3(0.0, 0.0, 0.7), 0)
@@ -290,7 +399,7 @@ func test_the_hound_charge_numbers_are_the_spec_numbers() -> void:
 	assert_almost_eq(enemy._charge_range, 5.5, 0.0001, "charge range")
 	assert_almost_eq(enemy._charge_windup, 0.35, 0.0001, "charge wind-up")
 	assert_almost_eq(enemy._charge_time, 0.6, 0.0001, "lunge time")
-	assert_almost_eq(enemy._charge_speed, 11.0, 0.0001, "lunge speed")
+	assert_almost_eq(enemy._charge_speed, 12.0, 0.0001, "lunge speed")
 	assert_almost_eq(enemy._charge_scale, 1.5, 0.0001, "charge damage multiple")
 	assert_almost_eq(enemy._skid_time, 0.5, 0.0001, "skid time")
 	assert_almost_eq(enemy._charge_cd, 1.2, 0.0001, "cooldown after a charge")
@@ -449,6 +558,10 @@ func test_a_hound_promoted_mid_skid_starts_clean_and_bites() -> void:
 	stale._charge_cd_left = 0.9
 	stale._charge_dir = Vector3(0.0, 0.0, -1.0)
 	stale._attack_elapsed = 0.1
+	# A stale bite cooldown and a stale heading: a promoted body would spend up
+	# to 0.64 s unable to bite and would start the fight looking the wrong way.
+	stale._contact_cooldown = 0.5
+	stale._facing = Vector3(1.0, 0.0, 0.0)
 	stale.make_boss("Pack Alpha", 8.0, "Fire")
 	assert_eq(stale._phase, Enemy.Phase.CLOSE, "promotion drops the stale skid")
 	assert_almost_eq(stale._skid_left, 0.0, 0.001, "and its clock")
@@ -456,6 +569,8 @@ func test_a_hound_promoted_mid_skid_starts_clean_and_bites() -> void:
 	assert_almost_eq(stale._charge_cd_left, 0.0, 0.001, "the charge cooldown")
 	assert_eq(stale._charge_dir, Vector3.ZERO, "and the locked heading")
 	assert_almost_eq(stale._attack_elapsed, -1.0, 0.001, "a swing in flight is dropped")
+	assert_almost_eq(stale._contact_cooldown, 0.0, 0.001, "the bite cooldown is cleared, so the first bite is not delayed")
+	assert_eq(stale._facing, Vector3.BACK, "and the rig starts on its default heading")
 	# A promoted hound still chases, and bites once it reaches its target.
 	var boss := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3(0.0, 0.0, 4.0), 1)
 	var counter := BiteCounter.new()
@@ -464,6 +579,7 @@ func test_a_hound_promoted_mid_skid_starts_clean_and_bites() -> void:
 	boss.target = counter
 	boss._phase = Enemy.Phase.SKID
 	boss._skid_left = boss._skid_time
+	boss._contact_cooldown = 0.5
 	boss.make_boss("Pack Alpha", 8.0, "Fire")
 	var velocity := boss.steer_velocity(counter.position - boss.position, 1.0 / 60.0, boss.move_speed())
 	assert_almost_eq(velocity.length(), boss.move_speed(), 0.001, "the promoted hound closes at its hunt speed")

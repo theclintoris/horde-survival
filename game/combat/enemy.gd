@@ -173,7 +173,7 @@ func configure(kind: int) -> void:
 			_charge_range = 5.5
 			_charge_windup = 0.35
 			_charge_time = 0.6
-			_charge_speed = 11.0
+			_charge_speed = 12.0
 			_charge_scale = 1.5
 			_skid_time = 0.5
 			_charge_cd = 1.2
@@ -211,13 +211,18 @@ func make_boss(boss_name: String, multiplier: float, element: String) -> void:
 	# A promotion can land mid-cycle. A boss never runs the charge branch that
 	# would tick a stale skid out, and the bite start is refused while SKID, so
 	# none of the old body's transient cycle may carry in: the boss would stand
-	# in a skid that never ends and never bite again.
+	# in a skid that never ends and never bite again. The bite cooldown and the
+	# heading carry the same risk: a stale cooldown is up to 0.64 s of the boss
+	# refusing to bite, and a stale heading is the rig fighting the wrong way
+	# until the first frame retargets it.
 	_phase = Phase.CLOSE
 	_attack_elapsed = -1.0
 	_charge_left = 0.0
 	_charge_cd_left = 0.0
 	_skid_left = 0.0
 	_charge_dir = Vector3.ZERO
+	_contact_cooldown = 0.0
+	_facing = Vector3.BACK
 
 func move_speed() -> float:
 	return _move_speed
@@ -352,9 +357,12 @@ func steer_velocity(offset: Vector3, step: float, speed: float) -> Vector3:
 	return _ring_velocity(offset, step, speed)
 
 ## The charge cycle, driven instead of the ring. Out of range the hound hunts at
-## charger speed; inside it crouches (WINDUP), commits to a straight line (LUNGE)
-## and then skids past (SKID) whether or not the lunge connected. The heading is
-## locked when the crouch ends, so the target has to move during the wind-up.
+## charger speed; inside it crouches (WINDUP) but keeps running the target down,
+## commits to a straight line (LUNGE) and then skids past (SKID) whether or not
+## the lunge connected. The heading is locked when the crouch ends, so the target
+## still has to move during the wind-up: the crouch is the dodge window, and the
+## lunge is what closes it. Standing still through the crouch was the bug: it
+## netted the player's 5.0 m/s run out of the cycle and the lunge never caught up.
 ## The bite still wins inside its own reach: a body that is allowed to bite never
 ## charges.
 func _charge_velocity(offset: Vector3, step: float, speed: float) -> Vector3:
@@ -376,7 +384,12 @@ func _charge_velocity(offset: Vector3, step: float, speed: float) -> Vector3:
 				# The commit frame already moves: the lunge starts on the frame
 				# the crouch ends, so a 0.35 s wind-up is not followed by a stall.
 				return _charge_dir * _charge_speed
-			return Vector3.ZERO
+			# The crouch keeps closing at the hunt speed. A crouch that stood
+			# still let a player holding a run key net it out of the charge, so
+			# the lunge began a crouch-length further away than it looked. The
+			# heading is still unlocked until the commit frame, which is what
+			# keeps the sidestep a real dodge.
+			return to_target * speed
 		Phase.LUNGE:
 			_charge_left -= step
 			if _charge_left <= 0.0:
