@@ -156,12 +156,51 @@ func _ready() -> void:
 	_barrier_shell.visible = false
 	add_child(_barrier_shell)
 
+## How one class moves: the leg cadence, the arm's resting angle and swing, the
+## forward lean, and which fallback attack style the class uses when the spell
+## being cast does not ask for a specific performance. Enemy models have no
+## profile and keep their own hand-tuned motion.
+static func _profile(model: Model) -> Dictionary:
+	match model:
+		Model.WIZARD:
+			return {"stride": 3.7, "arm_swing": 0.30, "arm_lift": 0.10, "lean": 0.00, "attack": "cast", "weapon_arm": "left"}
+		Model.CLERIC:
+			return {"stride": 3.7, "arm_swing": 0.34, "arm_lift": 0.05, "lean": 0.00, "attack": "swing", "weapon_arm": "right"}
+		Model.PALADIN:
+			return {"stride": 3.4, "arm_swing": 0.28, "arm_lift": 0.08, "lean": 0.05, "attack": "overhead", "weapon_arm": "right"}
+		Model.KNIGHT:
+			return {"stride": 3.2, "arm_swing": 0.26, "arm_lift": 0.06, "lean": 0.06, "attack": "overhead", "weapon_arm": "right"}
+		Model.ROGUE:
+			return {"stride": 4.3, "arm_swing": 0.40, "arm_lift": 0.12, "lean": 0.08, "attack": "stab", "weapon_arm": "right"}
+		Model.ASSASSIN:
+			return {"stride": 4.4, "arm_swing": 0.42, "arm_lift": 0.10, "lean": 0.10, "attack": "stab", "weapon_arm": "right"}
+		Model.RANGER:
+			return {"stride": 3.9, "arm_swing": 0.32, "arm_lift": 0.14, "lean": 0.05, "attack": "draw", "weapon_arm": "left"}
+		Model.SORCERER:
+			return {"stride": 3.6, "arm_swing": 0.30, "arm_lift": 0.16, "lean": 0.00, "attack": "incant", "weapon_arm": "right"}
+		Model.NECROMANCER:
+			return {"stride": 3.5, "arm_swing": 0.28, "arm_lift": 0.12, "lean": 0.00, "attack": "cast", "weapon_arm": "left"}
+		Model.WARLOCK:
+			return {"stride": 3.8, "arm_swing": 0.36, "arm_lift": 0.14, "lean": 0.02, "attack": "incant", "weapon_arm": "right"}
+		_:
+			return {}
+
 func pose(heading: Vector3, speed: float, delta: float, attack: float) -> void:
 	if _pose_root == null:
 		return
 	rotation.y = lerp_angle(rotation.y, atan2(heading.x, heading.z), minf(1.0, delta * 21.0))
+	var profile := _profile(model)
 	_idle_time += delta
-	_stride += speed * delta * (4.6 if model == Model.BRAMBLE_HOUND else 3.7)
+	var stride_rate := 4.6 if model == Model.BRAMBLE_HOUND else 3.7
+	var arm_swing := 0.4
+	var arm_lift := 0.0
+	var lean := 0.08
+	if not profile.is_empty():
+		stride_rate = float(profile["stride"])
+		arm_swing = float(profile["arm_swing"])
+		arm_lift = float(profile["arm_lift"])
+		lean = float(profile["lean"])
+	_stride += speed * delta * stride_rate
 	_stride_weight = move_toward(_stride_weight, minf(speed / 2.3, 1.0), delta * 8.5)
 	var phase := sin(_stride)
 	var swing := phase * _stride_weight
@@ -173,10 +212,11 @@ func pose(heading: Vector3, speed: float, delta: float, attack: float) -> void:
 	_head.rotation.z = swing * 0.08
 	_leg_left.rotation.x = swing * 0.62
 	_leg_right.rotation.x = -swing * 0.62
-	_arm_left.rotation.x = -swing * 0.4
-	_arm_right.rotation.x = swing * 0.4
+	_arm_left.rotation.x = -swing * arm_swing + arm_lift
+	_arm_right.rotation.x = swing * arm_swing - arm_lift
 	_body.rotation.z = swing * 0.07
-	_pose_root.rotation.x = _stride_weight * 0.08
+	_body.rotation.y = 0.0
+	_pose_root.rotation.x = _stride_weight * lean
 	if model == Model.BRAMBLE_HOUND:
 		_arm_left.rotation.x = -swing * 0.69 - follow * 0.23
 		_arm_right.rotation.x = swing * 0.69 - follow * 0.23
@@ -194,9 +234,53 @@ func pose(heading: Vector3, speed: float, delta: float, attack: float) -> void:
 		_arm_right.rotation.z = -strike * 0.37
 		_pose_root.rotation.x += follow * 0.20 - windup * 0.08
 	else:
-		_arm_left.rotation.x *= 0.49
-		_arm_left.rotation.x += strike * 0.82
-		_arm_left.rotation.z = strike * 0.29
+		var style: String = profile["attack"]
+		var weapon_left := String(profile["weapon_arm"]) == "left"
+		var weapon: Node3D = _arm_left if weapon_left else _arm_right
+		var offhand: Node3D = _arm_right if weapon_left else _arm_left
+		var way := -1.0 if weapon_left else 1.0
+		match style:
+			"cast":
+				# Today's staff-raise, unchanged for the wizard: the 0.49 is the
+				# caster's arm-swing damping, not a different motion.
+				weapon.rotation.x *= 0.49
+				weapon.rotation.x += strike * 0.82
+				weapon.rotation.z = strike * 0.29 * way
+			"swing":
+				weapon.rotation.x += strike * 1.10
+				weapon.rotation.z = strike * 0.55 * way
+				offhand.rotation.x *= 0.70
+				offhand.rotation.z = strike * 0.18 * way
+				_body.rotation.z += strike * 0.16 * way
+			"overhead":
+				_arm_left.rotation.x = -swing * arm_swing - windup * 1.75 + follow * 0.55 + arm_lift
+				_arm_right.rotation.x = swing * arm_swing - windup * 1.75 + follow * 0.55 - arm_lift
+				_arm_left.rotation.z = swing * 0.10 + windup * 0.35
+				_arm_right.rotation.z = -swing * 0.10 - windup * 0.35
+				_pose_root.rotation.x += follow * 0.30 - windup * 0.12
+			"thrust":
+				weapon.rotation.x += strike * 1.35
+				weapon.rotation.z = strike * 0.12 * way
+				offhand.rotation.x *= 0.55
+				offhand.rotation.z = -strike * 0.20 * way
+				_body.rotation.y = strike * 0.10 * way
+			"stab":
+				_arm_left.rotation.x += strike * (0.95 if weapon_left else -0.30)
+				_arm_right.rotation.x += strike * (-0.30 if weapon_left else 0.95)
+				_arm_left.rotation.z = strike * 0.24
+				_arm_right.rotation.z = -strike * 0.24
+			"draw":
+				weapon.rotation.x = -swing * arm_swing - strike * 0.30 + arm_lift
+				weapon.rotation.z = way * (0.55 + strike * 0.35)
+				offhand.rotation.x = swing * arm_swing + strike * 0.55
+				offhand.rotation.z = -way * (0.35 + strike * 0.30)
+			"incant":
+				var tremble := sin(_idle_time * 42.0) * 0.04 * maxf(strike, 0.0)
+				_arm_left.rotation.x = -swing * arm_swing + strike * 0.70 + tremble + arm_lift
+				_arm_right.rotation.x = swing * arm_swing + strike * 0.70 + tremble - arm_lift
+				_arm_left.rotation.z = 0.26 + strike * 0.16
+				_arm_right.rotation.z = -0.26 - strike * 0.16
+				_pose_root.rotation.x += follow * 0.06
 
 func set_status_tint(color: Color) -> void:
 	for part: MeshInstance3D in _parts.values():
