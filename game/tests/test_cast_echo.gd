@@ -7,13 +7,20 @@ extends TestCase
 ##
 ## The five plan tests, plus the placement regression the halo's early return in
 ## `_play_cast` would otherwise swallow: a spell with no halo must echo exactly
-## like Zeal does.
+## like Zeal does. The last test keeps the sender and the validator in agreement,
+## so a cast the row refuses is never spent on the wire.
 
 class _StubTransport extends Transport:
 	var sent: Array = []
+	var unreliable: Array = []
 
 	func send(_peer: int, bytes: PackedByteArray) -> void:
 		sent.append(bytes)
+
+	## The base class routes this into `send`, so an override that records
+	## separately is what tells "reliable" apart from "did not care".
+	func send_unreliable(peer: int, bytes: PackedByteArray) -> void:
+		unreliable.append(bytes)
 
 
 func _main(class_id := "wizard") -> Main:
@@ -103,6 +110,7 @@ func test_a_played_cast_sends_one_message_and_seq_grows() -> void:
 	assert_eq(stub.sent.size(), 2, "a second cast is a second echo")
 	var second := _echoed(stub, 1)
 	assert_true(int(second.get("seq", 0)) > int(first.get("seq", 0)), "seq only grows")
+	assert_eq(stub.unreliable.size(), 0, "the echo is reliable")
 	main.free()
 
 
@@ -142,8 +150,46 @@ func test_a_finished_run_sends_nothing() -> void:
 	main._echo_cast(main.party.member(1), "arcane_bolt", ctx)
 	assert_eq(stub.sent.size(), 0, "a finished run echoes nothing")
 	assert_eq(main.cast_seq, 0, "and consumes no seq")
+	# Clear first: otherwise this reads the message the direct call above could
+	# have sent, and passes whether or not the seam below does anything.
+	stub.sent.clear()
 	_cast(main, row)
-	assert_eq(stub.sent.size(), 0, "not through the play seam either")
+	assert_eq(main.spell_fx.active_effects(), 0, "the seam did not stage the cast")
+	assert_eq(stub.sent.size(), 0, "the play seam returns before it can echo")
+	main.free()
+
+
+func test_a_non_finite_cast_sends_nothing_and_spends_no_seq() -> void:
+	# The encoder writes raw floats, so a non-finite number frames fine and is
+	# only refused by `cast_row` on arrival. A cast the validator would drop must
+	# not reach the wire at all: the guest would get nothing, and the seq spent on
+	# it would be a gap it cannot place.
+	var main := _main("wizard")
+	var stub := _attach_stub(main)
+	var ctx := {
+		"origin": Vector3.ZERO,
+		"aim": Vector3(0.0, 0.0, -1.0),
+		"target": Vector3(NAN, 0.0, -5.0),
+		"radius": 2.5,
+		"reach": 14.0,
+		"duration": 0.0,
+		"delay": 0.0,
+		"element": "",
+	}
+	main._echo_cast(main.party.member(1), "arcane_bolt", ctx)
+	assert_eq(stub.sent.size(), 0, "a cast the validator would drop is not echoed")
+	assert_eq(main.cast_seq, 0, "and spends no seq")
+	# The four numbers take the same gate, not just the three points.
+	ctx["target"] = Vector3(0.0, 0.0, -5.0)
+	ctx["radius"] = INF
+	main._echo_cast(main.party.member(1), "arcane_bolt", ctx)
+	assert_eq(stub.sent.size(), 0, "a non-finite number is refused too")
+	assert_eq(main.cast_seq, 0, "and spends no seq either")
+	# Strictly increasing, never contiguous: the refused cast leaves no gap that
+	# matters, so the next good cast is still seq 1.
+	_cast(main, ClassKit.row("wizard", "arcane_bolt"))
+	assert_eq(stub.sent.size(), 1, "the next good cast still echoes")
+	assert_eq(int(_echoed(stub, 0).get("seq", 0)), 1, "and it is seq one")
 	main.free()
 
 

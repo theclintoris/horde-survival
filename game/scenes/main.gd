@@ -1167,7 +1167,8 @@ func _play_cast(member: PartyMember, who: Ability, row: Dictionary, origin: Vect
 ## Tells the guests what this machine just staged, once per played cast. The
 ## message is a picture, not a result: the guest replays the recipe and never
 ## resolves it, so the host stays the one simulation. A run with no guests, a
-## transport that has not attached yet, or a finished run all cost nothing.
+## transport that has not attached yet, a finished run, or a cast whose numbers
+## would be refused by `CoopProtocol.cast_row` all cost nothing.
 func _echo_cast(member: PartyMember, id: String, ctx: Dictionary) -> void:
 	if member == null:
 		return
@@ -1175,18 +1176,34 @@ func _echo_cast(member: PartyMember, id: String, ctx: Dictionary) -> void:
 		return
 	if _finished:
 		return
+	# A message the validator would drop is not worth a seq. The encoder writes raw
+	# floats, so a non-finite number would frame fine and only die in `cast_row` on
+	# arrival: the guest would replay nothing, and the seq spent here would be a
+	# gap it cannot place. The echo is complete or it is silent.
+	var origin: Vector3 = ctx["origin"]
+	var aim: Vector3 = ctx["aim"]
+	var target: Vector3 = ctx["target"]
+	if not (origin.is_finite() and aim.is_finite() and target.is_finite()):
+		return
+	var radius := float(ctx["radius"])
+	var reach := float(ctx["reach"])
+	var duration := float(ctx["duration"])
+	var delay := float(ctx["delay"])
+	if not (is_finite(radius) and is_finite(reach) and is_finite(duration)
+			and is_finite(delay)):
+		return
 	cast_seq += 1
 	coop_host.transport.send(0, CoopProtocol.encode(CoopProtocol.cast_message(
 			cast_seq,
 			member.id,
 			id,
-			ctx["origin"],
-			ctx["aim"],
-			ctx["target"],
-			float(ctx["radius"]),
-			float(ctx["reach"]),
-			float(ctx["duration"]),
-			float(ctx["delay"]),
+			origin,
+			aim,
+			target,
+			radius,
+			reach,
+			duration,
+			delay,
 			str(ctx["element"]),
 			clock.time)))
 
