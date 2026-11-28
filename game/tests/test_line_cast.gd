@@ -32,6 +32,14 @@ func test_the_height_is_ignored() -> void:
 	var found := LineCast.hits(Vector3.ZERO, Vector3.FORWARD, 14.0, 0.6, [high])
 	assert_eq(found.size(), 1, "the test is on the ground plane")
 
+func test_the_mana_lance_row_sets_the_corridor_width() -> void:
+	var def := ClassKit.definition_for("wizard", "mana_lance")
+	assert_almost_eq(def.line_width, 1.2, 0.001, "the row's radius is the corridor width")
+	# 1.2 is also the field's default, so prove the mapping is live with a row
+	# whose radius is not: the opener authors a 2.5 m burst radius.
+	var wider := ClassKit.definition_for("wizard", "arcane_bolt")
+	assert_almost_eq(wider.line_width, 2.5, 0.001, "the row's radius always sets it")
+
 func test_mana_lance_burns_a_body_in_line() -> void:
 	var main := Main.new()
 	main.profile_path = "user://test_meta_lance.json"
@@ -46,7 +54,9 @@ func test_mana_lance_burns_a_body_in_line() -> void:
 	# would make `resolve_cast` return without casting at all.)
 	main.kit_row = ClassKit.row("wizard", "mana_lance")
 	var in_line := _foe(Vector3(0.3, 0.0, -10.0))
-	var off_line := _foe(Vector3(6.0, 0.0, -10.0))
+	# 0.8 m off the axis is inside the opener's 1.25 m half-width but outside
+	# Mana Lance's 0.6 m, so reading the width from the wrong definition fails.
+	var off_line := _foe(Vector3(0.8, 0.0, -10.0))
 	main.spawner.add_child(in_line)
 	main.spawner.add_child(off_line)
 	var before := in_line.health
