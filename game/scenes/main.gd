@@ -2676,7 +2676,9 @@ func _spawn_bolt(origin: Vector3, target: Vector3, damage: float, element: Strin
 	var projectile: Projectile = PROJECTILE_SCENE.instantiate()
 	add_child(projectile)
 	projectile.launch(origin, target, damage)
-	projectile.tint(element)
+	# With no imbue the bolt still belongs to somebody: the caster's own tint,
+	# not the shared cyan every class used to get.
+	projectile.tint(element, SpellRecipes.CLASS_TINTS.get(class_id, Projectile.DEFAULT_COLOR))
 	return projectile
 
 func _spawn_impact(at: Vector3, element: String) -> void:
