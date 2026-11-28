@@ -151,3 +151,34 @@ func test_the_ring_puts_a_body_on_its_bearing_in_both_axes() -> void:
 	var south := enemy._slot_point()
 	assert_almost_eq(south.x, 0.0, 0.001, "a quarter turn sits on the z axis")
 	assert_almost_eq(south.z, enemy._standoff, 0.001, "at the standoff distance")
+
+func test_a_finished_swing_sends_a_hound_back_out_to_its_ring() -> void:
+	var enemy := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3(0.6, 0.0, 0.0), 0)
+	enemy.target = _target(Vector3.ZERO)
+	enemy._attack_elapsed = enemy._windup + 0.25
+	enemy._advance_swing(enemy.target.position - enemy.position, 0.02, 1.0)
+	assert_eq(enemy._phase, Enemy.Phase.RECOVER, "a finished swing starts the retreat")
+	assert_almost_eq(enemy._contact_cooldown, enemy._cooldown, 0.001, "and arms the cooldown")
+	assert_true(_steer(enemy).dot(enemy.position) > 0.0, "the next step points off the pile")
+
+func test_a_guard_retreats_more_slowly_than_it_walks() -> void:
+	var guard := _body(Enemy.Archetype.BRIAR_GUARD, Vector3(2.0, 0.0, 0.0), 0)
+	guard.target = _target(Vector3.ZERO)
+	guard._phase = Enemy.Phase.RECOVER
+	guard._contact_cooldown = 0.5
+	assert_almost_eq(_steer(guard).length(), guard.move_speed() * 0.70, 0.001, "the guard backs out at a walk")
+
+func test_a_retreating_hound_turns_to_walk_away() -> void:
+	var enemy := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3(2.0, 0.0, 0.0), 0)
+	enemy.target = _target(Vector3.ZERO)
+	enemy._phase = Enemy.Phase.RECOVER
+	enemy._contact_cooldown = 0.5
+	var velocity := _steer(enemy)
+	assert_almost_eq(enemy.pose_heading().dot(velocity.normalized()), 1.0, 0.01, "the rig faces where it runs")
+
+func test_a_raider_never_gets_the_retreat_heading() -> void:
+	var enemy := _body(Enemy.Archetype.BONE_RAIDER, Vector3(2.0, 0.0, 0.0), 0)
+	enemy.target = _target(Vector3.ZERO)
+	enemy._phase = Enemy.Phase.RECOVER
+	enemy._facing = Vector3(1.0, 0.0, 0.0)
+	assert_eq(enemy.pose_heading(), Vector3(1.0, 0.0, 0.0), "a raider keeps facing its target")

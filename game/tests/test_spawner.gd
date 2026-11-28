@@ -123,6 +123,7 @@ func test_two_targets_spawn_two_bodies_per_batch() -> void:
 	spawner.free()
 	a.free()
 	b.free()
+
 func test_the_field_holds_two_hundred_and_forty_bodies() -> void:
 	var spawner := Spawner.new()
 	assert_eq(spawner.alive_cap, Spawner.DEFAULT_CAP, "the default ceiling is 240")

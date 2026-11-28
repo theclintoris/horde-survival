@@ -17,8 +17,8 @@ const RETARGET_SECONDS := 0.5
 ## The golden angle: consecutive spawns take bearings this far apart, so a batch
 ## spreads around the player instead of stacking in one lane.
 const GOLDEN_ANGLE := 2.399963
-## How close counts as standing on the ring, and how far a body may drift off it
-## before it walks back.
+## How close counts as standing on the ring: a body arrives within this radius,
+## and HOLD keeps it arrived out to twice that, so the state does not flicker.
 const ARRIVE_RADIUS := 0.4
 const STATUS_COLORS := {
 	"burn": Color(0.95, 0.32, 0.08, 0.86),
@@ -329,12 +329,28 @@ func _update_pose(delta: float) -> void:
 			motion = 0.5 * _attack_elapsed / _windup
 		else:
 			motion = 0.5 + 0.5 * (_attack_elapsed - _windup) / FOLLOW_THROUGH
-	rig.pose(_facing, velocity.length(), delta, motion)
+	var heading := pose_heading()
+	rig.pose(heading, velocity.length(), delta, motion)
 	_hurt_time = maxf(0.0, _hurt_time - delta)
 	rig.set_hit_flash(_hurt_time / 0.13)
 	if archetype == Archetype.BRAMBLE_HOUND and _body != null:
-		_body.rotation.y = atan2(_facing.x, _facing.z)
+		_body.rotation.y = atan2(heading.x, heading.z)
 	_update_strike_marker()
+
+## The heading the rig is drawn with. Strike geometry and the wind-up marker
+## always use `_facing`; the retreat is the one state where the body moves
+## opposite to its target, so the rig turns to face where it is actually going
+## instead of sliding away backward.
+func pose_heading() -> Vector3:
+	if not _surrounds or is_boss or _phase != Phase.RECOVER:
+		return _facing
+	if not is_instance_valid(target):
+		return _facing
+	var outward := _slot_point() - _place(self)
+	outward.y = 0.0
+	if outward.length_squared() < 0.000001:
+		return _facing
+	return outward.normalized()
 
 func _update_strike_marker() -> void:
 	var telegraphing := _attack_elapsed >= 0.0 and _attack_elapsed < _windup

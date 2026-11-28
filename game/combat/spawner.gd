@@ -82,9 +82,9 @@ func tick(delta: float, kill_rate: float, paused: bool, hp_multiplier: float, ta
 		var enemy := enemy_scene.instantiate() as Enemy
 		if player_relative_radius > 0.0:
 			enemy.configure(_next_archetype())
-		# The ordinal becomes the bearing around whichever player it picks, so a
-		# batch spreads around the circle instead of queueing in one lane.
-		enemy.set_slot(_spawned)
+			# The ordinal becomes the bearing around whichever player it picks, so a
+			# batch spreads around the circle instead of queueing in one lane.
+			enemy.set_slot(_spawned)
 		# The short circuit keeps the existing random stream when no elites can
 		# roll, so earlier minutes spawn exactly as they did before.
 		var elite := elite_chance > 0.0 and randf() < elite_chance
