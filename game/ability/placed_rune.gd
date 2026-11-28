@@ -26,7 +26,9 @@ var time_left := 0.0
 ## Set by Main before the rune starts ticking; the landing recomputes from these
 ## every pulse rather than freezing the number at cast time.
 var definition: AbilityDef = null
-var level := 1
+## The casting spell's Strength ranks. The pulse heal derives its multiplier from
+## them, so a Strength card picked mid-rune raises the next pulse.
+var strength_ranks := 0
 
 var _aura := Aura.new()
 

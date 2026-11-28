@@ -5,15 +5,18 @@ func _def(heal: float) -> AbilityDef:
 	def.base_heal = heal
 	return def
 
-func test_levels_grow_the_multiplier_on_the_damage_curve() -> void:
+func test_strength_ranks_grow_the_multiplier_on_the_damage_curve() -> void:
+	# Strength is the same 8% curve the base uses, so 14 ranks read exactly the
+	# number the old level-15 band read: 1 + 0.08 * 14.
 	var mods := RunModifiers.new()
-	assert_almost_eq(HealMath.mult(1.2, 1, mods), 1.2, 0.001, "level 1 is the affinity")
-	assert_almost_eq(HealMath.mult(1.2, 15, mods), 2.544, 0.001, "level 15 sits in the crossover band")
+	assert_almost_eq(HealMath.mult(1.2, 0, mods), 1.2, 0.001, "no ranks is the affinity")
+	assert_almost_eq(HealMath.mult(1.2, 14, mods), 2.544, 0.001, "14 ranks sit in the crossover band")
+	assert_almost_eq(HealMath.mult(1.2, -3, mods), 1.2, 0.001, "negative ranks clamp at zero")
 
 func test_a_heal_scroll_multiplies_on_top() -> void:
 	var mods := RunModifiers.new()
 	mods.add_entry("heal_mult", 1.5)
-	assert_almost_eq(HealMath.mult(1.0, 1, mods), 1.5, 0.001, "the drafted multiplier is visible")
+	assert_almost_eq(HealMath.mult(1.0, 0, mods), 1.5, 0.001, "the drafted multiplier is visible")
 
 func test_solo_targeted_heals_land_at_half() -> void:
 	assert_almost_eq(HealMath.landing(_def(30.0), 1.0, 100.0, false, 0), 15.0, 0.001, "50% alone")

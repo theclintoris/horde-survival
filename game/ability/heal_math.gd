@@ -1,17 +1,17 @@
 extends RefCounted
 class_name HealMath
 
-## The same 8%-per-level curve DamageModel uses for damage, applied to the heal
-## multiplier instead of the base, so the player sees one heal number.
-const LEVEL_GROWTH := 0.08
-
-static func mult(class_affinity: float, level: int, mods: RunModifiers) -> float:
-	var level_term := 1.0 + LEVEL_GROWTH * float(maxi(level, 1) - 1)
+## The heal-side curve in one number: the class's affinity, the firing spell's
+## Strength ranks and every live heal scroll. `HealMath` owns the arithmetic;
+## `Main` only feeds it. Strength shares the 8%-per-rank curve the base uses, so
+## a rank raises the heal's base and its class multiplier by the same step.
+static func mult(class_affinity: float, strength_ranks: int, mods: RunModifiers) -> float:
+	var rank_term := 1.0 + Aspects.per_rank(Aspects.STRENGTH) * float(maxi(strength_ranks, 0))
 	var drafted := mods.mult("heal_mult") if mods != null else 1.0
-	return class_affinity * level_term * drafted
+	return class_affinity * rank_term * drafted
 
 ## What a cast would land if the hero were hurt enough: the row's base through
-## the class/level/scroll curve, at the solo, party or zone rate. This is the
+## the class/Strength-rank/scroll curve, at the solo, party or zone rate. This is the
 ## number the heal trigger compares the gap against, so it must not be capped by
 ## the gap -- capping here would make "missing >= landing" true at any gap and
 ## spend a long cooldown on a one-point heal.

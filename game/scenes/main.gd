@@ -853,13 +853,15 @@ func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target
 			_cast_barrier(who.definition, member)
 		"aura":
 			# Hymn of Renewal and Sanctuary stand where the cast happened. The
-			# firing ability's level rides along so a later pulse scales with it.
-			_apply_aura(who.definition, origin, who.level)
+			# firing spell's Strength ranks ride along so a later pulse scales
+			# with the same heal curve the cast had.
+			_apply_aura(who.definition, origin, who.rank(Aspects.STRENGTH))
 		"placed_rune":
 			# Consecration is a ground effect: the cast's own damage rides along
 			# and a targetless self-cast emits 0, which `_place_rune` fills in
-			# with the levelled base.
-			_place_rune(who.definition, origin, damage, who.level, who.last_crit)
+			# with the cast's aspect-scaled base.
+			_place_rune(who.definition, origin, damage, who.rank(Aspects.STRENGTH),
+					who.last_crit)
 		"nova":
 			# The burst lands where the cast was aimed. A tick emits its own
 			# origin, but a direct call must not fall back to the last one.
@@ -917,7 +919,7 @@ func _nova(ability: Ability, damage: float, member: PartyMember = null) -> void:
 	if caster == null:
 		return
 	if def.base_heal > 0.0:
-		caster.heal(HealMath.landing(def, heal_mult(ability.level, member),
+		caster.heal(HealMath.landing(def, heal_mult(ability.rank(Aspects.STRENGTH), member),
 				caster.max_health - caster.health, _in_own_zone(member), 0))
 	if not def.cleanse.is_empty():
 		caster.statuses.assign(Healing.cleanses(caster.statuses))
@@ -934,9 +936,10 @@ func _cast_barrier(def: AbilityDef, member: PartyMember = null) -> void:
 	_shield_times[owner.id if owner != null else 0] = def.duration
 
 ## Aura records: one per ability id, so a re-cast refreshes the timer and the
-## centre rather than stacking. The record keeps the ability's level because
-## every pulse scales off it, and its own `Aura` owns the pulse rhythm.
-func _apply_aura(def: AbilityDef, at: Vector3, level := 1) -> void:
+## centre rather than stacking. The record keeps the cast's Strength ranks
+## because every pulse scales its heal off them, and its own `Aura` owns the
+## pulse rhythm.
+func _apply_aura(def: AbilityDef, at: Vector3, strength := 0) -> void:
 	if def == null:
 		return
 	var pulse := Aura.new()
@@ -949,7 +952,7 @@ func _apply_aura(def: AbilityDef, at: Vector3, level := 1) -> void:
 		"interval": 1.0,
 		"heal": def.base_heal,
 		"reduction": def.reduction,
-		"level": level,
+		"strength": strength,
 		"def": def,
 		"aura": pulse,
 	}
@@ -982,21 +985,25 @@ func _tick_auras(step: float) -> void:
 			continue
 		if Torus.wrap_point(player.position - center).length() > float(record.get("radius", 0.0)):
 			continue
-		player.heal(HealMath.landing(def, heal_mult(int(record.get("level", 1))),
+		player.heal(HealMath.landing(def, heal_mult(int(record.get("strength", 0))),
 				player.max_health - player.health, true, 0))
 
 ## Consecration's rune: a ground circle that burns for the cast and restores the
 ## owner in full on each pulse while they stand in it. A direct caller passes the
-## damage it means; a targetless cast emits 0 and the levelled base fills in.
-func _place_rune(def: AbilityDef, at: Vector3, damage := 0.0, level := 1, crit := false) -> void:
+## damage it means; a targetless cast emits 0 and the spell's aspect-scaled base
+## fills in. `strength` is the casting spell's Strength ranks, carried so the
+## pulse heal uses the same curve the cast had.
+func _place_rune(def: AbilityDef, at: Vector3, damage := 0.0, strength := 0, crit := false) -> void:
 	if def == null:
 		return
 	var rune := PlacedRune.new()
 	rune.crit = crit
-	var burn := damage if damage > 0.0 else DamageModel.ability_base(def.base_1, level)
+	var burn := damage
+	if burn <= 0.0:
+		burn = def.base_1 * (1.0 + Aspects.per_rank(Aspects.STRENGTH) * float(maxi(strength, 0)))
 	rune.setup(def.area, def.duration, burn, def.base_heal)
 	rune.definition = def
-	rune.level = level
+	rune.strength_ranks = strength
 	rune.position = at
 	add_child(rune)
 	# The rune's body is the ring it leaves on the ground; it is parented to the
@@ -1021,7 +1028,7 @@ func _tick_runes(step: float) -> void:
 				CombatWiring.resolve_area(body, rune.damage, "", "hit", effective_mods(),
 						rune.crit, _report_dealt)
 		if bool(reported.get("owner_inside", false)) and rune.definition != null:
-			player.heal(HealMath.landing(rune.definition, heal_mult(rune.level),
+			player.heal(HealMath.landing(rune.definition, heal_mult(rune.strength_ranks),
 					player.max_health - player.health, true, 0))
 		if rune.expired():
 			runes.remove_at(i)
@@ -1290,15 +1297,16 @@ func effective_mods() -> RunModifiers:
 		return mods
 	return mods.merge(blessing.mods())
 
-## The heal-side curve in one number: the class's affinity, the firing ability's
-## own level and every live heal scroll. `HealMath` owns the arithmetic; this
-## only feeds it. The member defaults to the local hero, so every no-argument
-## solo seam keeps its old number; a guest passes their own affinity.
-func heal_mult(level: int, member: PartyMember = null) -> float:
+## The heal-side curve in one number: the class's affinity, the firing spell's
+## Strength ranks and every live heal scroll. `HealMath` owns the arithmetic;
+## this only feeds it. The member defaults to the local hero, so every
+## no-argument solo seam keeps its old number; a guest passes their own
+## affinity.
+func heal_mult(strength_ranks: int, member: PartyMember = null) -> float:
 	var affinity := _class_heal_affinity
 	if member != null:
 		affinity = member.heal_mult
-	return HealMath.mult(affinity, level, effective_mods())
+	return HealMath.mult(affinity, strength_ranks, effective_mods())
 
 func handle_event(event: Dictionary) -> void:
 	match str(event.get("kind", "")):
@@ -1604,7 +1612,8 @@ func tick(delta: float) -> void:
 				var missing := body.max_health - body.health
 				var context := {
 					"missing_hp": missing,
-					"landing_heal": HealMath.potential(who.definition, heal_mult(who.level, member),
+					"landing_heal": HealMath.potential(who.definition,
+						heal_mult(who.rank(Aspects.STRENGTH), member),
 							_in_own_zone(member), 0) if who.definition != null else 0.0,
 				}
 				who.tick(delta, spawner.get_children(), context)

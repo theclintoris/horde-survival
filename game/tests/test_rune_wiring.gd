@@ -54,7 +54,7 @@ func test_a_rune_burns_across_the_world_seam() -> void:
 	assert_true(foe.health < before, "the burn crosses the seam")
 	main.free()
 
-func test_a_rune_burns_the_levelled_base() -> void:
+func test_a_rune_burns_its_strength_scaled_base() -> void:
 	var main := _silent_cleric()
 	var foe := Enemy.new()
 	foe.position = Vector3(1.0, 0.0, 0.0)
@@ -65,8 +65,8 @@ func test_a_rune_burns_the_levelled_base() -> void:
 	main._place_rune(ClassKit.definition_for("cleric", "consecration"), Vector3.ZERO, 0.0, 2)
 	for i in int(round(1.1 / RunClock.MAX_STEP)):
 		main.tick(RunClock.MAX_STEP)
-	assert_almost_eq(foe.health, 53.0 - DamageModel.ability_base(5.0, 2), 0.001,
-			"a level-2 rune burns the levelled base, not the row's raw value")
+	assert_almost_eq(foe.health, 53.0 - 5.0 * 1.16, 0.001,
+			"a strength-2 rune burns 16% over the row's base, not its raw value")
 	main.free()
 
 ## A 53-HP guard outlives one burn, so a test can read the number that landed.

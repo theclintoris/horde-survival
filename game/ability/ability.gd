@@ -4,7 +4,12 @@ class_name Ability
 signal cast_fired(origin: Vector3, target: Vector3, damage: float)
 
 var definition: AbilityDef
+## The displayed level (`1 + the build's ranks`). The HUD, co-op rows and the
+## imbue gate still read it; no spell number is derived from it.
 var level := 1
+## Aspect ranks for this spell, copied from the build by `Main`. A rank the
+## build has never written is zero, so a hand-built def measures as its row.
+var ranks: Dictionary = {}
 ## Index this instance occupies in the build's slot order, kept in step by `Main`.
 var slot := 0
 var origin := Vector3.ZERO
@@ -40,15 +45,16 @@ func tick(delta: float, enemies: Array, context: Dictionary = {}) -> void:
 	}
 	if not CastRules.wants(definition, true, probe):
 		return
-	var step := cadence(definition.cadence)
-	_cooldown = maxf(step, definition.duration) if definition.cadence <= 0.0 else step
+	var step := cast_cadence()
+	_cooldown = maxf(step, effect_duration()) if definition.cadence <= 0.0 else step
 	_rearm = _cooldown
 	casts += 1
 	if target == null:
 		# A persistent effect or a heal: it happens where the caster stands. The
 		# cast still carries its damage: a rune placed with nothing in sight
-		# burns for its levelled base with the same draft bonus and crit roll a
-		# target in range would get. A heal-only row has no base and carries 0.
+		# burns for its aspect-scaled base with the same draft bonus and crit
+		# roll a target in range would get. A heal-only row has no base and
+		# carries 0.
 		last_target = origin
 		last_damage = _cast_damage(step)
 		cast_fired.emit(origin, origin, last_damage)
@@ -61,14 +67,14 @@ func tick(delta: float, enemies: Array, context: Dictionary = {}) -> void:
 		aim += target.velocity * travel_time
 	cast_fired.emit(origin, aim, last_damage)
 
-## The number a cast carries: its levelled base, the draft's damage bonus and the
-## crit roll, rolled once per cast. The character DPS term belongs to weapons. A
-## nova, aura or rune resolves exactly its own `base`, and a heal row has none, so
-## a heal cast with an enemy nearby must never double as a burst.
+## The number a cast carries: its aspect-scaled base, the draft's damage bonus
+## and the crit roll, rolled once per cast. The character DPS term belongs to
+## weapons. A nova, aura or rune resolves exactly its own `base`, and a heal row
+## has none, so a heal cast with an enemy nearby must never double as a burst.
 func _cast_damage(step: float) -> float:
-	var base := DamageModel.ability_base(definition.base_1, level)
+	var raw := base()
 	var dps := character_dps if definition.emitter == "weapon" else 0.0
-	var damage := DamageModel.hit(dps, step, base, damage_bonus, 0.0)
+	var damage := DamageModel.hit(dps, step, raw, damage_bonus, 0.0)
 	last_crit = false
 	if _rng.randf() < clampf(crit_chance, 0.0, DamageModel.CRIT_CAP):
 		damage *= 2.0 + crit_damage
@@ -87,8 +93,59 @@ func apply_modifiers(mods: RunModifiers) -> void:
 	bonus_area = mods.mult("area_mult")
 	_bonus_cast_speed = mods.mult("cast_speed_mult") - 1.0
 
+## One aspect's invested ranks. A rank the build has never written is zero.
+func rank(aspect: String) -> int:
+	return int(ranks.get(aspect, 0))
+
+## The row's fields grown by their signature aspect. Everything a spell does is
+## one of these five curves; `Strength` also feeds heals, and `Speed` is
+## multiplicative rather than additive.
+func _growth(aspect: String) -> float:
+	return 1.0 + Aspects.per_rank(aspect) * float(rank(aspect))
+
+## The cast's damage base: the row's base grown by Strength.
+func base() -> float:
+	return definition.base_1 * _growth(Aspects.STRENGTH)
+
+## The heal's base: the row's heal grown by the same Strength curve. The live
+## landing still runs through `HealMath`, whose multiplier carries the same
+## ranks, so this is the number a card face or a future seam can name.
+func heal_base() -> float:
+	return definition.base_heal * _growth(Aspects.STRENGTH)
+
+## Seconds between casts. Speed is multiplicative -- every rank removes the same
+## fraction of what is left -- and the floor keeps a deep stack from asking for
+## a zero-second cadence. The step lives in `Aspects.PER_RANK`, never here.
+func cast_cadence() -> float:
+	var speed := pow(1.0 - Aspects.per_rank(Aspects.SPEED), float(rank(Aspects.SPEED)))
+	return maxf(0.05, cadence(definition.cadence) * speed)
+
+## How far the spell looks for a target: the row's reach grown by Reach.
+func cast_range() -> float:
+	return definition.range_m * _growth(Aspects.REACH)
+
+## The ground the cast covers, after Reach and the draft's area scroll.
+func cast_area() -> float:
+	return definition.area * _growth(Aspects.REACH) * bonus_area
+
+## One firing plus one per Multicast rank.
+func multicast_targets() -> int:
+	return 1 + rank(Aspects.MULTICAST)
+
+## A barrier's shield, grown by Shield.
+func shield_value() -> float:
+	return definition.shield * _growth(Aspects.SHIELD)
+
+## A persistent effect's lifetime, grown by Duration.
+func effect_duration() -> float:
+	return definition.duration * _growth(Aspects.DURATION)
+
+## A ground effect's guard, two points a rank and never past half.
+func reduction_value() -> float:
+	return minf(definition.reduction + Aspects.per_rank(Aspects.REDUCTION) * float(rank(Aspects.REDUCTION)), 0.50)
+
 func area() -> float:
-	return definition.area * bonus_area
+	return cast_area()
 
 func emitter_kind() -> String:
 	return definition.emitter if definition != null else ""
@@ -104,7 +161,8 @@ func _position_of(node: Node3D) -> Vector3:
 
 func _nearest(enemies: Array) -> Node3D:
 	var best: Node3D = null
-	var best_distance := definition.range_m * definition.range_m
+	var reach := cast_range()
+	var best_distance := reach * reach
 	for enemy in enemies:
 		if not (enemy is Node3D) or enemy.is_queued_for_deletion():
 			continue

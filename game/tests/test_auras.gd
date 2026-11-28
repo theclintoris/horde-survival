@@ -16,7 +16,7 @@ func test_hymn_heals_the_owner_in_full_each_pulse() -> void:
 	for i in int(round(1.1 / RunClock.MAX_STEP)):
 		main.tick(RunClock.MAX_STEP)
 	assert_true(main.player.health > 50.0, "the pulse healed")
-	assert_almost_eq(main.player.health, 50.0 + 4.0 * main.heal_mult(1), 0.01, "zone heals are full")
+	assert_almost_eq(main.player.health, 50.0 + 4.0 * main.heal_mult(0), 0.01, "zone heals are full")
 	main.free()
 
 func test_hymn_does_not_heal_outside_its_radius() -> void:
@@ -58,6 +58,6 @@ func test_a_hymn_pulse_crosses_the_world_seam() -> void:
 			Vector3(Torus.SPAN - 1.0, 0.0, 0.0))
 	for i in int(round(1.1 / RunClock.MAX_STEP)):
 		main.tick(RunClock.MAX_STEP)
-	assert_almost_eq(main.player.health, 50.0 + 4.0 * main.heal_mult(1), 0.01,
+	assert_almost_eq(main.player.health, 50.0 + 4.0 * main.heal_mult(0), 0.01,
 			"two metres apart across the seam are two metres, not a world apart")
 	main.free()
