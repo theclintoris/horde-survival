@@ -113,6 +113,10 @@ var _barrier_shell: MeshInstance3D
 var _halo: MeshInstance3D
 var _halo_surface: StandardMaterial3D
 var _halo_color := Color.WHITE
+## Seconds left on this body's halo; -1.0 means the lit halo never expires. The
+## clock lives on the rig so a halo on any body (including a remote one) hides on
+## that body's own timer, not the local hero's.
+var _halo_left := -1.0
 var _orbit: Node3D
 var _orbit_surface: StandardMaterial3D
 var _orbit_orbs: Array[MeshInstance3D] = []
@@ -365,6 +369,12 @@ func pose(heading: Vector3, speed: float, delta: float, attack: float = -1.0,
 	if _halo != null and _halo.visible:
 		_halo.rotation.y += delta * 0.9
 		_halo.position.y = HALO_Y + sin(_idle_time * 2.2) * 0.025
+		# The halo's clock is this body's own: a blessing handed to a remote body
+		# has to fade there too, and -1 means it never expires.
+		if _halo_left >= 0.0:
+			_halo_left = maxf(0.0, _halo_left - delta)
+			if _halo_left <= 0.0:
+				_halo.visible = false
 	if _orbit != null and _orbit.visible:
 		_orbit.rotation.y += delta * 1.2
 
@@ -402,15 +412,17 @@ func set_barrier(on: bool) -> void:
 	if _barrier_shell != null:
 		_barrier_shell.visible = on
 
-## Lights the blessing halo above the head. `Main` owns when it goes on and when
-## it fades (it knows the blessing's clock); the rig only owns how it looks, so
-## a gold zeal and a teal swiftness read apart at a glance.
-func set_halo(color: Color, on := true) -> void:
+## Lights the blessing halo above the head for `seconds` and hands the fade to
+## this rig: `-1` never expires, `0` hides at once, anything else counts down in
+## `pose`. The caller owns the number (only it knows the cast); the rig owns how
+## it looks, so a gold zeal and a teal swiftness read apart at a glance.
+func set_halo(color: Color, seconds := -1.0) -> void:
 	if _halo == null:
 		return
 	_halo_color = color
 	_halo_surface.albedo_color = Color(color.r, color.g, color.b, HALO_TINT.a)
-	_halo.visible = on
+	_halo_left = seconds
+	_halo.visible = seconds != 0.0
 
 func halo_visible() -> bool:
 	return _halo != null and _halo.visible

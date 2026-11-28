@@ -104,10 +104,6 @@ var spell_fx: SpellFx
 ## Timed ground fields (Gravity Well's pull today, Task 9's slow field later).
 ## One node owns every zone so a field is a record, not a scene subtree per cast.
 var spell_zones: SpellZones
-## Seconds left on the local body's blessing halo. The blessing state is
-## host-global today, so only the local body gets a timed halo; per-member halos
-## arrive with per-member blessings.
-var halo_time := 0.0
 var _rig_attached := false
 var _pending_drafts := 0
 ## The last alive count the enemy roster was refreshed for, so a death is one
@@ -829,16 +825,13 @@ func _tick_numbers(delta: float) -> void:
 	if is_instance_valid(fx):
 		fx.tick(delta)
 	# This path also runs while a party pause holds the world, so the spell effect
-	# and the halo stop with it; only the numbers keep rising above the frozen
-	# bodies, because a paused card screen must not leave the last hit hanging.
+	# stops with it; only the numbers keep rising above the frozen bodies, because
+	# a paused card screen must not leave the last hit hanging. A halo's clock
+	# rides its body's own `pose`, so it holds with the bodies too.
 	if clock.paused:
 		return
 	if is_instance_valid(spell_fx):
 		spell_fx.tick(delta)
-	if halo_time > 0.0:
-		halo_time = maxf(0.0, halo_time - delta)
-		if halo_time <= 0.0 and player != null and player.rig != null:
-			player.rig.set_halo(player.rig.halo_color(), false)
 
 ## What this player's spells are imbued with; a weapon swing or a nova takes the
 ## same element a projectile does, so Lightning chains off a mace too.
@@ -1165,8 +1158,9 @@ func _play_cast(member: PartyMember, who: Ability, row: Dictionary, origin: Vect
 
 ## Stages one spell on a body: the caster's performance, one `SpellFx` recipe
 ## scaled by `ctx`, and the halo a body blessing leaves behind. `halo_seconds` is
-## how long the timed halo lasts, or -1.0 for none; the caller owns the number
-## because only it knows the row and the ability the cast came from.
+## how long that halo lasts: a positive countdown, `0.0` for none, or `-1.0` to
+## never expire. A non-halo id ignores it. The caller owns the number because only
+## it knows the row and the ability the cast came from; the rig owns the fade.
 ##
 ## The guest's replay goes through this same seam and nothing else, so both
 ## machines draw a cast identically while only the host resolves it.
@@ -1182,30 +1176,28 @@ func _play_recipe(id: String, caster: Wizard, ctx: Dictionary, halo_seconds := -
 		return
 	var tint: Color = HALO_TINTS[id]
 	if caster.rig != null:
-		caster.rig.set_halo(tint)
-	if caster != player or halo_seconds < 0.0:
-		# The blessing state is host-global today, so only the local body can own
-		# a timed halo; per-member halos arrive with per-member blessings.
-		return
-	halo_time = halo_seconds
+		caster.rig.set_halo(tint, halo_seconds)
 
 ## Draws a cast that happened on the other machine. The host already resolved
 ## the damage, the cooldown and the blessing, so nothing here touches the run:
 ## this is the picture and only the picture. An unknown id is dropped rather
 ## than approximated, because a weapon fallback would draw a swing the host
 ## never made.
+##
+## Returns true only when the recipe played; a row this machine cannot draw yet
+## leaves the caller's replay cursor where it was.
 func _replay_cast(member: PartyMember, id: String, origin: Vector3, aim: Vector3,
 		target: Vector3, radius: float, reach: float, duration: float, delay: float,
-		element: String) -> void:
+		element: String) -> bool:
 	if _finished or member == null:
-		return
+		return false
 	var caster := _body_of(member)
 	if caster == null:
-		return
+		return false
 	if not is_instance_valid(spell_fx):
-		return
+		return false
 	if not SpellRecipes.has(id):
-		return
+		return false
 	var ctx := {
 		"origin": origin,
 		"aim": aim,
@@ -1218,7 +1210,8 @@ func _replay_cast(member: PartyMember, id: String, origin: Vector3, aim: Vector3
 		"base_tint": SpellRecipes.CLASS_TINTS.get(member.class_id,
 				SpellRecipes.CLASS_TINTS["wizard"]),
 	}
-	_play_recipe(id, caster, ctx)
+	_play_recipe(id, caster, ctx, duration)
+	return true
 
 ## Tells the guests what this machine just staged, once per played cast. The
 ## message is a picture, not a result: the guest replays the recipe and never

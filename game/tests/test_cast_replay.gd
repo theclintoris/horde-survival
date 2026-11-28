@@ -17,17 +17,17 @@ class _Wire extends Transport:
 			target._on_coop_message(1, bytes)
 
 
-## A guest is a normal run that renders the host's state. `remote` is set after
-## `start_run` on purpose: the local body then keeps member id 1, which is the
-## body a cast row names here.
+## A guest is a normal run that renders the host's state. `remote` and the guest
+## half are set before `start_run`, as the real session does, so the local body is
+## the host's member 2 — the body a cast row from the host names here.
 func _guest_main() -> Main:
 	var main := Main.new()
 	main.profile_path = "user://test_meta_cast_replay.json"
 	_clear(main.profile_path)
-	Engine.get_main_loop().root.add_child(main)
-	main.start_run("wizard")
 	main.remote = true
 	main.guest = CoopGuest.new()
+	Engine.get_main_loop().root.add_child(main)
+	main.start_run("wizard")
 	return main
 
 
@@ -36,8 +36,9 @@ func _clear(path: String) -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 
-## A wire cast as the host's `_echo_cast` would build it. -Z is straight ahead.
-func _row(seq: int, ability := "arcane_bolt", member := 1) -> Dictionary:
+## A wire cast as the host's `_echo_cast` would build it, naming the guest's own
+## body (member 2). -Z is straight ahead.
+func _row(seq: int, ability := "arcane_bolt", member := 2) -> Dictionary:
 	return CoopProtocol.cast_message(seq, member, ability, Vector3.ZERO,
 			Vector3(0.0, 0.0, -5.0), Vector3(0.0, 0.0, -5.0), 2.0, 9.0, 0.5, 0.0, "",
 			0.0)
@@ -114,9 +115,16 @@ func test_a_host_cast_reaches_the_guest_through_the_wire() -> void:
 	var guest := Main.new()
 	guest.profile_path = "user://test_meta_cast_wire_guest.json"
 	_clear(guest.profile_path)
-	guest.start_run("wizard")
+	# The guest's half is in place before its run starts, so its own body is the
+	# host's member 2, exactly as a real guest builds it.
 	guest.remote = true
 	guest.guest = CoopGuest.new()
+	guest.start_run("wizard")
+	assert_eq(guest.party.members[0].id, CoopSession.GUEST_MEMBER_ID,
+			"the guest's own body is member 2")
+	# On a real guest the host's member 1 arrives with the first state row; the
+	# replay needs a body for the row's member id, so stage that slot here.
+	guest.spawn_guest_body(1, "wizard")
 	var wire := _Wire.new()
 	wire.target = guest
 	host.coop_host = CoopHost.new()

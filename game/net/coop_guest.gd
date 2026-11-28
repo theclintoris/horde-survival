@@ -445,13 +445,16 @@ func on_cast(main_node: Main, message: Dictionary) -> void:
 	var member: PartyMember = main_node.party.member(int(row["member"]))
 	if member == null:
 		return
-	last_cast_seq = seq
 	var origin: Vector3 = row["origin"]
 	var aim: Vector3 = row["aim"]
 	var target: Vector3 = row["target"]
-	main_node._replay_cast(member, str(row["ability"]), origin, aim, target,
+	if not main_node._replay_cast(member, str(row["ability"]), origin, aim, target,
 			float(row["radius"]), float(row["reach"]), float(row["duration"]),
-			float(row["delay"]), str(row["element"]))
+			float(row["delay"]), str(row["element"])):
+		# A row this machine could not draw has not spent its seq: when the body
+		# or the recipe arrives, the same seq still replays.
+		return
+	last_cast_seq = seq
 
 func _my_id() -> int:
 	if local_id > 0:

@@ -49,5 +49,5 @@ func test_a_cast_with_no_caster_is_silent() -> void:
 	main.spell_fx.clear()
 	main._play_cast(null, main.abilities[0], main.kit_row, Vector3.ZERO, Vector3.BACK, Vector3.INF)
 	assert_eq(main.spell_fx.active_effects(), 0, "no body, no effect")
-	assert_true(main.halo_time <= 0.0, "and no halo")
+	assert_true(not main.player.rig.halo_visible(), "and no halo")
 	main.free()
