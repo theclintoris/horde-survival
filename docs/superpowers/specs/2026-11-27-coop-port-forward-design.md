@@ -201,3 +201,37 @@ A fresh builder read this document and asked eight questions. Each is answered h
 - Three- and four-player party sizes.
 - Reconnection into a running session.
 - Per-player card pools and role-specific innates in live play.
+
+## Amendment (2026-11-28): the guest's own build
+
+**Why.** The host applies a drafted card to its copy of the guest's member;
+the guest's own `BuildState` is never touched, so the guest's spell bar keeps
+showing the opener for the whole run. The bar is the only place the guest can
+see its own spells grow, so this is a display bug with a data gap behind it.
+
+**What moves.** A new reliable frame, one per change, never per tick:
+
+```
+{"kind": "build", "tick": <host clock>, "player": <member id>,
+ "abilities": [{"ability_id", "aspects", "imbue", "second_imbue"}, ...]}
+```
+
+The host sends it to that peer after every card it lands for a non-local
+member (end of `_apply_card_for`) and once on join, so a rejoin starts from
+the member's real build rather than the opener. The guest loads the rows into
+the build of the member with that id, rebuilds that member's ability
+instances and pushes the bar — the same path a local card takes.
+
+**What does not move.** The guest still casts nothing itself: the host owns
+cast resolution for both bodies, so the mirror is display-only (bar, levels,
+imbue suffix). No damage, position or cooldown authority changes.
+
+**Rejected.** Carrying the build on every 20 Hz state frame (simple, but it
+repeats ~200 bytes 20 times a second inside a 1200-byte budget); piggybacking
+on the offers frame only (the bar would stay stale until the next level-up).
+
+**Validation.** `BuildState.load_abilities(rows)` accepts at most `slots`
+entries whose `ability_id` is a non-empty string, copies known aspect ids
+with non-negative integer ranks, and keeps imbue strings; anything malformed
+leaves the current build untouched. A `build` frame for another player, or
+one arriving at a host, is ignored.
