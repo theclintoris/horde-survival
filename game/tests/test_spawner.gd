@@ -55,6 +55,37 @@ func test_kill_pressure_outruns_the_trickle() -> void:
 	assert_almost_eq(spawner.fill_rate(0.0, 1), 0.5, 0.0001, "no kills leaves the trickle")
 	spawner.free()
 
+func test_a_late_room_still_opens_over_twenty_seconds() -> void:
+	var spawner := Spawner.new()
+	# Past 11:00 the raw ramp runs to 320, 640, ... 2560 while the field's room
+	# stays clamped at 240. Dividing that overshoot would open the whole field
+	# in under two seconds; the room is 240, so the trickle is 12/s.
+	spawner.minute = 20.0
+	assert_eq(spawner.room_now(1), Spawner.DEFAULT_CAP, "twenty minutes is the ceiling")
+	assert_almost_eq(spawner.fill_rate(0.0, 1), 12.0, 0.0001, "240 bodies over twenty seconds")
+	spawner.minute = 11.0
+	assert_almost_eq(spawner.fill_rate(0.0, 1), 12.0, 0.0001, "the first ceiling minute too")
+
+	# NO_CAP keeps its meaning: the room is the raw ramp, so the trickle fills
+	# that room over the same window (128/s at 20:00 for the 2560-body ramp).
+	spawner.alive_cap = Spawner.NO_CAP
+	spawner.minute = 20.0
+	assert_almost_eq(spawner.fill_rate(0.0, 1), float(spawner.room_now(1)) / Spawner.FILL_SECONDS,
+			0.0001, "an uncapped room fills over the same window")
+	spawner.alive_cap = Spawner.DEFAULT_CAP
+
+	# The symptom the rate causes: a late interval buys three bodies, not the
+	# thirty-body wall the old 128/s trickle sprayed.
+	spawner.minute = 20.0
+	spawner.enemy_scene = load("res://combat/enemy.tscn")
+	var target := Node3D.new()
+	assert_eq(spawner.tick(0.25, 0.0, false, 1.0, target), 3,
+			"one interval buys a trickle, not a wall")
+	for child in spawner.get_children():
+		child.free()
+	target.free()
+	spawner.free()
+
 func test_the_switches_still_work() -> void:
 	var spawner := Spawner.new()
 	spawner.alive_cap = 0

@@ -55,13 +55,16 @@ func room_now(players := 1) -> int:
 		return ramp_room(minute, players)
 	return mini(alive_cap, ramp_room(minute, players))
 
-## Bodies per second: the trickle that opens a new room over FILL_SECONDS, or the
-## kill-driven refill when the player is cutting faster than that. Co-op
-## multiplies the room, never the feed; `kill_rate` already aggregates the party.
+## Bodies per second: the trickle that opens a room over FILL_SECONDS — the same
+## clamped room `room_now` reports, so the 240 ceiling fills in 20 s instead of
+## the raw ramp's ever-faster overshoot. NO_CAP deliberately divides the uncapped
+## ramp: the no-ceiling room is the ramp, and it still fills over the window.
+## The kill-driven refill wins when the player cuts faster than the trickle.
+## Co-op multiplies the room, never the feed; `kill_rate` already aggregates the party.
 func fill_rate(kill_rate: float, players := 1) -> float:
 	if alive_cap == 0:
 		return 0.0
-	return maxf(float(ramp_room(minute, players)) / FILL_SECONDS, KILL_WEIGHT * kill_rate)
+	return maxf(float(room_now(players)) / FILL_SECONDS, KILL_WEIGHT * kill_rate)
 
 func should_spawn(kill_rate: float, alive: int, delta: float, players := 1) -> bool:
 	var room := room_now(players)
