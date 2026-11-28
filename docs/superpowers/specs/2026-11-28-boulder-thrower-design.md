@@ -50,7 +50,10 @@ boulder at the player", and on close range: keep the ring, throw from the ring.
 
 Time to impact from 5 m is about 0.5 s, so the total warning is roughly one
 second: the wind-up, then the rock in the air. A player strafing at 5 m/s covers
-2.5 m in that time against a 0.74 m hit width.
+2.5 m in that time against a contact band 0.74 m wide (the rock's 0.36 m radius
+plus the player's 0.38 m), so a strafe clears the band in about 0.15 s and the
+whole 1.48 m diameter in about 0.30 s - well inside the 0.39 s the rock spends in
+the air.
 
 Thirty guards can be alive at the 240 cap. The in-flight budget is what stops
 them carpeting the field: six rocks in the air at once, and a guard whose throw
@@ -130,3 +133,10 @@ Headless, in `game/tests/test_boulder.gd` plus additions to
 - Throwing from 5 m is a short lob, not a long artillery shot. If it reads as
   melee range with a rock, the ring radius (5.0) is the dial — but that changes
   the surround every unit shares.
+
+## Known gap
+
+- Co-op replication sends only the spawner's children (see `game/net/coop_host.gd`),
+  and the rock lives under `Main`, so a guest never sees a boulder arrive though
+  the hit is authoritative on the host. Replication of the throw is out of this
+  slice's scope and belongs with the projectile replication work.

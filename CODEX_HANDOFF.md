@@ -1,4 +1,4 @@
-# Horde Survival — handoff (1ab8809)
+# Horde Survival — handoff (e317fd7)
 
 Present-tense status for anyone picking this up cold. Design history lives in `HANDOFF.md`;
 this file is "where the work is right now and what to do next".
@@ -97,7 +97,7 @@ this file is "where the work is right now and what to do next".
   or Windows holds a file lock).
 
 ## Where the work is
-Branch **`main`**, HEAD **`1ab8809`**. It contains a playable
+Branch **`main`**, HEAD **`e317fd7`**. It contains a playable
 single-player run: choose any of the ten classes on the title screen (wizard, cleric, paladin,
 knight, rogue, assassin, ranger, sorcerer, necromancer, warlock - the eight new kits are a
 first pass and nineteen of their rows wait on systems that do not exist yet), fight a horde in a looping
