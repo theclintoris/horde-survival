@@ -565,6 +565,13 @@ func _build_member(id: int, member_class: String) -> PartyMember:
 		for stat in meta.levels:
 			member.build.stats[stat] = meta.bonus(stat)
 		member.build.luck = int(member.build.stat_total("Luck"))
+	# The class baseline is seeded after the profile so a saved level in one of
+	# these stats adds to it, and for every member, because the host simulates a
+	# guest body as well as its own.
+	var stats: Dictionary = member.build.stats
+	stats["Move Speed"] = float(stats.get("Move Speed", 0.0)) + float(row.get("move_speed", 100.0)) - 100.0
+	stats["Cast Speed"] = float(stats.get("Cast Speed", 0.0)) + float(row.get("cast_speed", 100.0)) - 100.0
+	stats["Critical Chance"] = float(stats.get("Critical Chance", 0.0)) + float(row.get("crit_chance", 5.0)) - 5.0
 	member.wizard = WIZARD_SCENE.instantiate()
 	# The class owns the silhouette, and the rig is built when the body enters the
 	# tree, so the model is chosen here rather than by a swap on a live body.

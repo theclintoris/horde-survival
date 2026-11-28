@@ -8,15 +8,43 @@ func get_class_row_for(id: String) -> Dictionary:
 
 func test_both_launch_classes_load() -> void:
 	var rows := _rows()
-	assert_eq(rows.size(), 2, "wizard and cleric")
-	for id in ["wizard", "cleric"]:
-		assert_true(rows.has(id), id + " loads")
+	assert_eq(rows.size(), 10, "the whole launch roster")
+	assert_eq(rows.keys(), ["wizard", "cleric", "paladin", "knight", "rogue",
+		"assassin", "ranger", "sorcerer", "necromancer", "warlock"], "roster order")
+	for id in rows:
 		var row: Dictionary = rows[id]
 		for key in ["max_hp", "armour", "move_speed", "cast_speed", "class_damage", "crit_chance", "regen", "innates"]:
 			assert_true(row.has(key), id + " has " + key)
 		assert_eq((row["innates"] as Array).size(), 3, id + " has three innates")
 		assert_eq(str(row["innates"][0]["kind"]), "party", "the first innate is party-wide")
 		assert_eq(int(row["innates"][0]["slot"]), 1, "slot one")
+
+func test_new_rows_spot_checks() -> void:
+	assert_eq(int(ClassRegistry.get_class_row("paladin")["max_hp"]), 125)
+	assert_eq(int(ClassRegistry.get_class_row("knight")["max_hp"]), 140)
+	assert_eq(int(ClassRegistry.get_class_row("assassin")["crit_chance"]), 10)
+	for id in ["paladin", "knight", "rogue", "assassin", "ranger", "sorcerer", "necromancer", "warlock"]:
+		var row := ClassRegistry.get_class_row(id)
+		assert_eq((row["innates"] as Array).size(), 3, id)
+		assert_eq(str(row["innates"][0]["kind"]), "party", id)
+
+func test_deferred_rows_are_the_new_innates_plus_martrys_grip() -> void:
+	var deferred := 0
+	for id in _rows():
+		for innate in ClassRegistry.get_class_row(str(id))["innates"]:
+			if innate.get("deferred", false):
+				deferred += 1
+	assert_eq(deferred, 25, "eight new classes x3 plus Martyr's Grip")
+	var wizard_deferred := 0
+	for innate in ClassRegistry.get_class_row("wizard")["innates"]:
+		if innate.get("deferred", false):
+			wizard_deferred += 1
+	assert_eq(wizard_deferred, 0, "the shipped wizard waits on nothing")
+
+func test_non_scaling_innates_ignore_level() -> void:
+	var row := ClassRegistry.get_class_row("cleric")
+	var bonus := ClassRegistry.innate_bonus(row, 20)
+	assert_almost_eq(float(bonus["value"]), 1.30, 0.001, "pickup x1.3 does not grow")
 
 func test_the_cleric_is_tougher_and_weaker() -> void:
 	var rows := _rows()

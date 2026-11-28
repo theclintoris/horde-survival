@@ -24,7 +24,7 @@ static func innate_bonus(row: Dictionary, level: int) -> Dictionary:
 			break
 	if party.is_empty():
 		return {}
-	var factor := 0.25 + 0.75 * clampf((float(level) - 1.0) / 19.0, 0.0, 1.0)
+	var factor := 1.0 if not bool(party.get("scales", true)) else 0.25 + 0.75 * clampf((float(level) - 1.0) / 19.0, 0.0, 1.0)
 	var out := party.duplicate(true)
 	out["full"] = float(party.get("value", 0.0))
 	out["value"] = float(party.get("value", 0.0)) * factor

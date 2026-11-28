@@ -26,9 +26,137 @@
 		"crit_chance": 5.0,
 		"regen": 0.3,
 		"innates": [
-			{"id": "cleric_party", "slot": 1, "kind": "party", "effect": "pickup_radius_mult", "value": 1.30, "label": "Pickup x1.3 for the party"},
+			{"id": "cleric_party", "slot": 1, "kind": "party", "effect": "pickup_radius_mult", "value": 1.30, "label": "Pickup x1.3 for the party", "scales": false},
 			{"id": "cleric_affinity", "slot": 2, "kind": "self", "effect": "heal_upgrade_mult", "value": 1.20, "label": "healing and regen upgrades x1.2"},
 			{"id": "martyr_grip", "slot": 3, "kind": "unique", "effect": "revive_speed_mult", "value": 0.75, "label": "Martyr's Grip — revives 25% faster", "deferred": true}
+		]
+	},
+	{
+		"id": "paladin",
+		"name": "Paladin",
+		"max_hp": 125.0,
+		"armour": 3,
+		"move_speed": 95.0,
+		"cast_speed": 95.0,
+		"class_damage": 95.0,
+		"crit_chance": 5.0,
+		"regen": 0.2,
+		"innates": [
+			{"id": "paladin_party", "slot": 1, "kind": "party", "effect": "armour_add", "value": 2, "label": "+2 party Armour", "scales": false, "deferred": true},
+			{"id": "paladin_affinity", "slot": 2, "kind": "self", "effect": "armour_upgrade_mult", "value": 1.20, "label": "armour upgrades x1.2", "scales": false, "deferred": true},
+			{"id": "paladin_heal_armour", "slot": 3, "kind": "unique", "effect": "heal_grants_armour", "value": 5, "label": "Heals that restore missing health grant +5 Armour for 10 s (cap 10)", "deferred": true}
+		]
+	},
+	{
+		"id": "knight",
+		"name": "Knight",
+		"max_hp": 140.0,
+		"armour": 4,
+		"move_speed": 90.0,
+		"cast_speed": 90.0,
+		"class_damage": 115.0,
+		"crit_chance": 5.0,
+		"regen": 0.0,
+		"innates": [
+			{"id": "knight_party", "slot": 1, "kind": "party", "effect": "max_health_mult", "value": 1.05, "label": "+5% party Max Health", "scales": false, "deferred": true},
+			{"id": "knight_affinity", "slot": 2, "kind": "self", "effect": "damage_upgrade_mult", "value": 1.20, "label": "damage upgrades x1.2", "scales": false, "deferred": true},
+			{"id": "knight_absorb", "slot": 3, "kind": "unique", "effect": "kill_absorb", "value": 2, "label": "Each kill grants +2 damage absorption, up to 30; you cannot dodge", "deferred": true}
+		]
+	},
+	{
+		"id": "rogue",
+		"name": "Rogue",
+		"max_hp": 85.0,
+		"armour": 0,
+		"move_speed": 115.0,
+		"cast_speed": 110.0,
+		"class_damage": 110.0,
+		"crit_chance": 5.0,
+		"regen": 0.0,
+		"innates": [
+			{"id": "rogue_party", "slot": 1, "kind": "party", "effect": "move_speed_mult", "value": 1.10, "label": "+10% party Move Speed", "scales": false, "deferred": true},
+			{"id": "rogue_affinity", "slot": 2, "kind": "self", "effect": "dodge_upgrade_mult", "value": 1.20, "label": "dodge upgrades x1.2", "scales": false, "deferred": true},
+			{"id": "rogue_slippery", "slot": 3, "kind": "unique", "effect": "dodge_speed", "value": 0.15, "label": "Slippery: dodging briefly raises your speed", "deferred": true}
+		]
+	},
+	{
+		"id": "assassin",
+		"name": "Assassin",
+		"max_hp": 85.0,
+		"armour": 0,
+		"move_speed": 110.0,
+		"cast_speed": 100.0,
+		"class_damage": 120.0,
+		"crit_chance": 10.0,
+		"regen": 0.0,
+		"innates": [
+			{"id": "assassin_party", "slot": 1, "kind": "party", "effect": "kill_rush", "value": 0.05, "label": "+5% damage for 5 s per kill, cap +15%", "deferred": true},
+			{"id": "assassin_affinity", "slot": 2, "kind": "self", "effect": "crit_damage_upgrade_mult", "value": 1.20, "label": "crit damage upgrades x1.2", "scales": false, "deferred": true},
+			{"id": "assassin_killing_blow", "slot": 3, "kind": "unique", "effect": "killing_blow", "value": 0.15, "label": "Killing Blow: hits below 15% health execute; bosses at reduced effect", "deferred": true}
+		]
+	},
+	{
+		"id": "ranger",
+		"name": "Ranger",
+		"max_hp": 95.0,
+		"armour": 1,
+		"move_speed": 105.0,
+		"cast_speed": 105.0,
+		"class_damage": 105.0,
+		"crit_chance": 5.0,
+		"regen": 0.0,
+		"innates": [
+			{"id": "ranger_party", "slot": 1, "kind": "party", "effect": "revive_speed_mult", "value": 1.15, "label": "+15% party Revive Speed", "scales": false, "deferred": true},
+			{"id": "ranger_affinity", "slot": 2, "kind": "self", "effect": "crit_chance_upgrade_mult", "value": 1.20, "label": "crit chance upgrades x1.2", "scales": false, "deferred": true},
+			{"id": "ranger_marked_prey", "slot": 3, "kind": "unique", "effect": "marked_prey", "value": 0.10, "label": "Marked Prey: marked enemies take 10% more damage from all sources", "deferred": true}
+		]
+	},
+	{
+		"id": "sorcerer",
+		"name": "Sorcerer",
+		"max_hp": 95.0,
+		"armour": 0,
+		"move_speed": 100.0,
+		"cast_speed": 115.0,
+		"class_damage": 95.0,
+		"crit_chance": 5.0,
+		"regen": 0.0,
+		"innates": [
+			{"id": "sorcerer_party", "slot": 1, "kind": "party", "effect": "reroll_add", "value": 1, "label": "+1 party reroll", "scales": false, "deferred": true},
+			{"id": "sorcerer_affinity", "slot": 2, "kind": "self", "effect": "cast_speed_upgrade_mult", "value": 1.20, "label": "cast speed upgrades x1.2", "scales": false, "deferred": true},
+			{"id": "sorcerer_overcharge", "slot": 3, "kind": "unique", "effect": "overcharge", "value": 0.15, "label": "Overcharge: 15% chance to cast an ability twice", "deferred": true}
+		]
+	},
+	{
+		"id": "necromancer",
+		"name": "Necromancer",
+		"max_hp": 105.0,
+		"armour": 1,
+		"move_speed": 95.0,
+		"cast_speed": 95.0,
+		"class_damage": 90.0,
+		"crit_chance": 5.0,
+		"regen": 0.2,
+		"innates": [
+			{"id": "necromancer_party", "slot": 1, "kind": "party", "effect": "bounty_mult", "value": 1.10, "label": "+10% party Bounty", "scales": false, "deferred": true},
+			{"id": "necromancer_affinity", "slot": 2, "kind": "self", "effect": "ability_size_upgrade_mult", "value": 1.20, "label": "ability size upgrades x1.2", "scales": false, "deferred": true},
+			{"id": "necromancer_soul_harvest", "slot": 3, "kind": "unique", "effect": "soul_harvest", "value": 0.01, "label": "Soul Harvest: +1% ability damage per minion kill, up to +30%", "deferred": true}
+		]
+	},
+	{
+		"id": "warlock",
+		"name": "Warlock",
+		"max_hp": 100.0,
+		"armour": 1,
+		"move_speed": 100.0,
+		"cast_speed": 95.0,
+		"class_damage": 100.0,
+		"crit_chance": 5.0,
+		"regen": 0.2,
+		"innates": [
+			{"id": "warlock_party", "slot": 1, "kind": "party", "effect": "high_health_damage", "value": 0.08, "label": "+8% damage to enemies above 50% health", "deferred": true},
+			{"id": "warlock_affinity", "slot": 2, "kind": "self", "effect": "max_health_upgrade_mult", "value": 1.20, "label": "max health upgrades x1.2", "scales": false, "deferred": true},
+			{"id": "warlock_pact_price", "slot": 3, "kind": "unique", "effect": "pact_price", "value": 0.80, "label": "Pact Price: your demons explode for 80% of their damage on death", "deferred": true}
 		]
 	}
 ]
