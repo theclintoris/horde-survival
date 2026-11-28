@@ -125,6 +125,17 @@ var _hero_select: HeroSelect = null
 var coop: CoopSession = null
 var _lobby: Lobby = null
 var _shop: Shop = null
+## Whether leaving a run changes the scene. A test switches it off so the choice
+## is pinned without replacing the running scene.
+var navigate := true
+## The scene a leave chose, kept so a test can read the decision. It clears when
+## the title is actually reached.
+var next_scene := ""
+## The "leave this run?" panel, built in code so the run scene needs no new node.
+var leave_confirm: LeaveConfirm = null
+## True only while the confirm panel owns the paused tree, so cancelling unpauses
+## exactly what the panel paused and never a card screen or a result screen.
+var _leave_paused := false
 var mods: RunModifiers = null
 var hooks: RunHooks = null
 var blessing: Blessing = null
@@ -307,17 +318,71 @@ func _on_coop_message(peer_id: int, bytes: PackedByteArray) -> void:
 				_close_guest_offers()
 
 ## The host left; the run's numbers live on that machine, so nothing can be
-## resumed. Reloading is the only clean way to remove a live run's bodies,
-## HUD and spawner before the hero screen comes back.
+## resumed. Both machines walk the same road back to the title.
 func _on_coop_left(_reason: String) -> void:
 	_free_lobby()
+	_leave_to_title()
+
+## Escape asks before it throws a run away. A finished run, an open card pause or
+## a machine with no run at all has nothing to leave, so the ask is refused.
+func ask_leave() -> bool:
+	if _finished or screen != null or spawner == null:
+		return false
+	var panel := _ensure_leave_confirm()
+	if panel.visible:
+		return false
+	panel.open()
+	_leave_paused = true
+	if is_inside_tree():
+		get_tree().paused = true
+	return true
+
+func cancel_leave() -> void:
+	if is_instance_valid(leave_confirm):
+		leave_confirm.visible = false
+	if _leave_paused:
+		_leave_paused = false
+		if is_inside_tree():
+			get_tree().paused = false
+
+func confirm_leave() -> void:
+	if is_instance_valid(leave_confirm):
+		leave_confirm.visible = false
+	_leave_paused = false
+	if is_inside_tree():
+		get_tree().paused = false
+	_leave_to_title()
+
+func leave_confirm_visible() -> bool:
+	return is_instance_valid(leave_confirm) and leave_confirm.visible
+
+## The scene this machine means to show next. A test reads it while `navigate`
+## is off; a live run clears it the moment the swap happens.
+func target_scene() -> String:
+	return next_scene
+
+## Lands this machine on the title. A host drops the socket on the way out.
+func _leave_to_title() -> void:
+	next_scene = TITLE_SCENE
 	if coop != null:
 		coop.stop()
-	if is_inside_tree() and get_tree().current_scene != null:
-		get_tree().call_deferred("reload_current_scene")
+		coop = null
+	if not navigate or not is_inside_tree() or get_tree() == null:
 		return
-	if _hero_select == null:
-		_show_hero_select()
+	next_scene = ""
+	get_tree().change_scene_to_file(TITLE_SCENE)
+
+func _ensure_leave_confirm() -> LeaveConfirm:
+	if is_instance_valid(leave_confirm):
+		return leave_confirm
+	var panel := LeaveConfirm.new()
+	panel.name = "LeaveConfirm"
+	panel.visible = false
+	panel.leave_requested.connect(confirm_leave)
+	panel.stay_requested.connect(cancel_leave)
+	add_child(panel)
+	leave_confirm = panel
+	return panel
 
 ## Applies the host's payout to this profile and shows the same result screen.
 ## The host owns whether the run survived, so the guest stops its own clock and
@@ -1627,6 +1692,10 @@ func _restart() -> void:
 		tree.paused = false
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if event.is_pressed() and not event.is_echo() and event.keycode == KEY_ESCAPE:
+		if ask_leave():
+			get_viewport().set_input_as_handled()
+		return
 	if OS.is_debug_build() and event.is_pressed() and not event.is_echo() and event.keycode == KEY_F6:
 		var elements := ImbueEffects.offered_elements(ability.definition.event_kinds)
 		if elements.is_empty():
