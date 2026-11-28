@@ -1,0 +1,12 @@
+[
+	{"id": "dagger", "name": "Dagger", "emitter": "weapon", "base": 9.0, "cooldown": 0.9, "arc_degrees": 95.0, "radius": 2.4, "aspects": ["strength", "speed", "reach", "multicast"]},
+	{"id": "ghost_step", "name": "Ghost Step", "emitter": "mobility", "cooldown": 9.0, "radius": 2.5, "distance": 8.0, "aspects": ["speed", "reach"]},
+	{"id": "backstab", "name": "Backstab", "emitter": "mobility", "base": 40.0, "cooldown": 8.0, "radius": 2.5, "distance": 4.0, "aspects": ["strength", "speed", "reach"]},
+	{"id": "bladestorm", "name": "Bladestorm", "emitter": "orbit", "base": 7.0, "cooldown": 0.0, "radius": 2.4, "duration": 8.0, "aspects": ["strength", "reach", "duration"]},
+	{"id": "assassinate", "name": "Assassinate", "emitter": "delayed_strike", "base": 60.0, "cooldown": 12.0, "radius": 2.5, "delay": 0.6, "aspects": ["strength", "speed", "reach"]},
+	{"id": "garrote", "name": "Garrote", "emitter": "line", "base": 30.0, "cooldown": 6.0, "radius": 1.2, "duration": 1.0, "root": 1.0, "aspects": ["strength", "speed", "reach", "duration"]},
+	{"id": "thousand_cuts", "name": "Thousand Cuts", "emitter": "nova", "base": 26.0, "cooldown": 8.0, "radius": 3.5, "aspects": ["strength", "speed", "reach", "multicast"]},
+	{"id": "killers_focus", "name": "Killer's Focus", "emitter": "blessing", "cooldown": 14.0, "duration": 6.0, "damage_bonus": 0.25, "intent": "crit damage and execution threshold", "aspects": ["speed", "duration"]},
+	{"id": "deaths_ledger", "name": "Death's Ledger", "emitter": "aura", "cooldown": 16.0, "radius": 6.0, "duration": 6.0, "reduction": 0.1, "intent": "+20% damage to enemies below 25%", "aspects": ["speed", "reach", "duration", "reduction"]},
+	{"id": "shadow_twin", "name": "Shadow Twin", "emitter": "summon_persistent", "cooldown": 16.0, "radius": 2.5, "duration": 0.0, "aspects": ["speed", "reach"]}
+]

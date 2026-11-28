@@ -1,0 +1,12 @@
+[
+	{"id": "shadow_bolt", "name": "Shadow Bolt", "emitter": "projectile", "base": 18.0, "cooldown": 1.2, "radius": 2.5, "aspects": ["strength", "speed", "reach", "multicast"]},
+	{"id": "imp_pack", "name": "Imp Pack", "emitter": "summon_persistent", "cooldown": 14.0, "radius": 2.5, "duration": 0.0, "aspects": ["speed", "reach"]},
+	{"id": "hell_hound", "name": "Hell Hound", "emitter": "summon_persistent", "cooldown": 14.0, "radius": 2.5, "duration": 0.0, "aspects": ["speed", "reach"]},
+	{"id": "hellcaster", "name": "Hellcaster", "emitter": "summon_persistent", "cooldown": 15.0, "radius": 2.5, "duration": 0.0, "aspects": ["speed", "reach"]},
+	{"id": "bulwark", "name": "Bulwark", "emitter": "summon_persistent", "cooldown": 16.0, "radius": 2.5, "duration": 0.0, "aspects": ["speed", "reach"]},
+	{"id": "rupture_imp", "name": "Rupture Imp", "emitter": "summon_persistent", "cooldown": 15.0, "radius": 2.5, "duration": 0.0, "aspects": ["speed", "reach"]},
+	{"id": "soul_lance", "name": "Soul Lance", "emitter": "line", "base": 32.0, "cooldown": 6.0, "radius": 1.2, "aspects": ["strength", "speed", "reach"]},
+	{"id": "hellgate", "name": "Hellgate", "emitter": "pull_zone", "cooldown": 16.0, "radius": 5.0, "duration": 3.0, "pull_strength": 6.0, "aspects": ["speed", "reach", "duration"]},
+	{"id": "mark_of_the_abyss", "name": "Mark of the Abyss", "emitter": "placed_rune", "base": 8.0, "cooldown": 13.0, "radius": 3.5, "duration": 8.0, "intent": "+damage to enemies inside", "aspects": ["strength", "speed", "reach", "duration", "multicast"]},
+	{"id": "doom", "name": "Doom", "emitter": "delayed_strike", "base": 55.0, "cooldown": 13.0, "radius": 4.0, "delay": 1.4, "aspects": ["strength", "speed", "reach"]}
+]

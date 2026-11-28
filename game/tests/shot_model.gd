@@ -4,6 +4,7 @@ extends SceneTree
 ## run. Not part of the suite (it needs a real window, not --headless).
 ##
 ##   godot --path game --script res://tests/shot_model.gd -- cleric
+##   godot --path game --script res://tests/shot_model.gd -- all
 
 const OUT_DIR := "D:/Deepseek Workspaces/horde survival/builds/shots"
 
@@ -15,7 +16,17 @@ func _shoot() -> void:
 	var custom := OS.get_cmdline_user_args()
 	if custom.size() > 0:
 		target = str(custom[0])
-	var model := ActorVisual.Model.WIZARD if target == "wizard" else ActorVisual.Model.CLERIC
+	var close := custom.size() > 1 and str(custom[1]) == "close"
+
+	var targets: Array = []
+	if target == "all":
+		targets = ActorVisual.CLASS_MODELS.keys()
+	else:
+		if ActorVisual.model_for_class(target) < 0:
+			push_error("shot_model: unknown target '" + target + "'")
+			quit(1)
+			return
+		targets = [target]
 
 	DirAccess.make_dir_recursive_absolute(OUT_DIR)
 
@@ -54,11 +65,10 @@ func _shoot() -> void:
 	stage.add_child(floor_mesh)
 
 	var body := ActorVisual.new()
-	body.model = model
+	body.model = ActorVisual.model_for_class(targets[0])
 	stage.add_child(body)
 	body.pose(Vector3.BACK, 0.0, 0.016, 0.0)
 
-	var close := custom.size() > 1 and str(custom[1]) == "close"
 	var camera := Camera3D.new()
 	stage.add_child(camera)
 	if close:
@@ -72,10 +82,20 @@ func _shoot() -> void:
 	for i in 6:
 		await process_frame
 	await RenderingServer.frame_post_draw
-	var image := get_root().get_texture().get_image()
-	var path := "%s/%s%s.png" % [OUT_DIR, target, "_close" if close else ""]
-	var status := image.save_png(path)
-	print("SHOT %s %s %dx%d" % [
-		"OK" if status == OK else "FAILED", path, image.get_width(), image.get_height(),
-	])
-	quit(0 if status == OK else 1)
+
+	DirAccess.make_dir_recursive_absolute(OUT_DIR)
+	var failed := 0
+	for id in targets:
+		body.set_model(ActorVisual.model_for_class(id))
+		body.pose(Vector3.BACK, 0.0, 0.016, 0.0)
+		await process_frame
+		await RenderingServer.frame_post_draw
+		var image := get_root().get_texture().get_image()
+		var path := "%s/%s%s.png" % [OUT_DIR, id, "_close" if close else ""]
+		var status := image.save_png(path)
+		print("SHOT %s %s %dx%d" % [
+			"OK" if status == OK else "FAILED", path, image.get_width(), image.get_height(),
+		])
+		if status != OK:
+			failed += 1
+	quit(1 if failed > 0 else 0)

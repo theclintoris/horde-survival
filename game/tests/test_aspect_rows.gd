@@ -2,7 +2,7 @@ extends TestCase
 
 func _rows() -> Array:
 	var all: Array = []
-	for class_id in ["wizard", "cleric"]:
+	for class_id in ClassRegistry.load_all("res://classes/classes.json").keys():
 		for row in ClassKit.rows_for(class_id):
 			all.append(row)
 	return all
@@ -14,7 +14,7 @@ func _authored(row: Dictionary) -> Array[String]:
 	return listed
 
 func test_every_row_lists_aspects() -> void:
-	for class_id in ["wizard", "cleric"]:
+	for class_id in ClassRegistry.load_all("res://classes/classes.json").keys():
 		for row in ClassKit.rows_for(class_id):
 			var id := str(row.get("id", ""))
 			assert_true(row.has("aspects"), "%s is authored" % id)

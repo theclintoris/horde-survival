@@ -430,7 +430,9 @@ func test_the_host_caps_a_guests_input_rate_and_ignores_stale_seq() -> void:
 			accepted += 1
 	assert_eq(accepted, int(host.send_hz), "one second's worth of steps is accepted")
 	var travelled := member.wizard.position.x - start
-	assert_almost_eq(travelled, Wizard.SPEED * (1.0 / host.send_hz) * float(accepted), 0.01,
+	# The guest's class baseline is part of its speed now, so the expected
+	# distance is the body's own multiplier rather than the bare constant.
+	assert_almost_eq(travelled, Wizard.SPEED * member.wizard.speed_multiplier * (1.0 / host.send_hz) * float(accepted), 0.01,
 			"the extra packets bought no distance")
 	# A late datagram inside a fresh rate window is still refused by seq.
 	main.clock.time = 1.0

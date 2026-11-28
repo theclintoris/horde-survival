@@ -1,0 +1,12 @@
+[
+	{"id": "longbow", "name": "Longbow", "emitter": "weapon", "base": 10.0, "cooldown": 1.1, "arc_degrees": 90.0, "radius": 2.8, "aspects": ["strength", "speed", "reach", "multicast"]},
+	{"id": "aimed_shot", "name": "Aimed Shot", "emitter": "projectile", "base": 20.0, "cooldown": 1.4, "radius": 2.6, "pierce": true, "aspects": ["strength", "speed", "reach", "multicast"]},
+	{"id": "volley", "name": "Volley", "emitter": "nova", "base": 26.0, "cooldown": 8.0, "radius": 5.0, "aspects": ["strength", "speed", "reach", "multicast"]},
+	{"id": "piercing_shot", "name": "Piercing Shot", "emitter": "line", "base": 32.0, "cooldown": 6.0, "radius": 1.2, "aspects": ["strength", "speed", "reach"]},
+	{"id": "rain_of_arrows", "name": "Rain of Arrows", "emitter": "delayed_strike", "base": 52.0, "cooldown": 13.0, "radius": 4.5, "delay": 1.3, "aspects": ["strength", "speed", "reach"]},
+	{"id": "snare_trap", "name": "Snare Trap", "emitter": "placed_rune", "base": 8.0, "cooldown": 12.0, "radius": 3.0, "duration": 8.0, "root": 0.8, "aspects": ["strength", "speed", "reach", "duration", "multicast"]},
+	{"id": "barbed_net", "name": "Barbed Net", "emitter": "slow_field", "cooldown": 15.0, "radius": 4.5, "duration": 5.0, "slow": 0.4, "aspects": ["speed", "reach", "duration"]},
+	{"id": "backstep", "name": "Backstep", "emitter": "mobility", "cooldown": 7.0, "radius": 2.5, "distance": 6.0, "aspects": ["speed", "reach"]},
+	{"id": "camouflage", "name": "Camouflage", "emitter": "blessing", "cooldown": 16.0, "duration": 6.0, "speed_bonus": 0.25, "intent": "stealth", "aspects": ["speed", "duration"]},
+	{"id": "hunting_grounds", "name": "Hunting Grounds", "emitter": "aura", "cooldown": 16.0, "radius": 6.0, "duration": 8.0, "reduction": 0.1, "intent": "marked prey takes more damage", "aspects": ["speed", "reach", "duration", "reduction"]}
+]

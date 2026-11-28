@@ -7,23 +7,26 @@ signal join_requested(class_id: String)
 signal back_requested
 
 var _ids: Array[String] = []
+var _rows: Dictionary = {}
 var _selected := 0
 var _mode := "solo"
 
 func bind(rows: Dictionary) -> void:
-	var box: VBoxContainer = get_node("Rows")
+	var box: GridContainer = get_node("Rows")
 	for child in box.get_children():
 		box.remove_child(child)
 		child.queue_free()
 	_ids.clear()
-	# `ClassRegistry.load_all` keeps the JSON array order (wizard, cleric), so
-	# this is the deterministic row order the screen offers.
+	_rows = rows.duplicate(true)
+	# `ClassRegistry.load_all` keeps the JSON array order (the roster order the
+	# spec decides), so this is the deterministic row order the screen offers.
 	for id in rows:
 		var row: Dictionary = rows[id]
 		_ids.append(str(id))
 		var button := Button.new()
 		button.toggle_mode = true
 		button.text = str(row.get("name", str(id)))
+		button.custom_minimum_size = Vector2(150.0, 40.0)
 		button.pressed.connect(_select.bind(_ids.size() - 1))
 		box.add_child(button)
 	_selected = 0
@@ -46,13 +49,44 @@ func _select(index: int) -> void:
 	_highlight()
 
 func _highlight() -> void:
-	var box := get_node_or_null("Rows") as VBoxContainer
+	var box := get_node_or_null("Rows") as GridContainer
 	if box == null:
 		return
 	for i in box.get_child_count():
 		var button := box.get_child(i) as Button
 		if button != null:
 			button.button_pressed = i == _selected
+	_show_detail(_ids[_selected] if _selected < _ids.size() else "")
+
+## The panel is the only place the class numbers appear before a run, so it
+## reads straight from the same row the run will use. Armour is left out on
+## purpose: nothing in combat consumes it yet, and a number that does nothing
+## would be a promise the game does not keep. Deferred innates are marked, not
+## hidden, because the row exists and the playtest should see what is coming.
+func _show_detail(class_id: String) -> void:
+	var name_label := get_node_or_null("Detail/DetailName") as Label
+	var stats_label := get_node_or_null("Detail/DetailStats") as Label
+	var innates := get_node_or_null("Detail/DetailInnates") as VBoxContainer
+	if name_label == null or stats_label == null or innates == null:
+		return
+	for child in innates.get_children():
+		innates.remove_child(child)
+		child.queue_free()
+	if class_id == "" or not _rows.has(class_id):
+		name_label.text = ""
+		stats_label.text = ""
+		return
+	var row: Dictionary = _rows[class_id]
+	name_label.text = str(row.get("name", class_id))
+	stats_label.text = "HP %d · Move %d · Damage %d · Cast %d · Crit %d%%" % [
+		int(row.get("max_hp", 0.0)), int(row.get("move_speed", 100.0)),
+		int(row.get("class_damage", 0.0)), int(row.get("cast_speed", 100.0)),
+		int(row.get("crit_chance", 5.0)),
+	]
+	for innate in row.get("innates", []):
+		var label := Label.new()
+		label.text = str(innate.get("label", "—")) + ("  (soon)" if innate.get("deferred", false) else "")
+		innates.add_child(label)
 
 func _wire_actions() -> void:
 	var play := get_node_or_null("Actions/Play") as Button

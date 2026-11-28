@@ -1,4 +1,12 @@
 {
 	"wizard": "arcane_bolt",
-	"cleric": "mace"
+	"cleric": "mace",
+	"paladin": "warhammer",
+	"knight": "longsword",
+	"rogue": "twin_daggers",
+	"assassin": "dagger",
+	"ranger": "longbow",
+	"sorcerer": "arcane_dart",
+	"necromancer": "death_bolt",
+	"warlock": "shadow_bolt"
 }
