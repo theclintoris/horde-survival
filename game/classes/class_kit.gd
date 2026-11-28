@@ -91,6 +91,9 @@ static func _def_from_row(row: Dictionary) -> AbilityDef:
 	# Only a pull-zone row carries a pull strength; the default keeps every
 	# other spell's field inert.
 	def.pull = float(row.get("pull_strength", def.pull))
+	# Only a slow-field row carries a slow; the default keeps every other
+	# field's visitors at full speed.
+	def.slow = float(row.get("slow", def.slow))
 	def.arc_degrees = float(row.get("arc_degrees", def.arc_degrees))
 	if def.emitter == "weapon":
 		def.range_m = def.area

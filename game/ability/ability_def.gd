@@ -16,6 +16,10 @@ class_name AbilityDef
 ## Metres per second a `pull_zone` emitter drags a body toward the middle. Zero
 ## for every row with no `pull_strength`, which leaves the field inert.
 @export var pull := 0.0
+## Fraction of its walk a `slow_field` emitter takes from every body inside it;
+## Time Warp's row carries 0.4. Zero for every row without a `slow`, which leaves
+## the field's visitors at full speed.
+@export var slow := 0.0
 @export var base_heal := 0.0
 @export var duration := 0.0
 ## Seconds between the cast and where its payload lands, for a delayed strike.

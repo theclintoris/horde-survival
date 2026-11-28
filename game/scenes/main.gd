@@ -1045,6 +1045,23 @@ func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target
 				}),
 				"member": member,
 			})
+		"slow_field":
+			# Time Warp stands where the cast happened and costs every body the
+			# row's share of its walk. The row names the spell, so its radius,
+			# duration and slow are the truth at this seam.
+			spell_zones.add("slow", {
+				"center": at if at.is_finite() else origin,
+				"radius": float(row.get("radius", who.cast_area())),
+				"time_left": float(row.get("duration", who.effect_duration())),
+				"slow": float(row.get("slow", who.definition.slow)),
+				"element": _imbue_of(member),
+				"tint": SpellRecipes.tint_for({
+					"element": _imbue_of(member),
+					"base_tint": SpellRecipes.CLASS_TINTS.get(member.class_id,
+							SpellRecipes.CLASS_TINTS["wizard"]),
+				}),
+				"member": member,
+			})
 		_:
 			cast_at(origin, target, damage, _body_of(member), who.last_crit)
 	# Every emitter gets the body's performance and one spell effect after its
