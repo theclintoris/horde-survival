@@ -17,3 +17,4 @@ class_name AbilityDef
 @export var arc_degrees := 110.0
 @export var event_kinds: Array[String] = ["hit"]
 @export var max_level := 15
+@export var aspects: Array[String] = []

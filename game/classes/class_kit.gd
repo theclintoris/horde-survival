@@ -49,4 +49,5 @@ static func _def_from_row(row: Dictionary) -> AbilityDef:
 	def.arc_degrees = float(row.get("arc_degrees", def.arc_degrees))
 	if def.emitter == "weapon":
 		def.range_m = def.area
+	def.aspects.assign(Aspects.list_for(row))
 	return def
