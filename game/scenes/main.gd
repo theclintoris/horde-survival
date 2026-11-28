@@ -960,24 +960,30 @@ func _nova(ability: Ability, damage: float, member: PartyMember = null,
 
 ## The party bodies other than the caster standing inside a nova with health
 ## missing, most wounded first. A Multicast heal nova lands its extra firings
-## here before it falls back to the caster.
+## here before it falls back to the caster. Only the living are candidates: a
+## downed body keeps its 0 health until a revive, so a landing on it would be
+## wasted (and would leave a pre-healed corpse for the revive to top up).
 func _nova_wounded(center: Vector3, radius: float, caster: Wizard) -> Array[Wizard]:
 	var found: Array[Wizard] = []
 	if party == null:
 		return found
 	var ranked: Array = []
-	for member in party.members:
+	for member in party.living():
 		var body := member.wizard
 		if body == null or body == caster or body.health >= body.max_health:
 			continue
 		if Torus.wrap_point(body.position - center).length() > radius:
 			continue
-		ranked.append([body.max_health - body.health, body])
+		ranked.append([body.max_health - body.health, member.id, body])
+	# Missing health first, then the stable member id, so equal wounds resolve to
+	# the same body on every machine instead of following array order.
 	ranked.sort_custom(func(a: Array, b: Array) -> bool:
-		return a[0] > b[0]
+		if a[0] != b[0]:
+			return a[0] > b[0]
+		return a[1] < b[1]
 	)
 	for entry in ranked:
-		found.append(entry[1])
+		found.append(entry[2])
 	return found
 
 ## Warding Light's shield: the stronger of what the hero already holds and the

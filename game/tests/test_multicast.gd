@@ -86,7 +86,11 @@ func test_no_multicast_still_fires_once() -> void:
 	_free_all(foes)
 	made.free()
 
-func test_a_multicast_nova_detonates_at_each_target() -> void:
+## `Ability` owns the firing, not the detonation: this pins one emission per
+## target with its own point. That the emission then lands at that point is
+## `test_a_nova_lands_at_the_second_target` and
+## `test_resolve_cast_for_carries_the_emission_point`.
+func test_a_multicast_nova_fires_once_per_target() -> void:
 	var main := Main.new()
 	main.profile_path = "user://test_meta_multicast.json"
 	main.start_run("wizard")
@@ -158,6 +162,40 @@ func test_a_multicast_mend_finds_another_wounded_body() -> void:
 	main._nova(who, 0.0, null, main.player.position)
 	assert_almost_eq(ally.health, ally.max_health - 40.0 + 18.0, 0.001, "the extra landing finds the wounded body")
 	assert_almost_eq(main.player.health, main.player.max_health, 0.001, "the healthy caster stays whole")
+	main.free()
+	who.free()
+
+## A downed body keeps 0 health (and stays in the party) until a revive, so a
+## Multicast landing must not pour healing into it: the extra firing falls back
+## to the caster.
+func test_a_multicast_mend_skips_a_downed_body() -> void:
+	var main := _main("cleric")
+	var ally: Wizard = main.spawn_guest_body(2, "cleric")
+	main.apply_death(main.party.member(2))
+	main.player.health = 50.0
+	var who := Ability.new()
+	who.definition = ClassKit.definition_for("cleric", "mend")
+	who.ranks = {Aspects.MULTICAST: 1}
+	main._nova(who, 0.0, null, main.player.position)
+	assert_almost_eq(main.player.health, 50.0 + 36.0, 0.001, "both landings heal the living caster")
+	assert_almost_eq(ally.health, 0.0, 0.001, "the downed body is not healed")
+	main.free()
+	who.free()
+
+## Equal missing health is broken by member id, so the same body is picked on
+## every machine even when the party array order is not the id order.
+func test_a_multicast_mend_breaks_a_missing_health_tie_by_id() -> void:
+	var main := _main("cleric")
+	var later: Wizard = main.spawn_guest_body(3, "cleric")
+	var earlier: Wizard = main.spawn_guest_body(2, "cleric")
+	later.health = later.max_health - 30.0
+	earlier.health = earlier.max_health - 30.0
+	var who := Ability.new()
+	who.definition = ClassKit.definition_for("cleric", "mend")
+	who.ranks = {Aspects.MULTICAST: 1}
+	main._nova(who, 0.0, null, main.player.position)
+	assert_almost_eq(earlier.health, earlier.max_health - 30.0 + 18.0, 0.001, "the lower id wins the tie")
+	assert_almost_eq(later.health, later.max_health - 30.0, 0.001, "the later body waits its turn")
 	main.free()
 	who.free()
 
