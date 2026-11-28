@@ -549,6 +549,7 @@ func start_run(hero_id: String = "wizard") -> void:
 	add_child(spell_fx)
 	spell_zones = SpellZones.new()
 	add_child(spell_zones)
+	spell_zones.area_hit.connect(_on_zone_area_hit)
 	_sync_abilities()
 	hud = HUD_SCENE.instantiate()
 	add_child(hud)
@@ -1062,6 +1063,22 @@ func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target
 				}),
 				"member": member,
 			})
+		"orbit":
+			# Arcane Orbit circles the caster: the record follows the body and
+			# burns everything flat inside the ring every half second. The cast's
+			# own damage rides along, so the zone burns the number this emission
+			# actually carried.
+			spell_zones.add("orbit", {
+				"follower": _body_of(member),
+				"radius": float(row.get("radius", who.cast_area())),
+				"time_left": float(row.get("duration", who.effect_duration())),
+				"damage": damage,
+				"element": _imbue_of(member),
+				"member": member,
+				"crit": who.last_crit,
+				"tint": SpellRecipes.CLASS_TINTS.get(member.class_id,
+						SpellRecipes.CLASS_TINTS["wizard"]),
+			})
 		_:
 			cast_at(origin, target, damage, _body_of(member), who.last_crit)
 	# Every emitter gets the body's performance and one spell effect after its
@@ -1228,6 +1245,16 @@ func _nova(ability: Ability, damage: float, member: PartyMember = null,
 					body.max_health - body.health, _in_own_zone(member), 0))
 	if not def.cleanse.is_empty():
 		caster.statuses.assign(Healing.cleanses(caster.statuses))
+
+## One orbit pulse. `SpellZones` owns the ring and its clock; the party's damage
+## seam lives here, so the zone hands over the centre and the cast's numbers and
+## this resolves them exactly like a nova's burst around that point.
+func _on_zone_area_hit(center: Vector3, radius: float, damage: float, element: String,
+		member, crit: bool) -> void:
+	for body in MeleeArc.hits(center, Vector3.RIGHT, radius, 360.0, spawner.get_children()):
+		if body is Enemy:
+			CombatWiring.resolve_area(body, damage, element, "hit", effective_mods(),
+					crit, _report_dealt, _report_arc, _report_burst)
 
 ## The party bodies other than the caster standing inside a nova with health
 ## missing, most wounded first. A Multicast heal nova lands its extra firings

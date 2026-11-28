@@ -1,17 +1,27 @@
 extends Node3D
 class_name SpellZones
 
-## Timed ground fields. One node owns every zone the spell emitters place: a
-## `pull` field and a `slow` field today. A cast appends a record, the run ticks
-## the node with its clamped step, and an expired record takes its `ZoneVisual`
-## with it.
+## Timed fields. One node owns every zone the spell emitters place: a `pull`
+## field, a `slow` field and the caster's `orbit` ring. A cast appends a record,
+## the run ticks the node with its clamped step, and an expired record takes its
+## `ZoneVisual` — or, for the orbit, the body's orbs — with it.
 ##
 ## A record is the cast's snapshot, with every number the emitter arm read from
 ## the kit row:
 ## `{kind, center, radius, duration, time_left, tick_left, pull, slow, element,
-## member, node}`.
+## member, node, follower, damage, crit, tint}`.
+
+## One orbit pulse burns everything flat inside the ring. The zone owns the
+## clock; `Main` owns the damage seam, so the pulse leaves through this signal
+## with the numbers the record carries rather than reaching into the run.
+signal area_hit(center: Vector3, radius: float, damage: float, element: String,
+		member, crit: bool)
 
 const TICK := 0.1
+const ORBIT_TICK := 0.5
+## The four-orb ring is the same on and off, so the release finds the nodes the
+## add built.
+const ORBIT_COUNT := 4
 
 var _records: Array[Dictionary] = []
 
@@ -22,6 +32,32 @@ func add(kind: String, data: Dictionary) -> void:
 	var radius := maxf(float(data.get("radius", 0.0)), 0.0)
 	var center: Vector3 = data.get("center", Vector3.ZERO)
 	var tint: Color = data.get("tint", Color.WHITE)
+	if kind == "orbit":
+		# The ring draws on the caster's rig, not on the ground, so an orbit
+		# owns no `ZoneVisual` and leaves `node` null: the orbs are the picture
+		# and the record is their clock and their hit.
+		var follower := data.get("follower", null) as Node3D
+		_set_orbit(follower, radius, tint, true)
+		var orbit := {
+			"kind": kind,
+			"center": center,
+			"radius": radius,
+			"duration": duration,
+			"time_left": duration,
+			"tick_left": ORBIT_TICK,
+			"pull": 0.0,
+			"slow": 0.0,
+			"element": str(data.get("element", "")),
+			"member": data.get("member", null),
+			"node": null,
+			"follower": follower,
+			"damage": float(data.get("damage", 0.0)),
+			"crit": bool(data.get("crit", false)),
+			"tint": tint,
+		}
+		_follow_center(orbit)
+		_records.append(orbit)
+		return
 	var visual := ZoneVisual.new()
 	visual.configure(radius, duration, tint, kind)
 	add_child(visual)
@@ -40,6 +76,10 @@ func add(kind: String, data: Dictionary) -> void:
 		"element": str(data.get("element", "")),
 		"member": data.get("member", null),
 		"node": visual,
+		"follower": null,
+		"damage": 0.0,
+		"crit": false,
+		"tint": tint,
 	})
 
 ## One clamped step: age every field, free the ones whose clock has emptied,
@@ -54,17 +94,65 @@ func tick(delta: float, enemies: Array, bodies: Array) -> void:
 	var step := minf(delta, RunClock.MAX_STEP)
 	for i in range(_records.size() - 1, -1, -1):
 		var record := _records[i]
+		# The orbit is centred on its caster, not on a ground point: re-read the
+		# body before the clock advances, so this tick's pulse lands where the
+		# body stands now. A freed follower keeps the last centre it had.
+		if str(record["kind"]) == "orbit":
+			_follow_center(record)
 		record["time_left"] = float(record["time_left"]) - step
 		if float(record["time_left"]) <= 0.0:
 			_release(record)
 			_records.remove_at(i)
 	_apply_slow(enemies)
 	for record in _records:
+		# The orbit pulses on its own half-second clock and asks `Main` for the
+		# hit; every other field is a `TICK` pulse resolved here.
+		if str(record["kind"]) == "orbit":
+			_tick_orbit(record, step)
+			continue
 		_tick_pulse(record, step, enemies)
 		var visual := record.get("node") as ZoneVisual
 		if is_instance_valid(visual):
 			visual.tick(step, clampf(float(record["time_left"]) / float(record["duration"]),
 					0.0, 1.0))
+
+## Puts the record's centre on the follower's feet. A body inside the tree has a
+## world position; a body outside it (a hand-built fixture) still has a local
+## one. Both are feet-height, and the hit test is flat, so height never matters.
+## A freed follower is ignored rather than crashing: the record keeps the last
+## centre it could read.
+func _follow_center(record: Dictionary) -> void:
+	var follower_ref: Variant = record.get("follower")
+	if not is_instance_valid(follower_ref):
+		return
+	var follower := follower_ref as Node3D
+	if follower == null:
+		return
+	record["center"] = follower.global_position if follower.is_inside_tree() else follower.position
+
+## Turns the body's orb ring on or off. Only the owner of a live rig can show
+## the ring; a missing body or a body without a rig is left alone. The same
+## radius and orb count are used both ways, so the release finds the same nodes
+## the add laid out.
+func _set_orbit(follower: Node3D, radius: float, tint: Color, on: bool) -> void:
+	if not is_instance_valid(follower):
+		return
+	var body := follower as Wizard
+	if body == null or body.rig == null:
+		return
+	body.rig.set_orbit(radius, ORBIT_COUNT, tint, on)
+
+## One orbit pulse: the clock is the same decrement-then-reset the ground fields
+## use, but a full `ORBIT_TICK` is paid back, not `TICK`. The pulse itself leaves
+## through `area_hit`; the zone never reaches into `Main` to resolve damage.
+func _tick_orbit(record: Dictionary, step: float) -> void:
+	record["tick_left"] = float(record["tick_left"]) - step
+	if float(record["tick_left"]) > 0.0:
+		return
+	record["tick_left"] = ORBIT_TICK
+	var center: Vector3 = record["center"]
+	area_hit.emit(center, float(record["radius"]), float(record["damage"]),
+			str(record["element"]), record["member"], bool(record["crit"]))
 
 ## The slow is recomputed from 1.0 on every tick, never accumulated: a body that
 ## leaves a field, or whose field expired, is back at full speed on this very
@@ -133,6 +221,9 @@ func _pull(record: Dictionary, enemies: Array) -> void:
 			foe.position = moved
 
 func _release(record: Dictionary) -> void:
+	if str(record["kind"]) == "orbit":
+		var tint: Color = record.get("tint", Color.WHITE)
+		_set_orbit(record.get("follower"), float(record["radius"]), tint, false)
 	var visual := record.get("node") as ZoneVisual
 	if is_instance_valid(visual):
 		visual.queue_free()
