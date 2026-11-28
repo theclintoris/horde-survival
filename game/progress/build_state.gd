@@ -178,3 +178,58 @@ func as_context() -> Dictionary:
 		"ability_id": str(abilities[0]["ability_id"]) if abilities.size() > 0 else "arcane_bolt",
 		"ability_level": ability_level, "ability_count": abilities.size(), "slots": slots,
 		"imbue": imbue, "abilities": held, "finalised": finalised}
+
+## The wire shape of this build: what a peer needs to draw the same bar.
+func ability_rows() -> Array:
+	var rows: Array = []
+	for entry in abilities:
+		var held: Dictionary = entry
+		rows.append({
+			"ability_id": str(held.get("ability_id", "")),
+			"aspects": (held.get("aspects", {}) as Dictionary).duplicate(),
+			"imbue": str(held.get("imbue", "")),
+			"second_imbue": str(held.get("second_imbue", "")),
+		})
+	return rows
+
+## Replaces the build from a peer's rows. Anything malformed aborts the whole
+## load, so a truncated or hostile frame cannot empty or corrupt a working
+## build. Ranks are re-validated here rather than trusted from the wire.
+func load_abilities(rows: Array) -> bool:
+	var next: Array = []
+	for raw in rows:
+		if next.size() >= slots:
+			break
+		if not (raw is Dictionary):
+			return false
+		var entry: Dictionary = raw
+		var id := str(entry.get("ability_id", ""))
+		if id.is_empty():
+			return false
+		var ranks := {}
+		var source: Variant = entry.get("aspects", {})
+		if source is Dictionary:
+			for key in (source as Dictionary).keys():
+				var aspect := str(key)
+				if not Aspects.is_known(aspect):
+					continue
+				var value: Variant = (source as Dictionary)[key]
+				if not (value is int or value is float):
+					continue
+				if not is_finite(float(value)):
+					continue
+				var rank := int(value)
+				if rank <= 0:
+					continue
+				ranks[aspect] = rank
+		next.append({
+			"ability_id": id,
+			"aspects": ranks,
+			"imbue": str(entry.get("imbue", "")),
+			"second_imbue": str(entry.get("second_imbue", "")),
+		})
+	if next.is_empty():
+		return false
+	abilities = next
+	imbue = str((next[0] as Dictionary).get("imbue", ""))
+	return true

@@ -405,6 +405,20 @@ func on_forced(main_node: Main, message: Dictionary) -> bool:
 	main_node._close_guest_offers()
 	return true
 
+## The host's copy of this guest's build: same rows, same derived levels. This
+## is display-only; the host still owns every cast this body makes, so the
+## mirror never feeds damage or cooldowns back into the simulation.
+func on_build(main_node: Main, message: Dictionary) -> bool:
+	if main_node == null or CoopProtocol.kind_of(message) != CoopProtocol.KIND_BUILD:
+		return false
+	var player: Variant = message.get("player")
+	if not CoopProtocol.is_number(player) or int(player) != _my_id():
+		return false
+	var rows: Variant = message.get("abilities")
+	if not (rows is Array) or (rows as Array).is_empty():
+		return false
+	return main_node._load_member_build(int(player), rows as Array)
+
 func _my_id() -> int:
 	if local_id > 0:
 		return local_id

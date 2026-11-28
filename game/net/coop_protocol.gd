@@ -69,6 +69,11 @@ static func offers_message(picker: int, offers: Array, build: Dictionary, tick: 
 static func pick_message(player: int, index: int, tick: float) -> Dictionary:
 	return {"kind": KIND_PICK, "tick": tick, "player": player, "index": index}
 
+## One member's whole build: the rows a peer needs to draw the same bar and
+## levels. Sent once per change, not per frame.
+static func build_message(player: int, abilities: Array, tick: float) -> Dictionary:
+	return {"kind": KIND_BUILD, "tick": tick, "player": player, "abilities": abilities}
+
 static func hello_message(class_id: String) -> Dictionary:
 	return {"kind": KIND_HELLO, "tick": 0.0, "class_id": class_id}
 

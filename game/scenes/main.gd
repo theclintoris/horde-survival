@@ -314,6 +314,10 @@ func _on_coop_message(peer_id: int, bytes: PackedByteArray) -> void:
 		CoopProtocol.KIND_FORCED:
 			if remote and guest != null:
 				guest.on_forced(self, msg)
+		CoopProtocol.KIND_BUILD:
+			# The host owns every build; a guest only ever receives its own.
+			if remote and guest != null:
+				guest.on_build(self, msg)
 		CoopProtocol.KIND_STATE:
 			# The host's next unpaused frame is the resume signal for a pause the
 			# guest opened from an offers message.
@@ -602,6 +606,7 @@ func spawn_guest_body(id: int, member_class: String) -> Wizard:
 	_sync_member(member)
 	_sync_build_stats_for(member)
 	_refresh_enemy_targets()
+	_send_member_build(member)
 	return guest
 
 ## A peer that drops and comes back keeps its member slot: the body is brought
@@ -633,6 +638,7 @@ func rejoin_guest_body(id: int) -> Wizard:
 	if session != null and not session.players.has(member.id):
 		session.add_player(member.id)
 	_refresh_enemy_targets()
+	_send_member_build(member)
 	return body
 
 ## Replaces a guest body that joined before its chosen class was known. A body
@@ -719,6 +725,32 @@ func _push_ability_line() -> void:
 	if is_instance_valid(hud):
 		hud.ability_text = _ability_line()
 		hud.set_abilities(abilities, str(build.imbue) if build != null else "")
+
+## Tells a remote member's peer what its build now is. Called once per landed
+## card and once on join; the guest renders from it, so it goes reliably.
+func _send_member_build(member: PartyMember) -> void:
+	if member == null or member.build == null:
+		return
+	if coop_host == null or coop_host.transport == null:
+		return
+	if member == _local_member():
+		return
+	var message := CoopProtocol.build_message(member.id, member.build.ability_rows(), clock.time)
+	coop_host.transport.send(0, CoopProtocol.encode(message))
+
+## Loads a peer-owned build into this machine's member and rebuilds its live
+## spells. Only the local member may be replaced: a host that accepted a build
+## for someone else would render another player's kit on its own body.
+func _load_member_build(id: int, rows: Array) -> bool:
+	if party == null or rows.is_empty():
+		return false
+	var member := party.member(id)
+	if member == null or member.build == null or member != _local_member():
+		return false
+	if not member.build.load_abilities(rows):
+		return false
+	_sync_member(member)
+	return true
 
 ## The hud's one-line kit summary: display names and levels, in slot order, with
 ## the slot-0 imbues appended in the shape the old hardcoded label printed:
@@ -2202,6 +2234,9 @@ func _apply_card_for(member: PartyMember, card: Dictionary) -> void:
 	# resync, so this stays inside the applied branch.
 	_sync_member(member)
 	_sync_build_stats_for(member)
+	# A remote member's bar and levels live on that player's machine; the host
+	# owns this build, so the change has to travel once per card.
+	_send_member_build(member)
 
 func draft_actions_visible() -> bool:
 	return not remote
