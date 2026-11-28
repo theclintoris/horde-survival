@@ -14,7 +14,8 @@ readable, and the crowd should grow in steps the player can feel.
 
 - A small early game: ten bodies in the first minute, not two hundred.
 - Steps, not a slope: the room doubles every second minute until the 240 ceiling.
-- Each step fills over ~20 s, so a new room trickles in instead of teleporting.
+- A doubling step adds room/2 bodies at room/20 per second, so a new step fills
+  in ~10 s; the first room of ten fills in 20 s from empty.
 - Co-op: the room scales with the number of players.
 - Fix the dormant minute: `Spawner.minute` is never assigned, so
   `elite_share()` always reads 0 and elites have never spawned. This board wires
@@ -46,8 +47,10 @@ still the physics/pacing ceiling the tests and the benchmark reason about, and
 the per-minute room is only ever the smaller of the two.
 
 `alive_cap` keeps its existing meaning and switch behaviour: `0` means "no
-spawning" (tests), `NO_CAP` (-1) means "no ceiling", anything else is the
-ceiling the ramp is clamped by.
+spawning" (tests), anything else is the ceiling the ramp is clamped by.
+`NO_CAP` (-1) drops the ceiling entirely, so `room_now` returns the bare ramp
+itself — 10 at minute 0, doubling up to 2560 at `RAMP_MAX_STEPS` (8) — rather
+than clamping it to 240.
 
 ## The fill
 
@@ -82,13 +85,15 @@ paused time does not advance the ramp.
 
 ## Tests
 
-- the ramp table above, as a pure function `room_at(minute, players)`;
+- the ramp table above, as the pure `ramp_room(minute_now, players)` and the
+  clamped `room_now(players)`;
 - `alive_cap` 0 and `NO_CAP` still behave exactly as they do today;
 - the first minute feeds slower than a body per second, and a full room feeds
   nothing;
 - the kill-driven refill still outruns the trickle when `kill_rate` is high;
-- `main` assigns the minute (a wiring test, if `main.gd` is reachable from a
-  TestCase, otherwise a documented manual check).
+- `main` assigns the minute: a slice-flow test ticks the arena at 3:05 and past
+  6:00 and reads the spawner's minute back, so deleting the assignment fails the
+  suite.
 
 ## Open question for the human
 

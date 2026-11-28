@@ -115,6 +115,12 @@ func tick(delta: float, kill_rate: float, paused: bool, hp_multiplier: float, ta
 		_fill_credit = minf(_fill_credit, 1.0)
 		return 0
 	_fill_credit -= float(count)
+	# The same one-body hold applies when a partial room spends less than the
+	# interval earned: a kill-rich interval under a nearly full room would
+	# otherwise bank its surplus and cash the whole minute step into the eleven
+	# slots that just opened. Fractional carry survives the clamp, so a 0.125
+	# trickle still spends its body every eighth interval.
+	_fill_credit = minf(_fill_credit, 1.0)
 	var elite_chance := _elite_chance()
 	for i in count:
 		var enemy := enemy_scene.instantiate() as Enemy

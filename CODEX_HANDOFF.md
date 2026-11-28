@@ -12,7 +12,8 @@ this file is "where the work is right now and what to do next".
 - **The mace swings**: a weapon or nova cast starts the body's attack pose, so the hero is not
   standing still while the horde dies around him.
 - **The field holds 240 bodies**: `Spawner.alive_cap` defaults to `DEFAULT_CAP` (240); `NO_CAP` (-1)
-  still removes the ceiling and 0 still means "no spawning". The spawner hands each body its own
+  drops the ceiling so the room is the bare ramp itself (10 at 0:00, doubling up to 2560) and 0
+  still means "no spawning". The spawner hands each body its own
   bearing around the player, so guards form a ring instead of queueing in one lane; hounds ignore
   the ring and hunt, committing to a telegraphed lunge (`game/combat/enemy.gd` `_charge_velocity`).
   A benchmark of the real arena measured 1350 / 878 / 325 / 188 / 33.5 fps at 60 / 120 / 240 / 300
@@ -23,12 +24,14 @@ this file is "where the work is right now and what to do next".
   finally move on its own screen (`game/net/coop_guest.gd` `on_build`, `game/scenes/main.gd`
   `_send_member_build` / `_load_member_build`).
 - **The horde escalates instead of flooding**: the room is 10 bodies per player for 0:00–2:59,
-  then doubles every two minutes (20, 40, 80, 160) and is clamped at the 240 ceiling from 11:00;
-  co-op doubles the room, never the trickle. Each room opens over ~20 s — `Spawner.fill_rate`
-  divides the *clamped* `room_now`, so the late ramp cannot trickle 128/s — while a fighting
-  player's kill rate still outruns the trickle. `Spawner.minute` was never assigned before this,
-  so the elite roll read zero forever; wiring the run clock into it means elites begin spawning
-  at 6:00 for the first time.
+  then doubles every two minutes (20, 40, 80, 160) and is clamped at the 240 ceiling from 11:00.
+  Co-op doubles the room and the trickle follows it: the feed is `room / 20`, so there is no
+  separate roster multiplier (the kill-driven term is not multiplied either). A doubling step
+  adds room/2 bodies at room/20 a second, so it fills in ~10 s, and `Spawner.fill_rate` divides
+  the *clamped* `room_now`, so the late ramp cannot trickle 128/s; a fighting player's kill rate
+  still outruns the trickle. `Spawner.minute` was never assigned before this, so the elite roll
+  read zero forever; wiring the run clock into it means elites begin spawning at 6:00 for the
+  first time.
 - **The horde scales with the party**: the room is multiplied by the living roster, so two
   players walk a double wave, bounded by the 240-body ceiling.
 - **Level-ups are spell aspects now**: each spell authors the aspects it can grow (strength,

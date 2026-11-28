@@ -180,6 +180,43 @@ func test_a_full_room_banks_at_most_one_body() -> void:
 	target.free()
 	spawner.free()
 
+func test_a_minute_step_spends_no_banked_fill() -> void:
+	var spawner := Spawner.new()
+	spawner.minute = 0.0
+	spawner.enemy_scene = load("res://combat/enemy.tscn")
+	var target := Node3D.new()
+	# Fill the first room, then keep exactly one slot open: every interval earns
+	# three bodies (kill rate ten) but the room only takes one, so a feed that
+	# keeps its surplus would bank two bodies a second while the field holds.
+	for i in 40:
+		spawner.tick(0.1, 10.0, false, 1.0, target)
+	assert_eq(spawner.get_child_count(), 10, "the first room is full")
+	spawner.get_child(0).free()
+	assert_eq(spawner.get_child_count(), 9, "one slot open")
+	for i in 12:
+		var spawned := 0
+		for j in 3:
+			spawned += spawner.tick(0.1, 10.0, false, 1.0, target)
+		assert_eq(spawned, 1, "the open slot takes a body an interval")
+		# The kill that reopens the slot the interval just filled.
+		while spawner.get_child_count() > 9:
+			spawner.get_child(spawner.get_child_count() - 1).free()
+	assert_true(spawner._fill_credit <= 1.0 + 0.0001,
+			"no surplus is banked while the room is one short")
+
+	# The 3:00 step doubles the room to twenty, opening eleven slots. They must
+	# take the trickle, not cash in a bank: one held body plus the interval's
+	# three kill-driven bodies.
+	spawner.minute = 3.0
+	var opened := 0
+	for j in 3:
+		opened += spawner.tick(0.1, 10.0, false, 1.0, target)
+	assert_eq(opened, 4, "the minute step spends one held body and one interval, not a bank")
+	while spawner.get_child_count() > 0:
+		spawner.get_child(0).free()
+	target.free()
+	spawner.free()
+
 func test_a_burst_is_still_bounded_per_call() -> void:
 	var spawner := Spawner.new()
 	spawner.minute = 30.0
