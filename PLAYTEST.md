@@ -94,3 +94,7 @@ These are visible in the code that ships with this entry, not test results:
   deaths is one down away from being out again.
 - Sound is synthesised in the repo (`tools/audio/build_audio.py`); the bed's
   loop seam is a blend, so a listening pass is the only way to judge it.
+- All ten classes (wizard, cleric, paladin, knight, rogue, assassin, ranger, sorcerer,
+  necromancer, warlock) are selectable now, each with its own body and walk. The eight new kits are
+  first-pass placeholders: nineteen rows wait on systems that do not exist yet, so some cards fall
+  back to a plain projectile.

@@ -49,7 +49,7 @@ this file is "where the work is right now and what to do next".
 ## Run it
 - Godot **4.7.2** standard build at `D:\GameDev\bin\godot.cmd`.
 - Suite: `D:\GameDev\bin\godot.cmd --headless --path game --script res://tests/run_all.gd`
-  → **`TESTS 636 passed 0 failed`**, and the process exits 0 with no leak warnings. Three
+  → **`TESTS 679 passed 0 failed`**, and the process exits 0 with no leak warnings. Three
   log lines is normal. Nodes a test builds by hand go through `TestCase.track(...)` so the
   runner can free them (`game/tests/test_case.gd` `cleanup`), and the audio director skips
   playback under the headless Dummy driver, which never releases a started stream.
@@ -65,7 +65,9 @@ this file is "where the work is right now and what to do next".
 
 ## Where the work is
 Branch **`main`**, HEAD **`1ab8809`**. It contains a playable
-single-player run: choose Wizard or Cleric on the title screen, fight a horde in a looping
+single-player run: choose any of the ten classes on the title screen (wizard, cleric, paladin,
+knight, rogue, assassin, ranger, sorcerer, necromancer, warlock - the eight new kits are a
+first pass and nineteen of their rows wait on systems that do not exist yet), fight a horde in a looping
 meadow, collect XP gems, draft cards, hunt scrolls, meet minibosses at 5:00 and 10:00 and the
 boss at 15:00, bank gold, and (path exists) buy meta upgrades.
 

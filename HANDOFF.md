@@ -2248,3 +2248,35 @@ Silhouette must read differently from the wizard at 20 m and from behind:
 
 Animation: reuse the existing pose path (`pose(facing, speed, delta, cast)`) - same walk bob and
 cast lunge; the mace swings on cast instead of the staff raising. No new rig.
+
+
+## Ten-class roster (2026-11-28)
+
+All ten launch classes are now selectable on the hero screen and walk into the meadow with their
+own generated body: wizard, cleric, paladin, knight, rogue, assassin, ranger, sorcerer, necromancer,
+warlock. Spec: `docs/superpowers/specs/2026-11-28-ten-class-roster-design.md`; plan:
+`docs/superpowers/plans/2026-11-28-ten-class-roster.md`.
+
+- Eight bodies in `game/visuals/actor_models_roster.gd` (`class_name ActorModelsRoster`), dispatched
+  from `ActorVisual._model_parts` via `ActorVisual.model_for_class`, which is total over the ten ids
+  and reports a loud error (not a wizard) for anything else.
+- Per-class walk and fallback attack styles in `ActorVisual._profile` (cast, swing, overhead, thrust,
+  stab, draw, incant) consumed by the shared `pose()`; the enemy branches are untouched.
+- Ten rows in `game/classes/classes.json` with the spec stats and three innates each. The class
+  stat deviation is seeded into `build.stats` as Move Speed / Cast Speed / Critical Chance at
+  `Main._build_member`, so the two shipped classes shift too (wizard +5 cast, cleric -5 move).
+  Twenty-four innates are marked `deferred: true` (plus cleric's Martyr's Grip) and are shown as
+  "(soon)" on the hero screen; their behaviour systems are not in this slice.
+- Eight first-pass kits in `game/classes/{paladin,knight,rogue,assassin,ranger,sorcerer,necromancer,warlock}.json`,
+  ten rows each, row 0 the opener in `game/classes/class_openers.json`. The cleric stays at nine rows:
+  Rally needs a revive-channel system that does not exist.
+- Nineteen rows name an effect with no live form in this slice and therefore resolve to a generic
+  cast or nothing: rogue Dash, Shadowstep, Smoke Bomb; assassin Ghost Step, Shadow Twin; ranger
+  Barbed Net, Backstep; necromancer's five summons and Grasping Hands; warlock's five summons and
+  Hellgate. The spell-animations slice is the follow-up that implements those shapes.
+- Hero select is a two-column grid plus a detail panel (HP, Move, Damage, Cast, Crit and the three
+  innate labels). Armour is shown nowhere because nothing in combat consumes it yet.
+- Two approximations the playtest will notice: the cleric's mace now swings on cast (it lives in the
+  right arm, so the old wizard-style lunge looked like a left-hand cast), and class stats are build
+  stat deltas rather than a separate baseline layer.
+- Suite is `TESTS 679 passed 0 failed`.
