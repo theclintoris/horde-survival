@@ -15,7 +15,12 @@ this file is "where the work is right now and what to do next".
   drops the ceiling so the room is the bare ramp itself (10 at 0:00, doubling up to 2560) and 0
   still means "no spawning". The spawner hands each body its own
   bearing around the player, so guards form a ring instead of queueing in one lane; hounds ignore
-  the ring and hunt, committing to a telegraphed lunge (`game/combat/enemy.gd` `_charge_velocity`).
+  the ring and hunt, crouching for 0.35 s while still closing, then committing to a 12.0 m/s
+  telegraphed lunge (`game/combat/enemy.gd` `_charge_velocity`). The bearing is drawn only on the
+  player-relative spawn path (`game/combat/spawner.gd:127-135`, the `set_slot(_spawned)` call inside
+  `if player_relative_radius > 0.0`); the arena path — no radius — never calls `set_slot` or
+  `configure` at all, so it keeps the scene defaults and its old random stream. That path is
+  test-only, but a literal arena replay therefore does not exercise the bearing code.
   A benchmark of the real arena measured 1350 / 878 / 325 / 188 / 33.5 fps at 60 / 120 / 240 / 300
   / 400 bodies on the RTX 4070 (measured with plain raiders, which all chase), so 240 leaves
   roughly five times the headroom the 60 Hz floor needs.
@@ -24,10 +29,14 @@ this file is "where the work is right now and what to do next".
   finally move on its own screen (`game/net/coop_guest.gd` `on_build`, `game/scenes/main.gd`
   `_send_member_build` / `_load_member_build`).
 - **The horde escalates instead of flooding**: the room is 10 bodies per player for 0:00–2:59,
-  then doubles every two minutes (20, 40, 80, 160) and is clamped at the 240 ceiling from 11:00.
+  then doubles every two minutes (20, 40, 80, 160) and the field is clamped at the 240 ceiling from
+  11:00. The ramp itself is deliberately unclamped — `ramp_room` reads 320 at 11:00 and 2560 at
+  30:00 (`RAMP_MAX_STEPS` 8) — and only `room_now` clamps to 240.
   Co-op doubles the room and the trickle follows it: the feed is `room / 20`, so there is no
   separate roster multiplier (the kill-driven term is not multiplied either). A doubling step
-  adds room/2 bodies at room/20 a second, so it fills in ~10 s, and `Spawner.fill_rate` divides
+  adds room/2 bodies at room/20 a second, so a mid-run step fills in ~10 s; the 11:00 step is
+  the exception, because the clamped room is 240 and the step only adds the last 80 bodies, at
+  12/s — about 6.7 s, not 10. `Spawner.fill_rate` divides
   the *clamped* `room_now`, so the late ramp cannot trickle 128/s; a fighting player's kill rate
   still outruns the trickle. `Spawner.minute` was never assigned before this, so the elite roll
   read zero forever; wiring the run clock into it means elites begin spawning at 6:00 for the
@@ -62,7 +71,7 @@ this file is "where the work is right now and what to do next".
 ## Run it
 - Godot **4.7.2** standard build at `D:\GameDev\bin\godot.cmd`.
 - Suite: `D:\GameDev\bin\godot.cmd --headless --path game --script res://tests/run_all.gd`
-  → **`TESTS 796 passed 0 failed`**, and the process exits 0 with no leak warnings. Three
+  → **`TESTS 815 passed 0 failed`**, and the process exits 0 with no leak warnings. Three
   log lines is normal. Nodes a test builds by hand go through `TestCase.track(...)` so the
   runner can free them (`game/tests/test_case.gd` `cleanup`), and the audio director skips
   playback under the headless Dummy driver, which never releases a started stream.

@@ -1,6 +1,14 @@
 # Enemy behaviours — design (short)
 
-Date: 2026-11-28. Status: proposed; awaiting the owner's approval.
+Date: 2026-11-28, revised 2026-11-29. Status: implemented. The cap (240), the
+guard's standoff/dart ring and the hound's charge all shipped on 2026-11-28, and
+the hound's charge was revised on 2026-11-29 (see the hound-charge design's
+"Revision: the run-up"). One gap, recorded so this spec is not read as complete:
+the spawner draws a bearing only on the player-relative spawn path
+(`game/combat/spawner.gd`'s `set_slot` call), so the arena path — which never
+calls `configure` at all — keeps the old random stream and the default bearing
+of 0. It is test-only, but it means a literal replay of the arena path does not
+exercise the bearing code.
 
 ## Intent
 

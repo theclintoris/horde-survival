@@ -14,8 +14,11 @@ readable, and the crowd should grow in steps the player can feel.
 
 - A small early game: ten bodies in the first minute, not two hundred.
 - Steps, not a slope: the room doubles every second minute until the 240 ceiling.
-- A doubling step adds room/2 bodies at room/20 per second, so a new step fills
-  in ~10 s; the first room of ten fills in 20 s from empty.
+- A doubling step adds half the new room, at a twentieth of the new room per
+  second, so a mid-run step fills in ~10 s (20 bodies at 2/s at 5:00). The first
+  room of ten trickles at 0.5/s and fills in 20 s. The last step (11:00) is the
+  exception: the ramp wants 320 but the field clamps at 240, so it adds the last
+  80 bodies at 12/s — about **6.7 s**, not 10.
 - Co-op: the room scales with the number of players.
 - Fix the dormant minute: `Spawner.minute` is never assigned, so
   `elite_share()` always reads 0 and elites have never spawned. This board wires
@@ -29,7 +32,9 @@ readable, and the crowd should grow in steps the player can feel.
 
 ## The ramp
 
-`room(minute) = 10 << floor(max(0, minute - 1) / 2)`, clamped to the hard
+`ramp_room(minute) = 10 << floor(max(0, minute - 1) / 2)`, **deliberately
+unclamped** — 320 at 11:00, and 2560 at 30:00 where `RAMP_MAX_STEPS` (8) stops
+the shift before it can overflow the int. Only `room_now` clamps it to the hard
 ceiling (240). In other words: 10, then the room doubles at 3:00, 5:00, 7:00,
 9:00, and the field is full at 11:00.
 
@@ -60,7 +65,10 @@ The feed rate becomes the larger of:
 - `KILL_WEIGHT * kill_rate` — the refill that keeps a fighting player supplied.
 
 So the first minute trickles 0.5 bodies a second until the room of ten is full,
-and a player who is killing fast refills faster than the trickle. `IDLE_RATE`
+and a player who is killing fast refills faster than the trickle. The trickle
+divides the **clamped** room, so the 11:00 step feeds 240/20 = 12 bodies a
+second and covers its last 80 bodies in ~6.7 s rather than the ramp's nominal
+10 s. `IDLE_RATE`
 (4.0) is deleted; it was the wall. Kill-driven refill also scales naturally with
 co-op because `kill_rate()` aggregates every player's kills, which is why the
 `crowd` multiplier is removed from the rate and kept only on the room.
