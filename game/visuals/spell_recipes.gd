@@ -118,20 +118,24 @@ static func _arcane_bolt(_ctx: Dictionary) -> Array:
 
 static func _arcane_blast(ctx: Dictionary) -> Array:
 	var radius := _radius(ctx)
-	var origin := _origin(ctx)
+	var target := _target(ctx)
 	var beats: Array = [
-		# The shockwave: a small ring opening to the blast's own radius.
-		{"shape": "ring", "at": "feet", "size": 0.6, "grow": radius / 0.6,
+		_cast_tell(),
+		# The shockwave: a small ring opening to the blast's own radius. A nova
+		# resolves on the point the cast named (`at`), so the picture stands
+		# there too; otherwise a still shows the ring round the caster while the
+		# damage lands on the body ahead.
+		{"shape": "ring", "at": "target", "size": 0.6, "grow": radius / 0.6,
 				"life": 0.32},
 		# The hitbox itself, so the data states the radius the damage uses.
-		{"shape": "ring", "at": "feet", "size": radius, "alpha": 0.8,
+		{"shape": "ring", "at": "target", "size": radius, "alpha": 0.8,
 				"delay": 0.1, "life": 0.24},
-		{"shape": "disc", "at": "feet", "size": radius, "alpha": 0.35, "life": 0.35},
-		{"shape": "ring", "at": "body", "size": 0.4, "grow": 4.0, "rise": 1.2,
-				"life": 0.3},
+		{"shape": "disc", "at": "target", "size": radius, "alpha": 0.35, "life": 0.35},
+		{"shape": "ring", "at": target + Vector3.UP * 1.1, "size": 0.4, "grow": 4.0,
+				"rise": 1.2, "life": 0.3},
 	]
 	for i in 6:
-		beats.append({"shape": "shard", "at": _ring_point(origin, radius, i, 6),
+		beats.append({"shape": "shard", "at": _ring_point(target, radius, i, 6),
 				"size": 0.8, "grow": 1.3, "rise": 0.6, "life": 0.45,
 				"delay": 0.05 * float(i)})
 	return beats
@@ -155,9 +159,12 @@ static func _mana_lance(ctx: Dictionary) -> Array:
 
 static func _gravity_well(ctx: Dictionary) -> Array:
 	var radius := _radius(ctx)
-	var origin := _origin(ctx)
+	var target := _target(ctx)
 	var beats: Array = [
-		{"shape": "ring", "at": "feet", "size": 0.5, "grow": radius / 0.5,
+		_cast_tell(),
+		# The pull zone is recorded at the point the cast named (`at`), so the
+		# rim the orbs ride is that point's rim, not the caster's.
+		{"shape": "ring", "at": "target", "size": 0.5, "grow": radius / 0.5,
 				"life": 0.4},
 	]
 	for i in 6:
@@ -166,7 +173,7 @@ static func _gravity_well(ctx: Dictionary) -> Array:
 		# metre across; the row's field radius only places them.
 		beats.append({
 			"shape": "orb",
-			"at": _ring_point(origin, radius, i, 6) + Vector3.UP * radius * 0.35,
+			"at": _ring_point(target, radius, i, 6) + Vector3.UP * radius * 0.35,
 			"size": 0.9,
 			"grow": 0.5,
 			"life": 0.7,
@@ -208,16 +215,18 @@ static func _ward(ctx: Dictionary) -> Array:
 
 static func _sigil(ctx: Dictionary) -> Array:
 	var radius := _radius(ctx)
-	var target := _target(ctx)
+	var origin := _origin(ctx)
 	var beats: Array = [
 		_cast_tell(),
-		{"shape": "glyph", "at": "target", "size": 0.5, "grow": radius / 0.5,
+		# A placed rune lands where the cast happened, so its sigil is drawn on
+		# that same ground rather than on whatever body happened to arm the cast.
+		{"shape": "glyph", "at": "feet", "size": 0.5, "grow": radius / 0.5,
 				"spin": 180.0, "life": 0.4},
-		{"shape": "ring", "at": "target", "size": 0.6, "grow": radius / 0.6,
+		{"shape": "ring", "at": "feet", "size": 0.6, "grow": radius / 0.6,
 				"life": 0.4},
 	]
 	for i in 4:
-		beats.append({"shape": "shard", "at": _ring_point(target, radius, i, 4),
+		beats.append({"shape": "shard", "at": _ring_point(origin, radius, i, 4),
 				"size": 0.8, "grow": 0.6, "rise": 0.5, "life": 0.4,
 				"delay": 0.05 * float(i)})
 	return beats
@@ -321,15 +330,23 @@ static func _zeal(ctx: Dictionary) -> Array:
 
 static func _swiftness(ctx: Dictionary) -> Array:
 	var aim := _aim(ctx)
-	var body := _body(ctx)
+	var origin := _origin(ctx)
+	# Swiftness owns the teal cue (it also lights the teal body halo): a teal
+	# ground ring and ground speed lines, so it does not read as Zeal's gold.
+	var fast := Color(0.45, 0.95, 0.85)
 	var beats: Array = [
-		{"shape": "ring", "at": "feet", "size": 0.4, "grow": 4.0, "life": 0.3},
-		{"shape": "orb", "at": "feet", "size": 0.3, "grow": 2.0, "life": 0.3},
+		{"shape": "ring", "at": "feet", "size": 0.4, "grow": 4.0, "life": 0.3,
+				"tint": fast},
+		{"shape": "orb", "at": "feet", "size": 0.3, "grow": 2.0, "life": 0.3,
+				"tint": fast},
 	]
 	for i in 3:
-		# Trails shed behind the body, all pointing the way the caster runs.
-		beats.append({"shape": "streak", "at": body - aim * 0.35, "dir": aim,
-				"size": 1.2, "life": 0.18, "delay": 0.04 * float(i)})
+		# Trails shed behind the body, laid on the ground so the run reads
+		# without borrowing another overhead ring.
+		var side := Vector3(0.9 * float(i - 1), 0.0, 0.0)
+		beats.append({"shape": "streak", "at": origin - aim * 1.0 + side,
+				"dir": -aim, "size": 2.4, "life": 0.2, "delay": 0.04 * float(i),
+				"tint": fast, "alpha": 0.9})
 	return beats
 
 static func _warding_light(ctx: Dictionary) -> Array:
@@ -361,27 +378,34 @@ static func _hymn_of_renewal(ctx: Dictionary) -> Array:
 
 static func _sanctuary(ctx: Dictionary) -> Array:
 	var radius := _radius(ctx)
+	# Sanctuary is the cool warded circle, not Hymn's warm green wash: same
+	# dome vocabulary, but a blue-white shell and a rune big enough to read.
+	var cool := Color(0.62, 0.9, 1.0)
 	return [
 		{"shape": "ring", "at": "feet", "size": 0.6, "grow": radius / 0.6,
-				"life": 0.4},
+				"tint": cool, "alpha": 0.7, "life": 0.5},
 		# A rune turns under the caster; a glyph's size is its ring radius, so it
 		# stays a floor rune rather than growing into the dome's rim.
-		{"shape": "glyph", "at": "feet", "size": 1.4, "spin": 40.0, "life": 0.5},
-		{"shape": "dome", "at": "body", "size": radius, "alpha": 0.12, "life": 0.6},
+		{"shape": "glyph", "at": "feet", "size": 2.6, "spin": 55.0, "life": 0.6,
+				"tint": Color(0.92, 0.98, 1.0), "alpha": 0.95},
+		{"shape": "dome", "at": "body", "size": radius, "alpha": 0.26, "life": 0.6,
+				"tint": cool},
 	]
 
 static func _consecration(ctx: Dictionary) -> Array:
 	var radius := _radius(ctx)
-	var target := _target(ctx)
+	var origin := _origin(ctx)
 	var beats: Array = [
 		_cast_tell(),
-		{"shape": "glyph", "at": "target", "size": 0.5, "grow": radius / 0.5,
+		# Same rule as Sigil: the rune is placed at the cast's ground, so the
+		# glyph and its shards stand on that ground.
+		{"shape": "glyph", "at": "feet", "size": 0.5, "grow": radius / 0.5,
 				"spin": 180.0, "life": 0.45},
-		{"shape": "ring", "at": "target", "size": 0.6, "grow": radius / 0.6,
+		{"shape": "ring", "at": "feet", "size": 0.6, "grow": radius / 0.6,
 				"life": 0.4},
 	]
 	for i in 4:
-		beats.append({"shape": "shard", "at": _ring_point(target, radius, i, 4),
+		beats.append({"shape": "shard", "at": _ring_point(origin, radius, i, 4),
 				"size": 0.8, "grow": 0.6, "rise": 0.8, "life": 0.45,
 				"delay": 0.04 * float(i)})
 	return beats

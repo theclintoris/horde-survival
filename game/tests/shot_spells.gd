@@ -1,7 +1,8 @@
 extends SceneTree
 
 ## The visual gate: stages every shipped spell against one dummy body and saves
-## a pose still plus a peak-effort still for each. Needs a window.
+## a pose still plus a peak-effort still for each, and one extra still for the
+## falling-rock phase where a recipe has one. Needs a window.
 ##
 ##   godot --path game --script res://tests/shot_spells.gd
 ##
@@ -11,6 +12,10 @@ extends SceneTree
 ## retired the effect (SpellFx's duration is exactly that max), which would
 ## score zero; this samples the summed envelope instead and keeps the latest
 ## beat bright. Same beats, same cast, only the sampling moment differs.
+##
+## The cast carries `at = foe.position`, because an aimed cast in play resolves
+## on the point its emission names (`ability.gd:79-80`); staging at INF put the
+## zone and the recipe on the caster, which the sheet then judged.
 
 const OUT_DIR := "D:/Deepseek Workspaces/horde survival/builds/shots/spells"
 const ENEMY_SCENE := "res://combat/enemy.tscn"
@@ -89,31 +94,44 @@ func _probe() -> void:
 		}
 		var beats := SpellRecipes.build(id, ctx)
 		var peak := _peak_of(beats)
+		var rock := _rock_time(beats)
 		who.definition = ClassKit.definition_for(cls, id)
 		arena.kit_row = row
 		arena._push_ability_line()
-		var started := Time.get_ticks_msec()
-		arena.resolve_cast(player.position, foe.position, float(row.get("base", 10.0)))
+		var start_frame := Engine.get_physics_frames()
+		# An aimed cast resolves on the point it named, exactly as `ability.cast`
+		# emits it; INF would stage the payload and the picture on the caster.
+		var at := foe.position
+		arena.resolve_cast(player.position, foe.position,
+				float(row.get("base", 10.0)), 0, at)
 		var pose_path := "%s/%s_pose.png" % [OUT_DIR, id]
 		var peak_path := "%s/%s.png" % [OUT_DIR, id]
+		var rock_path := ""
 		var shot: Dictionary
 		# Whichever moment comes first is captured first; both are stills of the
 		# same cast and the pose window outlives any peak shorter than it.
 		if peak <= POSE_TIME:
-			await _wait_until(started, peak)
+			await _wait_until(start_frame, peak)
 			shot = await _capture(peak_path)
 			# A spell this short is already retired by the pose window, and the
 			# readback above costs more than the gap; replay the same cast so its
 			# pose still is the effect, not an empty stage.
 			arena.spell_fx.clear()
-			started = Time.get_ticks_msec()
-			arena.resolve_cast(player.position, foe.position, float(row.get("base", 10.0)))
-			await _wait_until(started, POSE_TIME)
+			start_frame = Engine.get_physics_frames()
+			arena.resolve_cast(player.position, foe.position,
+					float(row.get("base", 10.0)), 0, at)
+			await _wait_until(start_frame, POSE_TIME)
 			await _capture(pose_path)
 		else:
-			await _wait_until(started, POSE_TIME)
+			await _wait_until(start_frame, POSE_TIME)
 			await _capture(pose_path)
-			await _wait_until(started, peak)
+			# Meteor's signature rock is falling before the impact peak, so a
+			# peak still alone never shows it. One extra still at mid-fall.
+			if rock > POSE_TIME and rock < peak:
+				await _wait_until(start_frame, rock)
+				rock_path = "%s/%s_rock.png" % [OUT_DIR, id]
+				await _capture(rock_path)
+			await _wait_until(start_frame, peak)
 			shot = await _capture(peak_path)
 		var effects := int(shot.get("effects", 0))
 		var live := int(shot.get("live", 0))
@@ -121,12 +139,32 @@ func _probe() -> void:
 			ok += 1
 		else:
 			push_error("SPELLS %s drew nothing at peak %.2fs" % [id, peak])
-		print("SPELLS id=%s class=%s beats=%d effects=%d pose=%s peak=%s" % [
-				id, cls, beats.size(), effects, pose_path, peak_path])
+		var line := "SPELLS id=%s class=%s beats=%d effects=%d pose=%s" % [
+				id, cls, beats.size(), effects, pose_path]
+		if rock_path != "":
+			line += " rock=%s" % rock_path
+		line += " peak=%s" % peak_path
+		print(line)
 		arena.spell_fx.clear()
 	var missing_text := ",".join(missing) if not missing.is_empty() else "none"
 	print("SPELLS ok=%d skipped=%d missing=%s" % [ok, skipped, missing_text])
 	quit(0 if ok == 19 and skipped == 0 else 1)
+
+## The mid-fall moment of a `rock` beat, or -1 when the recipe has none. A
+## meteor's rock falls 22 m in the last 0.45 s; at the halfway point it is still
+## 11 m up, which the 18.5 m orthographic camera clips above the frame, so this
+## samples the last quarter of the fall where the rock is actually in shot.
+func _rock_time(beats: Array) -> float:
+	var best := -1.0
+	for beat in beats:
+		if not beat is Dictionary:
+			continue
+		if str(beat.get("shape", "")) != "rock":
+			continue
+		var delay: float = maxf(float(beat.get("delay", 0.0)), 0.0)
+		var life: float = maxf(float(beat.get("life", 0.35)), 0.0001)
+		best = maxf(best, delay + life * 0.75)
+	return best
 
 ## The recipe's brightest frame: sample the summed alpha envelope. This is the
 ## recipe's own data, not a constant; the last wave of a multi-wave spell is
@@ -160,10 +198,15 @@ func _peak_of(beats: Array) -> float:
 		t += SAMPLE_STEP
 	return clampf(best, 0.0, 1.8)
 
-func _wait_until(started: int, seconds: float) -> void:
-	var left := seconds * 1000.0 - float(Time.get_ticks_msec() - started)
-	if left > 0.0:
-		await create_timer(left / 1000.0).timeout
+## Waits until the simulation has advanced `seconds` past the cast. Wall-clock
+## timers drift here: saving a still blocks the main thread, so the effect's
+## age falls behind the wall clock and a long-delay peak lands early. Physics
+## frames are the clock SpellFx is actually ticked on, so count those instead.
+func _wait_until(start_frame: int, seconds: float) -> void:
+	var rate := maxi(Engine.physics_ticks_per_second, 1)
+	var target := start_frame + int(round(maxf(seconds, 0.0) * float(rate)))
+	while Engine.get_physics_frames() < target:
+		await physics_frame
 
 ## Saves the frame that was just drawn and reports what SpellFx had live in it.
 func _capture(path: String) -> Dictionary:
