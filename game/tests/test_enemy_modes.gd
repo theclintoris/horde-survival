@@ -3,6 +3,16 @@ extends TestCase
 ## The steering seam exists so a test can ask what a body would do this frame
 ## without a physics step, a tree, or a rig. Everything below drives it directly.
 
+## A standing target that records what a lunge does to it, so the charge can be
+## proven to deal damage without building a Wizard.
+class BiteCounter extends Node3D:
+	var hits := 0
+	var total := 0.0
+
+	func take_damage(amount: float, element: String = "") -> void:
+		hits += 1
+		total += amount
+
 func _body(kind: int, at: Vector3, slot: int) -> Enemy:
 	var enemy := Main.ENEMY_SCENE.instantiate() as Enemy
 	enemy.configure(kind)
@@ -182,3 +192,91 @@ func test_a_raider_never_gets_the_retreat_heading() -> void:
 	enemy._phase = Enemy.Phase.RECOVER
 	enemy._facing = Vector3(1.0, 0.0, 0.0)
 	assert_eq(enemy.pose_heading(), Vector3(1.0, 0.0, 0.0), "a raider keeps facing its target")
+
+func test_a_hound_closes_at_charger_speed_out_of_charge_range() -> void:
+	var enemy := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3(0.0, 0.0, 9.0), 0)
+	enemy.target = _target(Vector3.ZERO)
+	enemy._contact_cooldown = 0.0
+	enemy._charge_cd_left = 0.0
+	var velocity := _steer(enemy)
+	assert_almost_eq(velocity.length(), 5.4, 0.001, "a hound hunts faster than the player")
+	assert_almost_eq(enemy.move_speed(), 5.4, 0.001, "at the charger's speed")
+	var to_target := (enemy.target.position - enemy.position).normalized()
+	assert_almost_eq(velocity.normalized().dot(to_target), 1.0, 0.01, "straight at the target")
+	assert_eq(enemy._phase, Enemy.Phase.CLOSE, "out of range it only closes")
+
+func test_a_hound_winds_up_inside_charge_range() -> void:
+	var enemy := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3(0.0, 0.0, 5.0), 0)
+	enemy.target = _target(Vector3.ZERO)
+	var velocity := _steer(enemy)
+	assert_eq(velocity, Vector3.ZERO, "inside charge range a hound stops dead")
+	assert_eq(enemy._phase, Enemy.Phase.WINDUP, "and crouches")
+	assert_almost_eq(enemy._charge_left, enemy._charge_windup, 0.001, "for the whole wind-up")
+
+func test_a_wind_up_ends_in_a_lunge_along_the_locked_heading() -> void:
+	var enemy := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3(0.0, 0.0, 5.0), 0)
+	enemy.target = _target(Vector3.ZERO)
+	enemy._phase = Enemy.Phase.WINDUP
+	enemy._charge_left = 0.005
+	var velocity := _steer(enemy)
+	assert_eq(enemy._phase, Enemy.Phase.LUNGE, "the crouch becomes a lunge")
+	assert_almost_eq(velocity.length(), enemy._charge_speed, 0.001, "at the lunge speed")
+	var to_target := (enemy.target.position - enemy.position).normalized()
+	assert_almost_eq(velocity.normalized().dot(to_target), 1.0, 0.01, "along the way it was pointed")
+	assert_almost_eq(enemy._charge_dir.z, to_target.z, 0.001, "and the heading is locked at commit")
+
+func test_a_lunge_does_not_turn_when_the_target_moves() -> void:
+	var enemy := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3.ZERO, 0)
+	enemy.target = _target(Vector3(0.0, 0.0, -5.0))
+	enemy._phase = Enemy.Phase.LUNGE
+	enemy._charge_left = enemy._charge_time
+	enemy._charge_dir = Vector3(0.0, 0.0, -1.0)
+	enemy.target.position = Vector3(6.0, 0.0, -1.0)
+	var velocity := _steer(enemy)
+	assert_almost_eq(velocity.x, 0.0, 0.001, "no sideways correction toward the moved target")
+	assert_almost_eq(velocity.z, -enemy._charge_speed, 0.001, "still down the committed line")
+
+func test_a_lunge_in_reach_hits_once_and_skids() -> void:
+	var enemy := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3(0.0, 0.0, 0.7), 0)
+	var counter := BiteCounter.new()
+	counter.position = Vector3.ZERO
+	track(counter)
+	enemy.target = counter
+	enemy._phase = Enemy.Phase.LUNGE
+	enemy._charge_left = enemy._charge_time
+	enemy._charge_dir = Vector3(0.0, 0.0, -1.0)
+	enemy._contact_cooldown = 0.0
+	var offset := counter.position - enemy.position
+	assert_true(enemy._land_charge(offset), "the lunge lands")
+	assert_eq(counter.hits, 1, "exactly one hit")
+	assert_almost_eq(counter.total, enemy._damage * 1.5, 0.001, "for one and a half bites")
+	assert_eq(enemy._phase, Enemy.Phase.SKID, "and the hound skids past")
+	assert_true(not enemy._land_charge(offset), "the skid cannot land a second time")
+	assert_eq(counter.hits, 1, "so the second call deals nothing")
+
+func test_a_missed_lunge_skids_without_damage() -> void:
+	var enemy := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3(0.0, 0.0, 0.7), 0)
+	var counter := BiteCounter.new()
+	counter.position = Vector3(6.0, 0.0, 0.0)
+	track(counter)
+	enemy.target = counter
+	enemy._phase = Enemy.Phase.LUNGE
+	enemy._charge_left = enemy._charge_time
+	enemy._charge_dir = Vector3(0.0, 0.0, -1.0)
+	enemy._contact_cooldown = 0.0
+	assert_true(not enemy._land_charge(counter.position - enemy.position), "outside reach the lunge misses")
+	assert_eq(counter.hits, 0, "and deals nothing")
+	assert_eq(enemy._phase, Enemy.Phase.LUNGE, "the lunge runs to its end")
+	enemy._charge_left = 0.0
+	assert_eq(_steer(enemy), Vector3.ZERO, "the end of the lunge brakes")
+	assert_eq(enemy._phase, Enemy.Phase.SKID, "into a skid")
+	assert_eq(_steer(enemy), Vector3.ZERO, "and the skid does not chase")
+
+func test_the_charge_waits_out_the_bite_cooldown() -> void:
+	var enemy := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3(0.0, 0.0, 5.0), 0)
+	enemy.target = _target(Vector3.ZERO)
+	enemy._contact_cooldown = 0.3
+	var velocity := _steer(enemy)
+	assert_eq(enemy._phase, Enemy.Phase.CLOSE, "a body with a bite on cooldown keeps closing")
+	assert_almost_eq(velocity.length(), enemy.move_speed(), 0.001, "at the hunt speed")
+	assert_almost_eq(velocity.z, -5.4, 0.001, "and it is the chase, not a crouch")

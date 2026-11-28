@@ -6,8 +6,9 @@ signal died(position: Vector3)
 enum Archetype { BONE_RAIDER, BRAMBLE_HOUND, BRIAR_GUARD }
 
 ## A surrounder's place in its cycle: walk to the ring, wait on it, dart in,
-## fall back. A raider never leaves CLOSE.
-enum Phase { CLOSE, HOLD, DART, RECOVER }
+## fall back. A raider never leaves CLOSE. A charger adds the crouch (WINDUP),
+## the committed run (LUNGE) and the overshoot (SKID).
+enum Phase { CLOSE, HOLD, DART, RECOVER, WINDUP, LUNGE, SKID }
 
 const BASE_HEALTH := 30.0
 const FOLLOW_THROUGH := 0.26
@@ -31,6 +32,11 @@ const STATUS_COLORS := {
 var archetype: int = Archetype.BONE_RAIDER
 var base_health := BASE_HEALTH
 var max_health := BASE_HEALTH
+## The share of its walk this body keeps while a ground field holds it: 1.0 is
+## untouched. `SpellZones` writes the strongest overlapping field's cut here on
+## every tick, so the value is always a plain product of the walk — nothing
+## accumulates and a body that leaves is back at 1.0 on the next tick.
+var speed_scale := 1.0
 var rig: ActorVisual
 var _facing := Vector3.BACK
 var _move_speed := 3.15
@@ -45,6 +51,20 @@ var _stalk := 0.0
 var _retreat_scale := 1.0
 var _phase := Phase.CLOSE
 var _stalk_left := 0.0
+## The charge a hound owns: the range that starts it, the crouch, the sprint,
+## the damage multiple, the skid it owes afterwards and the wait before the next.
+var _charges := false
+var _charge_range := 0.0
+var _charge_windup := 0.0
+var _charge_time := 0.0
+var _charge_speed := 0.0
+var _charge_scale := 1.0
+var _skid_time := 0.0
+var _charge_cd := 0.0
+var _charge_left := 0.0
+var _charge_cd_left := 0.0
+var _skid_left := 0.0
+var _charge_dir := Vector3.ZERO
 ## The bearing this body takes around its target, in radians.
 var slot_angle := 0.0
 var _attack_elapsed := -1.0
@@ -122,20 +142,41 @@ func set_slot(ordinal: int) -> void:
 
 func configure(kind: int) -> void:
 	archetype = kind
+	# Only the hound owns a charge. Clearing it up front keeps every other row
+	# (and a body reconfigured in place) from inheriting one.
+	_charges = false
+	_charge_range = 0.0
+	_charge_windup = 0.0
+	_charge_time = 0.0
+	_charge_speed = 0.0
+	_charge_scale = 1.0
+	_skid_time = 0.0
+	_charge_cd = 0.0
+	_charge_left = 0.0
+	_charge_cd_left = 0.0
+	_skid_left = 0.0
+	_charge_dir = Vector3.ZERO
 	match archetype:
 		Archetype.BRAMBLE_HOUND:
 			family = "beast"
 			base_health = 21.0
-			_move_speed = 4.05
+			# The hound no longer owns a place on the ring: it hunts the target
+			# at charger speed and commits to a lunge from just outside its bite.
+			_move_speed = 5.4
 			_damage = 5.5
 			_strike_offset = 0.68
 			_strike_radius = 0.42
 			_windup = 0.25
 			_cooldown = 0.64
-			_surrounds = true
-			_standoff = 4.5
-			_stalk = 0.25
-			_retreat_scale = 1.0
+			_surrounds = false
+			_charges = true
+			_charge_range = 5.5
+			_charge_windup = 0.35
+			_charge_time = 0.6
+			_charge_speed = 11.0
+			_charge_scale = 1.5
+			_skid_time = 0.5
+			_charge_cd = 1.2
 		Archetype.BRIAR_GUARD:
 			family = "construct"
 			base_health = 53.0
@@ -170,6 +211,13 @@ func make_boss(boss_name: String, multiplier: float, element: String) -> void:
 
 func move_speed() -> float:
 	return _move_speed
+
+## The speed this body actually walks at: its own walk scaled by whatever ground
+## field is holding it. Movement reads this rather than `_move_speed`, so a field
+## that writes `speed_scale` costs the horde ground without any emitter knowing
+## how a body moves.
+func effective_speed() -> float:
+	return _move_speed * speed_scale
 
 ## The meadow is flat, so a body belongs at y = 0. `move_and_slide` resolves
 ## overlap between packed capsules by pushing one out along an arbitrary normal;
@@ -208,7 +256,7 @@ func _physics_process(delta: float) -> void:
 	if health <= 0.0:
 		_die()
 		return
-	var speed := _move_speed
+	var speed := effective_speed()
 	var attack_rate := 1.0
 	if _effects.has("chilled"):
 		var chill: Dictionary = _effects["chilled"][0]
@@ -231,8 +279,20 @@ func _pursue(step: float, speed: float, attack_rate: float) -> void:
 	_contact_cooldown = maxf(0.0, _contact_cooldown - step * attack_rate)
 	if not offset.is_zero_approx():
 		_facing = offset.normalized()
+	# The lunge is committed: the body keeps the heading it locked at the end of
+	# the wind-up even when the target steps aside, and the hit is tested along
+	# that same line rather than against wherever the target is now.
+	if _phase == Phase.LUNGE and not _charge_dir.is_zero_approx():
+		_facing = _charge_dir
+	if _land_charge(offset):
+		velocity = Vector3.ZERO
+		return
 	var desired := steer_velocity(offset, step, speed)
 	if desired == Vector3.ZERO and _contact_cooldown == 0.0 and strike_reaches(offset, _facing):
+		# A target that walks into the crouch is bitten, not lunged at: the bite
+		# wins inside its reach, so the wind-up is cancelled and reset.
+		if _phase == Phase.WINDUP:
+			_phase = Phase.CLOSE
 		_attack_elapsed = 0.0
 	if desired == Vector3.ZERO or _attack_elapsed >= 0.0:
 		velocity = Vector3.ZERO
@@ -265,6 +325,10 @@ func steer_velocity(offset: Vector3, step: float, speed: float) -> Vector3:
 	if offset.is_zero_approx():
 		return Vector3.ZERO
 	var to_target := offset.normalized()
+	# A charging hound answers to the charge state machine instead of the ring.
+	# A boss keeps the plain direct chase: its fight is not a hound's fight.
+	if _charges and not is_boss:
+		return _charge_velocity(offset, step, speed)
 	if not _surrounds or is_boss:
 		if strike_reaches(offset, to_target):
 			return Vector3.ZERO
@@ -274,6 +338,68 @@ func steer_velocity(offset: Vector3, step: float, speed: float) -> Vector3:
 	if strike_reaches(offset, to_target):
 		return Vector3.ZERO
 	return _ring_velocity(offset, step, speed)
+
+## The charge cycle, driven instead of the ring. Out of range the hound hunts at
+## charger speed; inside it crouches (WINDUP), commits to a straight line (LUNGE)
+## and then skids past (SKID) whether or not the lunge connected. The heading is
+## locked when the crouch ends, so the target has to move during the wind-up.
+## The bite still wins inside its own reach: a body that is allowed to bite never
+## charges.
+func _charge_velocity(offset: Vector3, step: float, speed: float) -> Vector3:
+	_charge_cd_left = maxf(0.0, _charge_cd_left - step)
+	var to_target := offset.normalized()
+	# The bite wins inside its own reach, so a body that is allowed to bite never
+	# starts a charge. Only when standing (or crouching) though: a lunge or a
+	# skid runs to its end, and its clocks must keep ticking even beside a target.
+	if _phase != Phase.LUNGE and _phase != Phase.SKID and _contact_cooldown == 0.0 and strike_reaches(offset, to_target):
+		return Vector3.ZERO
+	match _phase:
+		Phase.WINDUP:
+			_charge_left -= step
+			if _charge_left <= 0.0:
+				_charge_dir = to_target
+				_charge_left = _charge_time
+				_charge_cd_left = _charge_cd
+				_phase = Phase.LUNGE
+				# The commit frame already moves: the lunge starts on the frame
+				# the crouch ends, so a 0.35 s wind-up is not followed by a stall.
+				return _charge_dir * _charge_speed
+			return Vector3.ZERO
+		Phase.LUNGE:
+			_charge_left -= step
+			if _charge_left <= 0.0:
+				_enter_skid()
+				return Vector3.ZERO
+			return _charge_dir * _charge_speed
+		Phase.SKID:
+			_skid_left -= step
+			if _skid_left <= 0.0:
+				_phase = Phase.CLOSE
+			return Vector3.ZERO
+		_:
+			if _contact_cooldown == 0.0 and _charge_cd_left == 0.0 and offset.length() <= _charge_range:
+				_phase = Phase.WINDUP
+				_charge_left = _charge_windup
+				return Vector3.ZERO
+			return to_target * speed
+
+## A lunge lands only when the target is inside the bite measured along the
+## locked heading, never where the target has moved to. The contact cooldown
+## keeps one pass to one hit; landing or missing, the pass ends in the skid.
+func _land_charge(offset: Vector3) -> bool:
+	if not _charges or _phase != Phase.LUNGE or _contact_cooldown > 0.0:
+		return false
+	if not is_instance_valid(target) or not strike_reaches(offset, _charge_dir):
+		return false
+	if target.has_method("take_damage"):
+		target.take_damage(_damage * _charge_scale)
+	_contact_cooldown = _cooldown
+	_enter_skid()
+	return true
+
+func _enter_skid() -> void:
+	_phase = Phase.SKID
+	_skid_left = _skid_time
 
 ## Where this body would stand to be on its ring: its bearing, its standoff,
 ## measured from whatever target it currently pursues.
@@ -324,6 +450,10 @@ func _update_pose(delta: float) -> void:
 	if rig == null:
 		return
 	var motion := -1.0
+	# The crouch is a pose of its own: it deepens over the wind-up exactly the
+	# way a bite's wind-up does, then snaps into the run.
+	if _charges and _phase == Phase.WINDUP and _charge_windup > 0.0:
+		motion = 0.5 * (1.0 - _charge_left / _charge_windup)
 	if _attack_elapsed >= 0.0:
 		if _attack_elapsed < _windup:
 			motion = 0.5 * _attack_elapsed / _windup
@@ -354,6 +484,12 @@ func pose_heading() -> Vector3:
 
 func _update_strike_marker() -> void:
 	var telegraphing := _attack_elapsed >= 0.0 and _attack_elapsed < _windup
+	var urgency := _attack_elapsed / _windup
+	# A crouching hound telegraphs the lunge with the same marker: it fills over
+	# the wind-up, so the player reads when to sidestep.
+	if not telegraphing and _charges and _phase == Phase.WINDUP:
+		telegraphing = true
+		urgency = 1.0 - _charge_left / _charge_windup if _charge_windup > 0.0 else 1.0
 	if not telegraphing:
 		if _attack_marker != null:
 			_attack_marker.hide()
@@ -371,7 +507,7 @@ func _update_strike_marker() -> void:
 		_attack_marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(_attack_marker)
 	_attack_marker.position = _facing * _strike_offset + Vector3.UP * 0.036
-	_attack_marker.set_instance_shader_parameter("urgency", _attack_elapsed / _windup)
+	_attack_marker.set_instance_shader_parameter("urgency", urgency)
 	_attack_marker.show()
 
 func take_damage(amount: float, element: String = "") -> void:

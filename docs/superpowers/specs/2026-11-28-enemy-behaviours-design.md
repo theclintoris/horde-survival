@@ -14,9 +14,11 @@ ceiling to **240** alive at a time.
 
 - `BONE_RAIDER` (skeleton) keeps exactly today's behaviour: walk straight at the
   nearest standing player, wind up, swing, repeat.
-- `BRAMBLE_HOUND` and `BRIAR_GUARD` take up a bearing around their target, hold
-  outside melee range, then dart in to strike and fall back — so they appear as
-  distinct silhouettes at distinct distances and different angles.
+- `BRIAR_GUARD` takes up a bearing around its target, holds outside melee
+  range, then darts in to strike and falls back — so guards appear as distinct
+  silhouettes at distinct distances and different angles. `BRAMBLE_HOUND` no
+  longer rings: it hunts at 5.4 m/s and commits to a charge (see the
+  hound-charge design).
 - The field holds 240 bodies instead of 300.
 
 ## Non-goals
@@ -58,8 +60,11 @@ ceiling to **240** alive at a time.
 | Archetype | Mode | Standoff | Stalk | Retreat |
 |---|---|---|---|---|
 | `BONE_RAIDER` | chase (unchanged) | — | — | — |
-| `BRAMBLE_HOUND` | surround | 4.5 m | 0.25 s | 1.0× speed |
+| `BRAMBLE_HOUND` | hunt at 5.4 m/s, charge | — | — | — |
 | `BRIAR_GUARD` | surround | 5.0 m | 0.60 s | 0.70× speed |
+
+`BRIAR_GUARD` is now the only surrounder: the hound owns a charge instead of a
+place on the ring (see `2026-11-28-hound-charge-design.md`).
 
 A boss (`is_boss`) always chases. Elites keep their archetype's mode.
 
@@ -93,7 +98,7 @@ The attack timer, wind-up, follow-through, status handling and death are
 untouched; only the movement decision before a strike changes. `_facing` always
 points at the target, because the strike test and the wind-up marker are built
 from it. The heading the rig is drawn with is separate: it follows the movement
-direction while retreating and the target otherwise, so a withdrawing hound
+direction while retreating and the target otherwise, so a withdrawing guard
 faces where it is going and a stalking one faces you.
 
 ### Cap

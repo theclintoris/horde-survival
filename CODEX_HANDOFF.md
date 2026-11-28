@@ -13,9 +13,11 @@ this file is "where the work is right now and what to do next".
   standing still while the horde dies around him.
 - **The field holds 240 bodies**: `Spawner.alive_cap` defaults to `DEFAULT_CAP` (240); `NO_CAP` (-1)
   still removes the ceiling and 0 still means "no spawning". The spawner hands each body its own
-  bearing around the player, so a batch forms a ring instead of queueing in one lane. A benchmark of
-  the real arena measured 1350 / 878 / 325 / 188 / 33.5 fps at 60 / 120 / 240 / 300 / 400 bodies on
-  the RTX 4070, so 240 leaves roughly five times the headroom the 60 Hz floor needs.
+  bearing around the player, so guards form a ring instead of queueing in one lane; hounds ignore
+  the ring and hunt, committing to a telegraphed lunge (`game/combat/enemy.gd` `_charge_velocity`).
+  A benchmark of the real arena measured 1350 / 878 / 325 / 188 / 33.5 fps at 60 / 120 / 240 / 300
+  / 400 bodies on the RTX 4070 (measured with plain raiders, which all chase), so 240 leaves
+  roughly five times the headroom the 60 Hz floor needs.
 - **A co-op guest sees its own build**: the host mirrors the guest member's rows over a reliable
   `build` frame on every landed card and on join, so the guest's spell bar, levels and imbue
   finally move on its own screen (`game/net/coop_guest.gd` `on_build`, `game/scenes/main.gd`
@@ -50,7 +52,7 @@ this file is "where the work is right now and what to do next".
 ## Run it
 - Godot **4.7.2** standard build at `D:\GameDev\bin\godot.cmd`.
 - Suite: `D:\GameDev\bin\godot.cmd --headless --path game --script res://tests/run_all.gd`
-  → **`TESTS 751 passed 0 failed`**, and the process exits 0 with no leak warnings. Three
+  → **`TESTS 772 passed 0 failed`**, and the process exits 0 with no leak warnings. Three
   log lines is normal. Nodes a test builds by hand go through `TestCase.track(...)` so the
   runner can free them (`game/tests/test_case.gd` `cleanup`), and the audio director skips
   playback under the headless Dummy driver, which never releases a started stream.
