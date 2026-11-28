@@ -31,6 +31,41 @@ static func row(class_id: String, ability_id: String) -> Dictionary:
 			return entry
 	return {}
 
+## Every shipped kit, indexed by ability id.
+##
+## The help panel knows a spell only by the id its build holds, not by the class
+## that teaches it, so it needs this one cross-class lookup. Ids are unique
+## across the shipped kits today; a collision keeps the first class's row, which
+## is a name to change rather than a lookup to make clever.
+static var _kit_index: Dictionary = {}
+
+static func any_row(ability_id: String) -> Dictionary:
+	return _kit_rows().get(ability_id, {})
+
+static func any_definition(ability_id: String) -> AbilityDef:
+	var entry := any_row(ability_id)
+	if entry.is_empty():
+		return null
+	return _def_from_row(entry)
+
+static func _kit_rows() -> Dictionary:
+	if not _kit_index.is_empty():
+		return _kit_index
+	var parsed: Variant = JSON.parse_string(
+			FileAccess.get_file_as_string("res://classes/classes.json"))
+	if not parsed is Array:
+		return _kit_index
+	for entry in parsed:
+		if not entry is Dictionary:
+			continue
+		for row in rows_for(str((entry as Dictionary).get("id", ""))):
+			if not row is Dictionary:
+				continue
+			var id := str((row as Dictionary).get("id", ""))
+			if id != "" and not _kit_index.has(id):
+				_kit_index[id] = row
+	return _kit_index
+
 static func _def_from_row(row: Dictionary) -> AbilityDef:
 	var def := AbilityDef.new()
 	def.id = str(row.get("id", "arcane_bolt"))

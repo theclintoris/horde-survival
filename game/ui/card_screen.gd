@@ -13,6 +13,9 @@ const LOCK_LABEL := "Lock in spells"
 
 var model: CardScreenModel = null
 var hovered_index := -1
+## The `?` box, mounted on the first bind. Its button rides the top-right corner
+## so a player choosing a card can check what a spell already does.
+var spell_help: SpellHelp = null
 
 func bind(new_model: CardScreenModel) -> void:
 	# Guard the rebind: connecting `_close` to the same signal twice logs
@@ -27,6 +30,19 @@ func bind(new_model: CardScreenModel) -> void:
 	_connect_actions()
 	_build_offers()
 	refresh_actions()
+	refresh_help()
+
+## Mounts the `?` box once and points it at the offers' own build context.
+func _ensure_help() -> SpellHelp:
+	if is_instance_valid(spell_help):
+		return spell_help
+	spell_help = SpellHelp.mount(self)
+	return spell_help
+
+func refresh_help() -> void:
+	if model == null:
+		return
+	_ensure_help().show_context(model.state)
 
 ## True only while the build can still change shape: every slot held and the
 ## run not yet locked in. Reads the screen's own state, so a rebind keeps it
@@ -82,6 +98,8 @@ func bind_scrolls(rows: Array, on_pick: Callable) -> void:
 	# so CardText.face would print `+0%` and the card model's auto-pick would
 	# emit an empty pick. The screen's shell is reused without a model, which
 	# also leaves `_process` and `_update_countdown` with nothing to tick.
+	if is_instance_valid(spell_help):
+		spell_help.set_available(false)
 	var actions: Control = get_node("Actions")
 	actions.hide()
 	var countdown: Control = get_node("Countdown")
