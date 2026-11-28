@@ -1,14 +1,28 @@
-# Horde Survival — handoff (3b61882)
+# Horde Survival — handoff (c346347)
 
 Present-tense status for anyone picking this up cold. Design history lives in `HANDOFF.md`;
 this file is "where the work is right now and what to do next".
 
+## Since this milestone
+- The game boots to a **title screen** (`game/scenes/title.tscn`): Play solo, Co-op, Options,
+  Quit. Options hold window mode, music/sound volume, damage numbers and reset progress
+  (`game/core/settings.gd`, autoload `Settings`, saved to `user://settings.json`).
+- **Co-op over a forwarded port** is implemented (host-authoritative 20 Hz snapshots, party of
+  two, revives, three deaths each). It is proven in a two-process harness but **not yet run by
+  the owner** — see `PLAYTEST.md`.
+- **Sound is synthesised in the repo**: `tools/audio/build_audio.py` writes 29 WAV cues and a
+  2:24 looping ambient bed; `game/audio/audio.gd` (autoload `Audio`) plays them on the Music
+  and SFX buses. Esc in a run asks before leaving and lands back on the title.
+- The HUD shows the equipped spells with a re-arm meter, and floats damage numbers for hits
+  dealt and taken (local player only).
+
 ## Run it
 - Godot **4.7.2** standard build at `D:\GameDev\bin\godot.cmd`.
 - Suite: `D:\GameDev\bin\godot.cmd --headless --path game --script res://tests/run_all.gd`
-  → **`TESTS 267 passed 0 failed`**. Three log lines is normal.
-- Boot probe: `... --script res://tests/boot_check.gd` → `BOOT OK hero_select=true
-  shop_tab_absent=true player=true ability=true spawner=true hud=true gems=true`.
+  → **`TESTS 518 passed 0 failed`**. Three log lines is normal.
+- Boot probe: `... --script res://tests/boot_check.gd` → `BOOT OK title=... solo=true coop=true
+  options=true quit=true` then `BOOT OK run hero_select=true player=true ability=true
+  spawner=true hud=true gems=true`.
 - Play: `D:\GameDev\bin\godot.cmd --path game`, or the exported build.
 - Export: `godot.cmd --headless --path game --export-release "Windows Desktop" <ABSOLUTE path>`.
   The preset's relative `export_path` resolves from `game/`, so a relative path fails with

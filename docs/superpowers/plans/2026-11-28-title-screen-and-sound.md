@@ -157,3 +157,20 @@
 - [ ] Step 3: Update README/handoff (title screen, autoloads, audio script, `PLAYTEST.md` listening checklist), add a results row.
 - [ ] Step 4: Full suite; export `builds/windows/HordeSurvival.exe`.
 - [ ] Step 5: Commit `docs: record the title screen and the sound`.
+
+
+## Status: COMPLETE (2026-11-28)
+
+Landed on `main`, suite 502 -> 516 -> 518 (`TESTS 518 passed 0 failed`) at `c346347`.
+
+- Task 1 settings store - `306ca8e`
+- Task 2 title scene + routing - `2e19468`
+- Task 3 leaving a run - `e540863`
+- Task 4 options tests (window mode, reset arming) - `c346347`
+- Task 5 buses + audio director - `9a226c5`
+- Task 6 generator + 29 cues + the bed - `9a226c5`
+- Tasks 7-8 run sounds (cast, hit/crit, hurt, gem, level-up, pick, ends, boss) - `6c7e81c`
+- Task 9 boot check rewrite + docs + build - `c346347`
+
+Deferred on purpose: an ability id without its own file is silent (no emitter-family fallback
+yet), the bed has no combat layer, and the loop seam is judged by ear only.

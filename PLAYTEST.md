@@ -7,7 +7,7 @@ and filled in the observations.
 ## 2026-11-28 — Task 11: connect the two windows into one run
 
 **Status: not yet run by the owner.** The automated suite passes
-(`TESTS 439 passed 0 failed`), but nothing below has been observed in two real
+(`TESTS 518 passed 0 failed`), but nothing below has been observed in two real
 windows. Do not mark this entry passed until the checklist has answers.
 
 ### Launch
@@ -19,12 +19,14 @@ From the repo root, in PowerShell, open two windows:
 & "D:\GameDev\bin\godot.cmd" --path game          # window 2 = guest
 ```
 
-Two windows on one machine is the supported test: the guest's **Host address**
-is prefilled with `127.0.0.1`, so no router, code or second machine is needed.
+Both windows open on the title screen. Two windows on one machine is the
+supported test: the guest's **Host address** is prefilled with `127.0.0.1`, so no
+router, code or second machine is needed.
 
 ### Host
 
-1. Window 1: pick a hero row (it highlights), then press **Host**.
+1. Window 1: press **Co-op** on the title, pick a hero row (it highlights), then
+   press **Host**.
 2. Leave the guest until it has joined, then press **Start run**.
 3. If the router accepted UPnP, the lobby also shows a room code
    (`ABCDE-12345`) and **Copy code**. If it refused, the lobby shows the manual
@@ -33,7 +35,7 @@ is prefilled with `127.0.0.1`, so no router, code or second machine is needed.
 
 ### Guest
 
-1. Window 2: pick a hero row, then press **Join**.
+1. Window 2: press **Co-op** on the title, pick a hero row, then press **Join**.
 2. Leave **Host address** at `127.0.0.1` (same machine) or type the host's LAN
    address, then press **Join**.
 3. For a friend on another network: clear **Host address**, paste the host's
@@ -41,6 +43,9 @@ is prefilled with `127.0.0.1`, so no router, code or second machine is needed.
 
 A join that nobody answers reports a failure in the lobby instead of opening a
 run over a host that never replied.
+
+Pressing **Esc** during a run asks before leaving; confirming takes that window
+back to the title. Closing the game outright is not required to stop testing.
 
 ### Checklist for the first run
 
@@ -60,12 +65,14 @@ run over a host that never replied.
 - [ ] A downed partner shows the revive bar on the host; standing next to the
       downed body for 5 s revives it at half health.
 - [ ] The guest's third death hides its body, and it stops being offered cards.
-- [ ] Closing the host's window sends the guest back to the hero select with
-      nothing left to resume.
+- [ ] Closing the host's window sends the guest back to the title with nothing
+      left to resume.
 - [ ] Closing the guest's window removes its body on the host without adding a
       death, and the host can finish the run alone.
 - [ ] (If UPnP refused) the lobby text names UDP 7777 and the host can still
       start and play alone.
+- [ ] The ambient bed keeps playing across the title, the lobby and the run; a
+      card screen ducks it rather than cutting it.
 
 Record the answers in this entry. Any item that fails needs its own defect note.
 
@@ -81,3 +88,5 @@ These are visible in the code that ships with this entry, not test results:
 - The hero screen selects first: solo play is the **Play solo** button.
 - A guest who drops and rejoins keeps its death count, so a rejoin after three
   deaths is one down away from being out again.
+- Sound is synthesised in the repo (`tools/audio/build_audio.py`); the bed's
+  loop seam is a blend, so a listening pass is the only way to judge it.

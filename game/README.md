@@ -19,7 +19,13 @@ To play directly from the Godot project, run:
 D:\GameDev\bin\godot.cmd --path "D:\Deepseek Workspaces\horde survival\game"
 ```
 
-Move with WASD, the arrow keys, or the left stick. Select cards with the mouse or focus a card and confirm. A draft auto-picks after 30 seconds. Select **Play again** after the run ends to restart.
+The game opens on the title screen: **Play solo**, **Co-op**, **Options** and **Quit**. Options
+hold window mode, music and sound volume, damage numbers, reset progress and quit. Co-op opens
+the hero screen with **Host** and **Join**; the lobby carries the room code or the typed address.
+
+Move with WASD, the arrow keys, or the left stick. Select cards with the mouse or focus a card
+and confirm. A draft auto-picks after 20 seconds. Select **Play again** after the run ends to
+restart, or press **Esc** in a run to leave (it asks first) and land back on the title.
 
 In a debug build, **F6** cycles through the eight imbues for quick playtesting.
 
@@ -41,11 +47,23 @@ error after the first assertion still aborts the body silently.
 
 ## Boot check
 
-The boot probe loads the configured main scene, waits for the run to start, and verifies the wizard, ability, spawner and HUD. It prints `BOOT OK player=true ability=true spawner=true hud=true` on success.
+The boot probe loads the configured main scene (the title), checks the four ways in, then boots
+`arena.tscn`, chooses a hero and verifies the player, ability, spawner, HUD and gems. It prints
+`BOOT OK title=...` then `BOOT OK run ...` on success.
 
 ```
 D:\GameDev\bin\godot.cmd --headless --path game --script res://tests/boot_check.gd
 ```
+
+## Audio
+
+Sounds are synthesised in the repo, not shipped from a pack: `tools/audio/build_audio.py`
+(numpy + `D:\GameDev\bin\ffmpeg.cmd`) writes `game/audio/sfx/*.wav` (one per ability id plus the
+shared hit/crit/gem/level-up/end/boss/UI cues) and `game/audio/music/ambient_bed.ogg` (a 2:24
+looping bed whose seam is a crossfade). Rebuild a single side with `--sfx-only` / `--music-only`
+and list the ids with `--check`. `game/audio/audio.gd` (autoload `Audio`) owns the Music and SFX
+bus volumes, a 12-player cue pool and the ambient stream; `game/core/settings.gd` (autoload
+`Settings`) persists the sliders to `user://settings.json`.
 
 ## Two-process smoke test (networking)
 
