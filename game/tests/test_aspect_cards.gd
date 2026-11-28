@@ -11,11 +11,14 @@ func _rng(seed_value := 7) -> RandomNumberGenerator:
 	rng.seed = seed_value
 	return rng
 
-func _pool() -> Array:
+func _pool_for(class_id := "wizard") -> Array:
 	var ids: Array = []
-	for row in ClassKit.rows_for("wizard"):
+	for row in ClassKit.rows_for(class_id):
 		ids.append(str(row["id"]))
 	return ids
+
+func _pool() -> Array:
+	return _pool_for("wizard")
 
 func _state(ids: Array = ["arcane_bolt"]) -> Dictionary:
 	var held: Array = []
@@ -106,6 +109,95 @@ func test_a_finalised_build_is_never_offered_a_new_spell() -> void:
 	for seed_value in range(0, 80):
 		for card in _cards(state, seed_value):
 			assert_true(not ["learn", "replace"].has(str(card.get("kind", ""))), "no new spell after finalising")
+
+func test_two_banished_stats_still_fill_the_screen() -> void:
+	# Four stat candidates remain after two banishes, so the screen still pads
+	# to four with two spell cards and two distinct stats.
+	var banished := ["stat_Damage", "stat_Max HP"]
+	for seed_value in range(0, 20):
+		var cards := _cards(_state(), seed_value, banished)
+		assert_eq(cards.size(), 4, "four cards remain")
+		var spells := 0
+		var stats := 0
+		for card in cards:
+			assert_true(not banished.has(str(card.get("id", ""))), "banished stays out")
+			if SPELL_KINDS.has(str(card.get("kind", ""))):
+				spells += 1
+			else:
+				stats += 1
+		assert_eq(spells, 2, "two spell cards")
+		assert_eq(stats, 2, "two distinct stat cards")
+
+func test_a_banished_out_stat_pool_shrinks_the_screen() -> void:
+	# All six stats banned: the screen shrinks to the spell cards rather than
+	# duplicating one or resurrecting a banished id.
+	var all_stats := [
+		"stat_Damage", "stat_Cast Speed", "stat_Critical Damage",
+		"stat_Critical Chance", "stat_Max HP", "stat_Move Speed",
+	]
+	for seed_value in range(0, 20):
+		var cards := _cards(_state(), seed_value, all_stats)
+		assert_eq(cards.size(), 2, "two spell cards and no stat padding")
+		var ids := {}
+		for card in cards:
+			assert_true(SPELL_KINDS.has(str(card.get("kind", ""))), "only spell cards remain")
+			ids[str(card.get("id", ""))] = true
+		assert_eq(ids.size(), 2, "two distinct cards")
+
+func test_at_ten_the_screen_is_one_imbue_and_three_stats() -> void:
+	var build := BuildState.new()
+	build.add_ranks("arcane_bolt", Aspects.STRENGTH, 9)
+	assert_eq(build.ability_level, 10, "the imbue unlocks at ten")
+	var seen := false
+	for seed_value in range(0, 20):
+		var cards := CardDeck.level_up(build.as_context(), _rng(seed_value), ["hit"], _pool(), "wizard")
+		assert_eq(cards.size(), 4, "four cards")
+		var imbues := 0
+		var stats := 0
+		var ids := {}
+		for card in cards:
+			var id := str(card.get("id", ""))
+			assert_true(not ids.has(id), "distinct ids")
+			ids[id] = true
+			match str(card.get("kind", "")):
+				"imbue":
+					imbues += 1
+					seen = true
+					assert_eq(id, "imbue_" + str(card.get("element", "")).to_lower(), "the elemental id")
+				"stat":
+					stats += 1
+		assert_eq(imbues, 1, "exactly one imbue")
+		assert_eq(stats, 3, "three distinct stats")
+	assert_true(seen, "an imbue screen turns up")
+
+func test_a_banished_imbue_element_is_never_offered() -> void:
+	var build := BuildState.new()
+	build.add_ranks("arcane_bolt", Aspects.STRENGTH, 9)
+	var saw_other := false
+	for seed_value in range(0, 40):
+		var cards := CardDeck.level_up(build.as_context(), _rng(seed_value), ["hit"], _pool(), "wizard", ["imbue_fire"])
+		assert_eq(cards.size(), 4, "still four cards")
+		for card in cards:
+			assert_true(str(card.get("id", "")) != "imbue_fire", "the banished element stays out")
+			if str(card.get("kind", "")) == "imbue":
+				saw_other = true
+	assert_true(saw_other, "another element still imbues")
+
+func test_a_heal_row_names_heal_not_base() -> void:
+	var found: Dictionary = {}
+	for seed_value in range(0, 80):
+		for card in CardDeck.level_up(_state(["mend"]), _rng(seed_value), ["hit"], _pool_for("cleric"), "cleric"):
+			if str(card.get("kind", "")) == "aspect" and str(card.get("ability_id", "")) == "mend" \
+					and str(card.get("aspect", "")) == Aspects.STRENGTH:
+				found = card
+				break
+		if not found.is_empty():
+			break
+	assert_true(not found.is_empty(), "a Mend Strength aspect turns up")
+	var ranks := int(found["ranks"])
+	assert_eq(str(found["field"]), "heal", "a heal row's field is heal, not base")
+	assert_almost_eq(float(found["before"]), 30.0, 0.001, "Mend's authored heal")
+	assert_almost_eq(float(found["after"]), 30.0 * (1.0 + 0.08 * float(ranks)), 0.001, "grows with Strength")
 
 func test_a_learn_only_arrives_with_room_and_once_a_screen() -> void:
 	var state := _state()

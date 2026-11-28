@@ -153,9 +153,11 @@ static func _aspect_card(held: Array, class_id: String, luck: int, rng: RandomNu
 static func _aspect_values(row: Dictionary, aspect: String, before_rank: int, after_rank: int) -> Dictionary:
 	if aspect == Aspects.STRENGTH:
 		var amount := float(row.get("base", 0.0))
+		var field := "base"
 		if amount <= 0.0:
 			amount = float(row.get("base_heal", 0.0))
-		return {"field": "base", "before": amount * _growth(aspect, before_rank), "after": amount * _growth(aspect, after_rank)}
+			field = "heal"
+		return {"field": field, "before": amount * _growth(aspect, before_rank), "after": amount * _growth(aspect, after_rank)}
 	if aspect == Aspects.SPEED:
 		var cooldown := float(row.get("cooldown", 0.0))
 		var step := 1.0 - Aspects.per_rank(Aspects.SPEED)
@@ -193,6 +195,8 @@ static func _fill_stats(cards: Array[Dictionary], used: Dictionary, banned: Dict
 				continue
 			candidates.append(str(stat))
 		if candidates.is_empty():
+			# A banished-out category shrinks the screen rather than duplicating
+			# a card or resurrecting a banished one.
 			return
 		var stat: String = str(candidates[rng.randi_range(0, candidates.size() - 1)])
 		var id := "stat_" + stat
