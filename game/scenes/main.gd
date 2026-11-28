@@ -1002,6 +1002,25 @@ func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target
 					continue
 				CombatWiring.resolve_hit(foe, damage, _imbue_of(member), "hit",
 						who.last_crit, _report_dealt, _report_arc, _report_burst)
+		"mobility":
+			# Blink: the caster's body travels along this emission's aim and the
+			# nova lands where it arrives. The row names the spell — at the
+			# slot-0 seam `who` is the opener — so the row's distance is the
+			# truth, never `who.definition.distance`. A body that did not move
+			# (no caster, no distance) lands no nova.
+			var caster := _body_of(member)
+			if caster != null:
+				var aim := Vector3(target.x - origin.x, 0.0, target.z - origin.z)
+				if aim.is_zero_approx() and at.is_finite():
+					aim = Vector3(at.x - origin.x, 0.0, at.z - origin.z)
+				if aim.is_zero_approx():
+					aim = Vector3(caster.facing.x, 0.0, caster.facing.z)
+				if aim.is_zero_approx():
+					aim = Vector3.BACK
+				var distance := float(row.get("distance", who.definition.distance))
+				if distance > 0.0:
+					var arrival := blink_to(caster, aim, distance)
+					_nova(who, damage, member, arrival, _imbue_of(member))
 		_:
 			cast_at(origin, target, damage, _body_of(member), who.last_crit)
 	# Every emitter gets the body's performance and one spell effect after its
@@ -1061,6 +1080,38 @@ func _play_cast(member: PartyMember, who: Ability, row: Dictionary, origin: Vect
 	if who.definition.id == id:
 		duration = who.effect_duration()
 	halo_time = duration
+
+## Moves `body` `distance` metres along the planar `aim` and returns the arrival
+## point. The landing is clamped exactly to `body.arena_limit` when the body has
+## one (the walk's own ring), then snapped back to the meadow.
+##
+## No body and no distance move nothing: a null body returns `Vector3.ZERO`, a
+## non-positive or non-finite distance returns the body's current position. A
+## zero/non-finite aim falls back to where the body faces, then to `Vector3.BACK`,
+## so a blink is never a division by a zero length. `Wizard.move()` is
+## deliberately not used: it is delta-driven and applies the walking `SPEED`.
+func blink_to(body: Wizard, aim: Vector3, distance: float) -> Vector3:
+	if body == null:
+		return Vector3.ZERO
+	if not is_finite(distance) or distance <= 0.0:
+		return body.position
+	var planar := Vector3(aim.x, 0.0, aim.z)
+	if not planar.is_finite() or planar.is_zero_approx():
+		planar = Vector3(body.facing.x, 0.0, body.facing.z)
+	if not planar.is_finite() or planar.is_zero_approx():
+		planar = Vector3.BACK
+	var step := planar.normalized()
+	var arrival := body.position + step * distance
+	if body.arena_limit > 0.0:
+		# Clamp the landing to the ring itself rather than merely refusing an
+		# arrival past it: an eight-metre blink in a five-metre arena lands on
+		# the five-metre edge.
+		var clamped := Vector2(arrival.x, arrival.z).limit_length(body.arena_limit)
+		arrival = Vector3(clamped.x, arrival.y, clamped.y)
+	body.position = arrival
+	body.snap_to_ground()
+	body.facing = step
+	return body.position
 
 ## The body a member acts through. A null member means the local hero, which is
 ## what every no-argument seam passes.

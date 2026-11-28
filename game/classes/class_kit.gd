@@ -85,6 +85,9 @@ static func _def_from_row(row: Dictionary) -> AbilityDef:
 	# A line spell's radius is the corridor's width, not a burst radius. Reach
 	# lengthens the corridor, so this stays un-grown.
 	def.line_width = float(row.get("radius", def.line_width))
+	# Only a mobility row carries a distance; every other row keeps the 0.0
+	# default, which is what tells the emitter there is nowhere to travel.
+	def.distance = float(row.get("distance", def.distance))
 	def.arc_degrees = float(row.get("arc_degrees", def.arc_degrees))
 	if def.emitter == "weapon":
 		def.range_m = def.area
