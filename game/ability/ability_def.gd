@@ -9,6 +9,9 @@ class_name AbilityDef
 @export var area := 2.5
 @export var base_heal := 0.0
 @export var duration := 0.0
+## Seconds between the cast and where its payload lands, for a delayed strike.
+## Zero for every kit row but Meteor.
+@export var delay := 0.0
 @export var shield := 0.0
 @export var reduction := 0.0
 @export var cleanse: Array[String] = []

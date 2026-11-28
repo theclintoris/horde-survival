@@ -39,6 +39,7 @@ static func _def_from_row(row: Dictionary) -> AbilityDef:
 	def.base_1 = float(row["base"]) if row.has("base") else 0.0
 	def.base_heal = float(row.get("base_heal", 0.0))
 	def.duration = float(row.get("duration", 0.0))
+	def.delay = float(row.get("delay", 0.0))
 	def.shield = float(row.get("shield", 0.0))
 	def.reduction = float(row.get("reduction", 0.0))
 	def.instant = bool(row.get("instant", false))

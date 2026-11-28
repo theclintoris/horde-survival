@@ -31,6 +31,9 @@ const ENEMY_SCENE := preload("res://combat/enemy.tscn")
 const WIZARD_SCENE := preload("res://player/wizard.tscn")
 const RIG_SCENE := preload("res://player/camera_rig.tscn")
 const BOSS_DEFS_PATH := "res://run/boss_defs.json"
+## The blessing ids that light a halo on the body, and the colour each reads as.
+## The halo is a body cue, not a shield: Zeal burns gold, Swiftness runs teal.
+const HALO_TINTS := {"zeal": Color(1.0, 0.86, 0.45), "swiftness": Color(0.45, 0.95, 0.85)}
 
 var clock := RunClock.new()
 var spawner: Spawner = null
@@ -90,6 +93,13 @@ var hud: Hud
 ## one too: it draws what the guest deals and takes, never the host's blows.
 var numbers: DamageNumbers
 var fx: ElementFx
+## Every cast's own effect. One node for the whole run: a cast hands it a recipe
+## and a tint, and it recycles its pool instead of allocating per frame.
+var spell_fx: SpellFx
+## Seconds left on the local body's blessing halo. The blessing state is
+## host-global today, so only the local body gets a timed halo; per-member halos
+## arrive with per-member blessings.
+var halo_time := 0.0
 var _rig_attached := false
 var _pending_drafts := 0
 ## The last alive count the enemy roster was refreshed for, so a death is one
@@ -527,6 +537,8 @@ func start_run(hero_id: String = "wizard") -> void:
 	add_child(numbers)
 	fx = ElementFx.new()
 	add_child(fx)
+	spell_fx = SpellFx.new()
+	add_child(spell_fx)
 	_sync_abilities()
 	hud = HUD_SCENE.instantiate()
 	add_child(hud)
@@ -790,6 +802,17 @@ func _tick_numbers(delta: float) -> void:
 		numbers.tick(delta)
 	if is_instance_valid(fx):
 		fx.tick(delta)
+	# This path also runs while a party pause holds the world, so the spell effect
+	# and the halo stop with it; only the numbers keep rising above the frozen
+	# bodies, because a paused card screen must not leave the last hit hanging.
+	if clock.paused:
+		return
+	if is_instance_valid(spell_fx):
+		spell_fx.tick(delta)
+	if halo_time > 0.0:
+		halo_time = maxf(0.0, halo_time - delta)
+		if halo_time <= 0.0 and player != null and player.rig != null:
+			player.rig.set_halo(player.rig.halo_color(), false)
 
 ## What this player's spells are imbued with; a weapon swing or a nova takes the
 ## same element a projectile does, so Lightning chains off a mace too.
@@ -919,8 +942,6 @@ func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target
 			var caster := _body_of(member)
 			if facing.is_zero_approx():
 				facing = caster.facing if caster != null else Vector3.FORWARD
-			if caster != null:
-				caster.cast_at(facing)
 			CombatWiring.resolve_weapon(who, spawner.get_children(), mods, origin, facing,
 					_report_dealt, _report_arc, _report_burst, _imbue_of(member))
 		"blessing":
@@ -952,12 +973,66 @@ func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target
 			# The burst lands where this emission was aimed. A tick emits its own
 			# point; a direct call must not fall back to the last one.
 			who.origin = origin
-			var caster := _body_of(member)
-			if caster != null:
-				caster.cast_at(target - origin)
 			_nova(who, damage, member, at, _imbue_of(member))
 		_:
 			cast_at(origin, target, damage, _body_of(member), who.last_crit)
+	# Every emitter gets the body's performance and one spell effect after its
+	# payload resolves. One call site, so no new emitter can forget either.
+	_play_cast(member, who, row, origin, target, at)
+
+## Plays one cast on the body and in the world: the caster's performance, one
+## `SpellFx` recipe scaled by the spell's numbers, and the blessing halo when the
+## row is a body blessing. Called once per emission, after the payload resolved.
+##
+## The row names the spell: in a real run the kit row and the `AbilityDef` are the
+## same JSON, but the slot-0 seam and a test can pair a row with another ability,
+## and the row is what the run reads as "what is being cast".
+func _play_cast(member: PartyMember, who: Ability, row: Dictionary, origin: Vector3,
+		target: Vector3, at: Vector3) -> void:
+	if _finished or member == null or who == null or who.definition == null:
+		return
+	var caster := _body_of(member)
+	if caster == null:
+		return
+	var id := str(row.get("id", who.definition.id))
+	var aim := at if at.is_finite() else target
+	var facing := Vector3(aim.x - origin.x, 0.0, aim.z - origin.z)
+	if facing.is_zero_approx():
+		facing = caster.facing
+	if facing.is_zero_approx():
+		facing = Vector3.FORWARD
+	caster.cast_at(facing, id)
+	if is_instance_valid(spell_fx):
+		var ctx := {
+			"origin": origin,
+			"aim": facing,
+			"target": aim,
+			"radius": who.cast_area(),
+			"reach": who.cast_range(),
+			"duration": who.effect_duration(),
+			"delay": who.definition.delay,
+			"element": _imbue_of(member),
+			"base_tint": SpellRecipes.CLASS_TINTS.get(member.class_id,
+					SpellRecipes.CLASS_TINTS["wizard"]),
+		}
+		spell_fx.set_context(ctx)
+		spell_fx.play(SpellRecipes.build(id, ctx) if SpellRecipes.has(id)
+				else SpellRecipes.build_weapon(ctx), SpellRecipes.tint_for(ctx))
+	if not HALO_TINTS.has(id):
+		return
+	var tint: Color = HALO_TINTS[id]
+	if caster.rig != null:
+		caster.rig.set_halo(tint)
+	if caster != player:
+		# The blessing state is host-global today, so only the local body can own
+		# a timed halo; per-member halos arrive with per-member blessings.
+		return
+	# Match the blessing arm's clock: the row's duration unless this ability is
+	# the spell the row names, in which case its grown duration is the truth.
+	var duration := float(row.get("duration", 0.0))
+	if who.definition.id == id:
+		duration = who.effect_duration()
+	halo_time = duration
 
 ## The body a member acts through. A null member means the local hero, which is
 ## what every no-argument seam passes.
@@ -2413,7 +2488,6 @@ func cast_at(origin: Vector3, target: Vector3, damage: float, caster: Wizard = n
 		aim += body.facing
 	var projectile := _spawn_bolt(start, aim, damage, element, crit)
 	projectile.hit.connect(_on_bolt_hit.bind(damage, element, crit))
-	body.cast_at(target - origin)
 
 func _on_bolt_hit(victim: Enemy, impact: Vector3, damage: float, element: String,
 		crit := false) -> void:
