@@ -685,6 +685,12 @@ func _sync_member(member: PartyMember) -> void:
 			who = Ability.new()
 			add_child(who)
 		who.definition = def
+		# The build entry owns the ranks; the instance gets a snapshot, replaced
+		# wholesale on every sync. A copy (not the build's own dictionary) keeps
+		# the ability from writing through, and the wholesale replace is what
+		# makes a spent rank or a swapped spell stop affecting the next cast.
+		var aspects: Dictionary = entry.get("aspects", {})
+		who.ranks = aspects.duplicate()
 		who.level = maxi(1, member.build.level_of(str(entry.get("ability_id", ""))))
 		who.slot = i
 		who.origin = member.wizard.global_position if member.wizard.is_inside_tree() else member.wizard.position
@@ -797,21 +803,20 @@ func apply_scroll(row: Dictionary) -> void:
 		mods.add(str(row.get("id", "")))
 	ability.apply_modifiers(effective_mods())
 
-## `at` is the emission's own landing point from `Ability.tick`. The host's
-## slot-0 seam still resolves through `resolve_cast`; a multicast rank simply
-## arrives here once per firing, each with its own point.
+## `at` is the emission's own landing point from `Ability.tick`. The connection
+## binds the emitting instance, so this resolves *that* ability directly instead
+## of looking its slot up again: while several instances cast, a resync between
+## the emission and this handler can no longer redirect the cast through slot 0.
+## `resolve_cast` stays the slot-0 seam for a solo/no-party emission.
 func _on_ability_cast(origin: Vector3, target: Vector3, damage: float, at: Vector3, who: Ability) -> void:
 	if party != null:
 		for member in party.members:
 			if not member.abilities.has(who):
 				continue
-			# The host keeps the exact old path: `kit_row` and the slot index are
-			# the seams the single-ability tests reach.
-			if member.id == 1:
-				resolve_cast(origin, target, damage, maxi(abilities.find(who), 0), at)
-			else:
-				resolve_cast_for(member, who, origin, target, damage, at)
+			resolve_cast_for(member, who, origin, target, damage, at)
 			return
+	# No member holds this instance (a hand-built ability in a test, or a run
+	# that already tore its slots down): the old slot-0 fallback still applies.
 	resolve_cast(origin, target, damage, maxi(abilities.find(who), 0), at)
 
 ## The host's cast entry point. The meaning is unchanged: slot `index` of the
