@@ -25,6 +25,12 @@ const SLOW_ORBIT := 0.66
 const RING_SEGMENTS := 48
 const DISC_Y := 0.02
 const ORB_Y := 0.32
+## A delayed strike's band wakes up as the promise comes due: dim and dull on
+## the cast, bright and emissive just before the land.
+const URGENCY_ALPHA_MIN := 0.3
+const URGENCY_ALPHA_MAX := 0.95
+const URGENCY_EMISSION_MIN := 0.15
+const URGENCY_EMISSION_MAX := 2.4
 
 var _radius := 1.0
 var _duration := 1.0
@@ -36,6 +42,7 @@ var _orb_phase := 0.0
 var _disc: MeshInstance3D
 var _ring: MeshInstance3D
 var _inner_ring: MeshInstance3D
+var _band_material: StandardMaterial3D
 var _orbs: Array[MeshInstance3D] = []
 var _parts: Array[MeshInstance3D] = []
 
@@ -66,7 +73,13 @@ func _build() -> void:
 		ring.segment(Vector3(cos(a) * _radius, 0.03, sin(a) * _radius),
 				Vector3(cos(b) * _radius, 0.03, sin(b) * _radius),
 				0.07, 0.07, Color.WHITE, 4)
-	_ring = _mesh_instance(ring.bake(), _material(0.8))
+	_band_material = _material(0.8)
+	if _kind == "delayed":
+		# A calmer band that `set_urgency` wakes up; no other kind touches it.
+		_band_material.emission_enabled = true
+		_band_material.emission = _tint
+		_band_material.emission_energy_multiplier = URGENCY_EMISSION_MIN
+	_ring = _mesh_instance(ring.bake(), _band_material)
 	add_child(_ring)
 	_parts.append(_ring)
 
@@ -84,6 +97,11 @@ func _build() -> void:
 		_inner_ring = _mesh_instance(inner.bake(), _material(0.55))
 		add_child(_inner_ring)
 		_parts.append(_inner_ring)
+
+	# A delayed strike is a promise, not a well: the disc and the band are the
+	# whole picture, so no orbs are built and none are ticked.
+	if _kind == "delayed":
+		return
 
 	var orb := LowPolyMesh.new()
 	orb.oval(Vector3.ZERO, Vector3(0.3, 0.3, 0.3), Color.WHITE)
@@ -113,6 +131,18 @@ func _material(alpha: float) -> StandardMaterial3D:
 	material.albedo_color = Color(_tint.r, _tint.g, _tint.b, alpha)
 	return material
 
+## A delayed strike's countdown: `fraction` runs from 0 on the cast to 1 as the
+## rock is about to land. Only the band's material changes — plain
+## `StandardMaterial3D` properties, no shader of its own — so the promise gets
+## louder without rebuilding any geometry.
+func set_urgency(fraction: float) -> void:
+	if _band_material == null:
+		return
+	var urgency := clampf(fraction, 0.0, 1.0)
+	_band_material.albedo_color.a = lerpf(URGENCY_ALPHA_MIN, URGENCY_ALPHA_MAX, urgency)
+	_band_material.emission_energy_multiplier = lerpf(URGENCY_EMISSION_MIN,
+			URGENCY_EMISSION_MAX, urgency)
+
 func tick(delta: float, fraction: float) -> void:
 	_age += delta
 	_spin += delta * (SLOW_SPIN if _kind == "slow" else SPIN)
@@ -125,7 +155,7 @@ func tick(delta: float, fraction: float) -> void:
 	_ring.rotation.y = _spin
 	if _kind == "slow":
 		_tick_slow()
-	else:
+	elif _kind != "delayed":
 		_tick_pull()
 
 ## Orbs circle a fixed inner radius while the two rings counter-rotate: nothing

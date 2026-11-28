@@ -7,6 +7,14 @@ class_name MeleeArc
 ## origin is at a different height. A parented enemy is measured in world space;
 ## an unparented one (as the tests use) falls back to its local position, the
 ## same idiom as `Ability._position_of`.
+##
+## `Vector3` is single precision, so an exact 360-degree sweep cannot reach its
+## own antipode: `angle_to` answers a float32 PI (3.14159274) while the half-angle
+## is a double (3.14159265), and the last ray of the circle falls out. The slack
+## keeps a full circle closed without widening a real arc by more than a
+## ten-thousandth of a radian.
+const ANGLE_SLACK := 0.0001
+
 static func hits(origin: Vector3, facing: Vector3, reach: float, arc_degrees: float, enemies: Array) -> Array:
 	var flat_facing := Vector3(facing.x, 0.0, facing.z)
 	if flat_facing.is_zero_approx():
@@ -22,6 +30,6 @@ static func hits(origin: Vector3, facing: Vector3, reach: float, arc_degrees: fl
 		offset.y = 0.0
 		if offset.length() > reach:
 			continue
-		if offset.is_zero_approx() or flat_facing.angle_to(offset.normalized()) <= half_angle:
+		if offset.is_zero_approx() or flat_facing.angle_to(offset.normalized()) <= half_angle + ANGLE_SLACK:
 			found.append(enemy)
 	return found

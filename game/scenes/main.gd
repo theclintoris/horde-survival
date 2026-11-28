@@ -1079,6 +1079,22 @@ func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target
 				"tint": SpellRecipes.CLASS_TINTS.get(member.class_id,
 						SpellRecipes.CLASS_TINTS["wizard"]),
 			})
+		"delayed_strike":
+			# Meteor is a promise: the telegraph stands on the point this
+			# emission named and the one hit lands there when the row's delay
+			# runs out. The row's radius and delay are the truth, the damage is
+			# the number this cast carried, and the zone owns the delayed land.
+			spell_zones.add("delayed", {
+				"center": at if at.is_finite() else origin,
+				"radius": float(row.get("radius", who.cast_area())),
+				"time_left": float(row.get("delay", who.definition.delay)),
+				"damage": damage,
+				"element": _imbue_of(member),
+				"member": member,
+				"crit": who.last_crit,
+				"tint": SpellRecipes.CLASS_TINTS.get(member.class_id,
+						SpellRecipes.CLASS_TINTS["wizard"]),
+			})
 		_:
 			cast_at(origin, target, damage, _body_of(member), who.last_crit)
 	# Every emitter gets the body's performance and one spell effect after its

@@ -2,7 +2,8 @@ extends Node3D
 class_name SpellZones
 
 ## Timed fields. One node owns every zone the spell emitters place: a `pull`
-## field, a `slow` field and the caster's `orbit` ring. A cast appends a record,
+## field, a `slow` field, the caster's `orbit` ring and a `delayed` strike (a
+## telegraph that lands once when its clock runs out). A cast appends a record,
 ## the run ticks the node with its clamped step, and an expired record takes its
 ## `ZoneVisual` — or, for the orbit, the body's orbs — with it.
 ##
@@ -80,8 +81,8 @@ func add(kind: String, data: Dictionary) -> void:
 		"member": data.get("member", null),
 		"node": visual,
 		"follower": null,
-		"damage": 0.0,
-		"crit": false,
+		"damage": float(data.get("damage", 0.0)),
+		"crit": bool(data.get("crit", false)),
 		"tint": tint,
 	})
 
@@ -102,8 +103,19 @@ func tick(delta: float, enemies: Array, bodies: Array) -> void:
 		# body stands now. A freed follower keeps the last centre it had.
 		if str(record["kind"]) == "orbit":
 			_follow_center(record)
+		elif str(record["kind"]) == "delayed":
+			# Before ageing, so the telegraph's ramp reads the promise's own
+			# clock and is nearly full on the tick that lands it.
+			var telegraph := record.get("node") as ZoneVisual
+			if is_instance_valid(telegraph):
+				telegraph.set_urgency(1.0 - float(record["time_left"])
+						/ float(record["duration"]))
 		record["time_left"] = float(record["time_left"]) - step
 		if float(record["time_left"]) <= 0.0:
+			# A delayed strike lands once, here, before the visual is released.
+			# The generic pulse loop never sees it: the record is removed below.
+			if str(record["kind"]) == "delayed":
+				_land(record)
 			_release(record, i)
 			_records.remove_at(i)
 	_apply_slow(enemies)
@@ -162,6 +174,17 @@ func _tick_orbit(record: Dictionary, step: float) -> void:
 	area_hit.emit(center, float(record["radius"]), float(record["damage"]),
 			str(record["element"]), record["member"], bool(record["crit"]))
 
+## The delayed strike's one hit. The promise stored its centre, radius, damage
+## and caster when it was cast, and the land re-reads none of them: a body that
+## walked in during the delay is caught on the promised ground, and one that
+## walked out escapes. It leaves through the same `area_hit` seam an orbit pulse
+## uses, so `Main` owns the damage. `clear()` never calls this, and `tick`
+## removes the record in the same pass, so no second land can follow.
+func _land(record: Dictionary) -> void:
+	var center: Vector3 = record["center"]
+	area_hit.emit(center, float(record["radius"]), float(record["damage"]),
+			str(record["element"]), record["member"], bool(record["crit"]))
+
 ## The slow is recomputed from 1.0 on every tick, never accumulated: a body that
 ## leaves a field, or whose field expired, is back at full speed on this very
 ## tick. Each field it stands in takes its cut and the strongest wins, so two
@@ -188,8 +211,12 @@ func _apply_slow(enemies: Array) -> void:
 			foe.speed_scale = scale
 
 ## The countdown is a full `TICK` after a pulse, so a long frame buys exactly one
-## pulse and cannot pay the missed crossings back as a burst.
+## pulse and cannot pay the missed crossings back as a burst. A delayed strike is
+## not a pulse at all: it owns its whole clock in `tick`'s expiry branch, so this
+## path returns without spending its `tick_left`.
 func _tick_pulse(record: Dictionary, step: float, enemies: Array) -> void:
+	if str(record["kind"]) == "delayed":
+		return
 	record["tick_left"] = float(record["tick_left"]) - step
 	if float(record["tick_left"]) > 0.0:
 		return
@@ -230,11 +257,13 @@ func _pull(record: Dictionary, enemies: Array) -> void:
 
 ## Takes a record out of the world. An orbit owns no node: its picture is the
 ## body's orb ring, and the ring goes dark only when no other live orbit record
-## still follows the same body. A multicast-rank orbit emits one cast per nearby
-## foe, so two records can honestly share one caster; the first to expire must
-## leave the orbs alone for the second. `index` is the record's own slot in
-## `_records` — it is still there during `tick`'s release and during `clear()` —
-## so the scan can skip it without comparing dictionaries.
+## still follows the same body. Two live orbits on one caster is not reachable
+## today — `Aspects.MULTICAST_EMITTERS` excludes orbit and the deck only offers
+## the row's aspects — so the overlap is defensive for a future aspect change in
+## which N records would follow one body; the guard additionally keeps the orbs
+## lit while another orbit lives. `index` is the record's own slot in `_records`
+## — it is still there during `tick`'s release and during `clear()` — so the scan
+## can skip it without comparing dictionaries.
 func _release(record: Dictionary, index: int) -> void:
 	if str(record["kind"]) == "orbit":
 		var follower := record.get("follower") as Node3D
