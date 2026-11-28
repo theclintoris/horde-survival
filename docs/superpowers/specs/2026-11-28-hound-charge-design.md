@@ -85,20 +85,48 @@ tested against where the charge was aimed, not where you are now.
 
 ## Tests migrate, they do not get deleted
 
-The ring is now owned by guards only, so every ring test that currently builds
-a hound becomes a guard test (`test_a_hound_backs_out...`,
-`test_a_finished_swing_sends_a_hound_back_out...`,
-`test_a_retreating_hound_turns_to_walk_away`, the CLOSE/HOLD/DART tests). New
-hound tests:
+The ring is now owned by guards only, so the ring tests that used to build a
+hound now build a guard (the CLOSE/HOLD/DART tests,
+`test_a_guard_backs_out_even_when_it_is_still_in_reach`,
+`test_a_finished_swing_sends_a_guard_back_out_to_its_ring`,
+`test_a_retreating_guard_turns_to_walk_away`). The hound suite is these fifteen
+tests:
 
-- a hound inside reach bites instead of charging;
-- a hound at 5.5 m winds up and stands still during the wind-up;
-- a wind-up ends in a lunge along the direction it was facing at commit, even
-  if the target moved behind it;
-- a lunge that reaches deals one hit and skids;
-- a lunge that never reaches skids anyway and does not deal damage;
-- a skidding hound does not close, and closes again when the skid ends;
-- the charge is blocked while the bite cooldown runs.
+- `test_a_hound_closes_at_charger_speed_out_of_charge_range` — at 9 m it hunts
+  at 5.4 m/s;
+- `test_a_hound_winds_up_inside_charge_range` — at 5.0 m it enters WINDUP with
+  0.35 s on the clock and stands still;
+- `test_the_charge_starts_at_five_and_a_half_metres_but_not_five_point_five_one`
+  — 5.5 m crouches, 5.51 m keeps hunting;
+- `test_a_wind_up_ends_in_a_lunge_along_the_locked_heading` — the crouch expires
+  into an 11.0 m/s run along the heading it held at commit;
+- `test_a_lunge_does_not_turn_when_the_target_moves` — the target moves to
+  (6, 0, -1) mid-lunge and the heading does not turn;
+- `test_a_lunge_in_reach_hits_once_and_skids` — at 0.7 m the pass lands one 8.25
+  hit and enters SKID;
+- `test_a_missed_lunge_skids_without_damage` — with the target 6 m off the line
+  the pass still skids and deals nothing;
+- `test_a_skidding_hound_cannot_begin_a_bite` — with the target at 0.7 m during
+  SKID no bite starts and `_skid_left` keeps falling to CLOSE at 0.5 s;
+- `test_the_charge_waits_out_the_bite_cooldown` — a bite cooldown blocks the
+  crouch;
+- `test_the_charge_cooldown_is_armed_at_commit_and_holds_off_the_next_wind_up` —
+  the commit frame arms 1.2 s; 1.1 s later 0.1 s is left and there is no crouch;
+  at 1.2 s the next crouch starts;
+- `test_a_landed_charge_arms_the_bite_cooldown` — a landed charge sets the 0.64 s
+  bite cooldown;
+- `test_the_lunge_lands_one_hit_through_pursue` — one `_pursue` frame during
+  LUNGE lands exactly one hit, stops the body and enters SKID on the locked
+  heading;
+- `test_a_target_in_bite_reach_cancels_the_wind_up_and_bites` — a target that
+  walks into 0.76 m during WINDUP cancels the crouch and the hound bites for
+  5.5 instead;
+- `test_the_hound_charge_numbers_are_the_spec_numbers` — pins every number in
+  the table above, and that a hound no longer owns a place on the ring
+  (`_surrounds == false`);
+- `test_a_boss_hound_chases_and_never_winds_up` — a hound reconfigured with
+  `make_boss` keeps the direct chase at 5.4 m/s, at 5.0 m and for 30 frames, and
+  never enters WINDUP.
 
 ## Open questions for the human
 
@@ -121,7 +149,11 @@ for 0.6 s / 1.5x / 0.5 s / 1.2 s. Decisions made while building:
 - The "bite wins inside reach" early-out is skipped during LUNGE and SKID.
   Those two states must run their clocks to the end; otherwise a target that
   stepped off the line but stayed in bite reach would freeze the lunge (or the
-  skid) forever.
+  skid) forever. In `_charge_velocity` the guard keeps the lunge velocity (or
+  the skid's zero) instead of returning early, and in `_pursue` the bite start
+  itself is refused while `_phase == Phase.SKID`, because the skid's zero
+  velocity is exactly the shape the bite start looks for. A skid ends in CLOSE
+  after its full 0.5 s and can bite again from the next frame.
 - The commit frame already returns the lunge velocity: the sprint starts on the
   frame the crouch ends, so the wind-up is exactly 0.35 s, not 0.35 s plus a
   frame. `_charge_velocity` therefore returns `_charge_dir * _charge_speed`

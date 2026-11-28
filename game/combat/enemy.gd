@@ -270,7 +270,7 @@ func _physics_process(delta: float) -> void:
 	snap_to_ground()
 
 func _pursue(step: float, speed: float, attack_rate: float) -> void:
-	var offset := target.global_position - global_position
+	var offset := _place(target) - _place(self)
 	offset.y = 0.0
 	if _attack_elapsed >= 0.0:
 		_advance_swing(offset, step, attack_rate)
@@ -288,9 +288,11 @@ func _pursue(step: float, speed: float, attack_rate: float) -> void:
 		velocity = Vector3.ZERO
 		return
 	var desired := steer_velocity(offset, step, speed)
-	if desired == Vector3.ZERO and _contact_cooldown == 0.0 and strike_reaches(offset, _facing):
-		# A target that walks into the crouch is bitten, not lunged at: the bite
-		# wins inside its reach, so the wind-up is cancelled and reset.
+	# A target that walks into the crouch is bitten, not lunged at: the bite wins
+	# inside its reach, so the wind-up is cancelled and reset. Not while skidding
+	# though: a skid stands still by design, so "wants no velocity" would start a
+	# bite beside any target in reach and the swing would freeze the skid clock.
+	if _phase != Phase.SKID and desired == Vector3.ZERO and _contact_cooldown == 0.0 and strike_reaches(offset, _facing):
 		if _phase == Phase.WINDUP:
 			_phase = Phase.CLOSE
 		_attack_elapsed = 0.0
