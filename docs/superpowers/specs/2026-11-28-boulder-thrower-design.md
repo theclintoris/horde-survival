@@ -1,5 +1,8 @@
 # Boulder thrower — BRIAR_GUARD
 
+Status: implemented (2026-11-29). `game/combat/boulder.gd` ships the rock and
+`game/combat/enemy.gd` the guard's `THROW` phase; the API notes below record what was built.
+
 ## Intent
 
 The stone construct (`BRIAR_GUARD`, family "construct") is the horde's only ranged
@@ -54,26 +57,28 @@ is refused waits half a second instead of banking it.
 
 ## Shape
 
-`game/combat/boulder.gd` — `class_name Boulder extends Node3D`, its own scene.
-`throw_at(origin, target, damage)` sets the ballistic velocity; a ShapeCast3D
-with `collision_mask = 1` (the player layer) sweeps each physics frame and only
-accepts `as Wizard`, calling `take_damage(damage)` so shields and Sanctuary
-scaling apply. It lands on the ground or its lifetime and frees itself.
-`Boulder.in_flight` is a static counter with `can_throw()`/release, so the budget
-is global and testable.
+`game/combat/boulder.gd` — `class_name Boulder extends Node3D`, built in code (no scene).
+`launch(origin, target, hit_damage) -> bool` sets the ballistic velocity and spends one
+of the six live slots; it returns false when the budget is spent or the rock is already
+travelling. A `ShapeCast3D` with `collision_mask = 1` (the player layer) sweeps each
+physics frame and only accepts `as Wizard`, calling `take_damage(damage)` so shields and
+Sanctuary scaling apply. It lands on the ground or its lifetime and frees itself.
+`MAX_LIVE = 6` is enforced by a static `_live` counter with `can_launch()` and, for tests
+only, `reset_budget()`.
 
-`game/combat/enemy.gd` — the guard gains `_throws = true` and loses `_darts`;
+`game/combat/enemy.gd` — the guard gains `_throws = true` and loses `_stalk`/`Phase.DART`;
 `Phase.THROW` is added (the hound keeps `WINDUP`/`LUNGE`/`SKID` for its charge).
 The guard's cycle becomes `CLOSE -> HOLD -> THROW -> HOLD`:
 
 - `CLOSE`: walk to the slot, as now.
-- `HOLD`: stand, watch, count `_throw_cd` down; if the player is inside strike
+- `HOLD`: stand, watch, count `_throw_cd_left` down; if the player is inside strike
   reach, the existing club swing still happens — the melee is the last resort.
-- `THROW`: velocity ZERO, `_facing` points at the player and **stops tracking at
-  release**; spawn one boulder at release; `_throw_cd = 3.0`; back to `HOLD`.
+- `THROW`: velocity ZERO; after the 0.55 s wind-up, release one boulder aimed at where
+  the player stands, set `_throw_cd_left = 3.0` and go back to `HOLD`.
 
-Starting a club swing cancels a wind-up. A guard whose throw is refused by the
-budget stays in `HOLD` for 0.5 s.
+Starting a club swing cancels a wind-up. A guard whose throw is refused by the budget
+stays in `HOLD` for 0.5 s. The rock is parented to the target's parent (the player's
+`Main`), never the spawner, whose `get_child_count()` is the living population.
 
 The boulder's visual is a `LowPolyMesh` faceted rock in the construct's stone
 palette, about 0.72 m across, tumbling in flight — built in `_ready`, no assets.
@@ -83,17 +88,19 @@ palette, about 0.72 m across, tumbling in flight — built in `_ready`, no asset
 Headless, in `game/tests/test_boulder.gd` plus additions to
 `game/tests/test_enemy_modes.gd`:
 
-- a holding guard enters THROW when its cooldown expires, and not before;
-- the wind-up locks its direction at release, so a moving player is not re-aimed;
-- release spawns exactly one boulder and no more while the phase lasts;
-- the seventh simultaneous boulder is refused and the guard retries later;
-- a boulder sweeps a Wizard for 12.0 and ignores an Enemy it passes through;
-- the club still lands inside strike reach, and a swing cancels a wind-up;
-- raiders, skeletons and hounds never enter THROW.
+- `test_boulder.gd`: a rock hits a `Wizard` it sweeps and ignores an `Enemy` in its path;
+  it tumbles without turning its sweep actor; it frees itself on landing and gives its
+  budget back; six rocks fly at once and the seventh is refused; it does not follow a
+  target that steps aside.
+- `test_enemy_modes.gd`: a holding guard plants in THROW once its clock expires, not
+  before; a released rock starts the 3.0 s cadence; a guard out of throw range keeps
+  walking to its ring; a refused throw retries in 0.5 s; the rock is parented under the
+  player's parent, never the spawner; the club cancels a wind-up and still lands; raiders,
+  hounds and bosses never throw.
 
 ## Files
 
-- `game/combat/boulder.gd` (new), `game/combat/boulder.tscn` (new)
+- `game/combat/boulder.gd` (new, built in code — no `.tscn`)
 - `game/combat/enemy.gd`
 - `game/tests/test_boulder.gd` (new), `game/tests/test_enemy_modes.gd`
 - `CODEX_HANDOFF.md`

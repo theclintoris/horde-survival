@@ -5,10 +5,10 @@ signal died(position: Vector3)
 
 enum Archetype { BONE_RAIDER, BRAMBLE_HOUND, BRIAR_GUARD }
 
-## A surrounder's place in its cycle: walk to the ring, wait on it, dart in,
-## fall back. A raider never leaves CLOSE. A charger adds the crouch (WINDUP),
-## the committed run (LUNGE) and the overshoot (SKID).
-enum Phase { CLOSE, HOLD, DART, RECOVER, WINDUP, LUNGE, SKID }
+## A surrounder's place in its cycle: walk to the ring, hold it, plant and let
+## the boulder go. A raider never leaves CLOSE. A charger adds the crouch
+## (WINDUP), the committed run (LUNGE) and the overshoot (SKID).
+enum Phase { CLOSE, HOLD, RECOVER, WINDUP, LUNGE, SKID, THROW }
 
 const BASE_HEALTH := 30.0
 const FOLLOW_THROUGH := 0.26
@@ -47,10 +47,18 @@ var _windup := 0.32
 var _cooldown := 0.85
 var _surrounds := false
 var _standoff := 0.0
-var _stalk := 0.0
 var _retreat_scale := 1.0
 var _phase := Phase.CLOSE
-var _stalk_left := 0.0
+## The boulder a guard throws from its ring: the range that lets it plant, the
+## wind-up before the release, the cadence after one, and the clocks that drive
+## them. Only a guard owns a throw.
+var _throws := false
+var _throw_range := 0.0
+var _throw_windup := 0.0
+var _throw_cd := 0.0
+var _throw_cd_left := 0.0
+var _throw_left := 0.0
+var _throw_ready := false
 ## The charge a hound owns: the range that starts it, the crouch, the sprint,
 ## the damage multiple, the skid it owes afterwards and the wait before the next.
 var _charges := false
@@ -156,6 +164,13 @@ func configure(kind: int) -> void:
 	_charge_cd_left = 0.0
 	_skid_left = 0.0
 	_charge_dir = Vector3.ZERO
+	_throws = false
+	_throw_range = 0.0
+	_throw_windup = 0.0
+	_throw_cd = 0.0
+	_throw_cd_left = 0.0
+	_throw_left = 0.0
+	_throw_ready = false
 	match archetype:
 		Archetype.BRAMBLE_HOUND:
 			family = "beast"
@@ -188,8 +203,15 @@ func configure(kind: int) -> void:
 			_cooldown = 1.15
 			_surrounds = true
 			_standoff = 5.0
-			_stalk = 0.60
 			_retreat_scale = 0.70
+			# The guard holds its ring and throws from it. The first rock is owed
+			# one second after it reaches the ring: the clock only runs in HOLD,
+			# so the walk in does not spend it.
+			_throws = true
+			_throw_range = 9.0
+			_throw_windup = 0.55
+			_throw_cd = 3.0
+			_throw_cd_left = 1.0
 
 func make_elite(element: String) -> void:
 	is_elite = true
@@ -223,6 +245,12 @@ func make_boss(boss_name: String, multiplier: float, element: String) -> void:
 	_charge_dir = Vector3.ZERO
 	_contact_cooldown = 0.0
 	_facing = Vector3.BACK
+	# A promoted guard must never release an orphan rock, and the boss never owns
+	# the ring cycle the throw belongs to.
+	_throws = false
+	_throw_left = 0.0
+	_throw_ready = false
+	_throw_cd_left = 0.0
 
 func move_speed() -> float:
 	return _move_speed
@@ -302,7 +330,18 @@ func _pursue(step: float, speed: float, attack_rate: float) -> void:
 	if _land_charge(offset):
 		velocity = Vector3.ZERO
 		return
+	# The club still wins inside its reach: a target that walks into the plant
+	# cancels the throw, and a throw clock never freezes the swing.
+	if _phase == Phase.THROW and strike_reaches(offset, _facing):
+		_phase = Phase.HOLD
+		_throw_left = 0.0
 	var desired := steer_velocity(offset, step, speed)
+	# A planted guard let its rock go this frame. A refused launch (the field is
+	# full) retries after half a second instead of waiting out the whole cadence.
+	if _throw_ready:
+		_throw_ready = false
+		if not _release_throw(offset):
+			_throw_cd_left = 0.5
 	# A target that walks into the crouch is bitten, not lunged at: the bite wins
 	# inside its reach, so the wind-up is cancelled and reset. Not while skidding
 	# though: a skid stands still by design, so "wants no velocity" would start a
@@ -431,40 +470,65 @@ func _enter_skid() -> void:
 func _slot_point() -> Vector3:
 	return _place(target) + Vector3(cos(slot_angle), 0.0, sin(slot_angle)) * _standoff
 
-## The four-state cycle. CLOSE walks to the ring, HOLD waits out both the stalk
-## time and the strike cooldown, DART closes, RECOVER backs out. Falling back is
-## what keeps a surrounder off the pile; it is driven by the same cooldown that
-## gates the next strike, so a unit that has just swung is always the one leaving.
+## The surrounder's cycle. CLOSE walks to the ring, HOLD waits out the strike
+## cooldown and the throw clock, THROW plants for the wind-up, RECOVER backs out.
+## Falling back is what keeps a surrounder off the pile; it is driven by the same
+## cooldown that gates the next strike, so a unit that has just swung is always
+## the one leaving.
 func _ring_velocity(offset: Vector3, step: float, speed: float) -> Vector3:
 	var to_slot := _slot_point() - _place(self)
 	to_slot.y = 0.0
-	var to_target := offset.normalized()
 	match _phase:
 		Phase.HOLD:
-			_stalk_left -= step
+			_throw_cd_left = maxf(0.0, _throw_cd_left - step)
 			if to_slot.length() > ARRIVE_RADIUS * 2.0:
 				_phase = Phase.CLOSE
-			elif _contact_cooldown == 0.0 and _stalk_left <= 0.0:
-				_phase = Phase.DART
-			if _phase == Phase.DART:
-				return to_target * speed
+			elif _throws and _throw_cd_left == 0.0 and offset.length() <= _throw_range:
+				_phase = Phase.THROW
+				_throw_left = _throw_windup
+			if _phase == Phase.THROW:
+				return Vector3.ZERO
 			if _phase == Phase.CLOSE:
 				return to_slot.normalized() * speed
 			return Vector3.ZERO
-		Phase.DART:
-			return to_target * speed
+		Phase.THROW:
+			_throw_left = maxf(0.0, _throw_left - step)
+			if _throw_left == 0.0:
+				_throw_ready = true
+				_phase = Phase.HOLD
+			return Vector3.ZERO
 		Phase.RECOVER:
 			if to_slot.length() <= ARRIVE_RADIUS or _contact_cooldown == 0.0:
 				_phase = Phase.HOLD
-				_stalk_left = _stalk
 				return Vector3.ZERO
 			return to_slot.normalized() * speed * _retreat_scale
 		_:
 			if to_slot.length() <= ARRIVE_RADIUS:
 				_phase = Phase.HOLD
-				_stalk_left = _stalk
 				return Vector3.ZERO
 			return to_slot.normalized() * speed
+
+## A guard's one rock. It is spawned under the target's parent, never under the
+## spawner: the spawner counts its children as the living population, so a rock
+## parented there would count as a body. A refused launch (the field is full)
+## returns false and leaves the caller to pick the retry.
+func _release_throw(_offset: Vector3) -> bool:
+	if not _throws or is_boss or not is_inside_tree():
+		return false
+	if not is_instance_valid(target):
+		return false
+	var host := target.get_parent() if target.get_parent() != null else get_parent()
+	if host == null:
+		return false
+	var rock := Boulder.new()
+	host.add_child(rock)
+	var launched := rock.launch(_place(self) + Vector3.UP * 1.2, _place(target), _damage)
+	if launched:
+		_throw_cd_left = _throw_cd
+	else:
+		# A refused launch would otherwise leave an inert rock in the field.
+		rock.free()
+	return launched
 
 func strike_reaches(offset: Vector3, direction: Vector3) -> bool:
 	var reach := _strike_radius + Wizard.BODY_RADIUS
@@ -479,6 +543,10 @@ func _update_pose(delta: float) -> void:
 	# way a bite's wind-up does, then snaps into the run.
 	if _charges and _phase == Phase.WINDUP and _charge_windup > 0.0:
 		motion = 0.5 * (1.0 - _charge_left / _charge_windup)
+	# The throw plant is a pose of its own: it leans over the wind-up, then the
+	# release snaps it back.
+	if _phase == Phase.THROW and _throw_windup > 0.0:
+		motion = 0.5 * (1.0 - _throw_left / _throw_windup)
 	if _attack_elapsed >= 0.0:
 		if _attack_elapsed < _windup:
 			motion = 0.5 * _attack_elapsed / _windup

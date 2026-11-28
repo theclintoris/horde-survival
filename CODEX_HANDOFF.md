@@ -4,6 +4,16 @@ Present-tense status for anyone picking this up cold. Design history lives in `H
 this file is "where the work is right now and what to do next".
 
 ## Since this milestone
+- **Guards throw boulders from their ring**: a guard whose throw clock is ready plants for a
+  0.55 s wind-up and lobs a rock at where the player stood; a released rock starts a 3.0 s
+  cadence, the first comes 1.0 s after the guard reaches its ring, and a refused throw retries in
+  0.5 s. `Phase.DART` is retired — the guard holds, plants and throws, while the club still wins
+  inside its own reach (`game/combat/enemy.gd` `_ring_velocity`, `_release_throw`).
+  The boulder (`game/combat/boulder.gd`) is the horde's only ranged attack: a faceted
+  `LowPolyMesh` rock built in code, 6 live at once, 11 m/s at 18 m/s², 12 damage — exactly the
+  guard's club. It is spawned under the target's parent (`Main`), **never under the spawner**:
+  `game/combat/spawner.gd:105` counts `get_child_count()` as the living population, so a rock
+  parented there would count as a body. Design: `docs/superpowers/specs/2026-11-28-boulder-thrower-design.md`.
 - **Elements leave a mark**: every hit bursts in its element colour, a Lightning chain draws a jagged
   bolt to each body it jumps to, and a body carrying a status wears a ring at its feet
   (`game/visuals/element_fx.gd`, `game/combat/enemy.gd` `_show_status_ring`). Weapon swings and novas
@@ -14,7 +24,8 @@ this file is "where the work is right now and what to do next".
 - **The field holds 240 bodies**: `Spawner.alive_cap` defaults to `DEFAULT_CAP` (240); `NO_CAP` (-1)
   drops the ceiling so the room is the bare ramp itself (10 at 0:00, doubling up to 2560) and 0
   still means "no spawning". The spawner hands each body its own
-  bearing around the player, so guards form a ring instead of queueing in one lane; hounds ignore
+  bearing around the player, so guards form a ring instead of queueing in one lane and throw
+  from it; hounds ignore
   the ring and hunt, crouching for 0.35 s while still closing, then committing to a 12.0 m/s
   telegraphed lunge (`game/combat/enemy.gd` `_charge_velocity`). The bearing is drawn only on the
   player-relative spawn path (`game/combat/spawner.gd:127-135`, the `set_slot(_spawned)` call inside
@@ -71,7 +82,7 @@ this file is "where the work is right now and what to do next".
 ## Run it
 - Godot **4.7.2** standard build at `D:\GameDev\bin\godot.cmd`.
 - Suite: `D:\GameDev\bin\godot.cmd --headless --path game --script res://tests/run_all.gd`
-  → **`TESTS 815 passed 0 failed`**, and the process exits 0 with no leak warnings. Three
+  → **`TESTS 840 passed 0 failed`**, and the process exits 0 with no leak warnings. Three
   log lines is normal. Nodes a test builds by hand go through `TestCase.track(...)` so the
   runner can free them (`game/tests/test_case.gd` `cleanup`), and the audio director skips
   playback under the headless Dummy driver, which never releases a started stream.

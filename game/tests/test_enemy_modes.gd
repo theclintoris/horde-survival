@@ -34,6 +34,20 @@ func _steer(enemy: Enemy, speed := -1.0) -> Vector3:
 func _slot_point(enemy: Enemy, at: Vector3) -> Vector3:
 	return at + Vector3(cos(enemy.slot_angle), 0.0, sin(enemy.slot_angle)) * enemy._standoff
 
+## Some tests need a real tree: the throw only releases from inside one, and the
+## boulder's parent is the point of the exercise.
+func _run() -> Main:
+	var main := Main.new()
+	_tree().root.add_child(main)
+	main.start_run()
+	main.spawner.alive_cap = 0
+	main.ability._cooldown = 60.0
+	await _tree().physics_frame
+	return main
+
+func _tree() -> SceneTree:
+	return Engine.get_main_loop() as SceneTree
+
 func test_a_raider_steers_straight_at_its_target() -> void:
 	var enemy := _body(Enemy.Archetype.BONE_RAIDER, Vector3(0.0, 0.0, 10.0), 0)
 	enemy.target = _target(Vector3.ZERO)
@@ -58,18 +72,16 @@ func test_a_guard_waits_on_its_ring_while_the_cooldown_runs() -> void:
 	enemy._contact_cooldown = 1.0
 	assert_eq(_steer(enemy), Vector3.ZERO, "a guard on its ring waits out the cooldown")
 
-func test_a_guard_darts_once_its_cooldown_is_ready() -> void:
+func test_a_guard_enters_the_throw_once_its_cooldown_is_ready() -> void:
 	var enemy := _body(Enemy.Archetype.BRIAR_GUARD, Vector3.ZERO, 0)
 	enemy.target = _target(Vector3.ZERO)
 	enemy.position = _slot_point(enemy, Vector3.ZERO)
-	enemy._contact_cooldown = 0.0
-	var velocity := Vector3.ZERO
-	# A guard stalks for 0.60 s before it darts, so give the cycle 40 frames.
-	for i in 40:
-		velocity = _steer(enemy)
-	var at_target := (enemy.target.position - enemy.position).normalized()
-	assert_almost_eq(velocity.length(), enemy.move_speed(), 0.001, "a ready guard closes at full speed")
-	assert_almost_eq(velocity.normalized().dot(at_target), 1.0, 0.01, "straight at the target")
+	enemy._phase = Enemy.Phase.HOLD
+	enemy._throw_cd_left = 0.0
+	var velocity := _steer(enemy)
+	assert_eq(enemy._phase, Enemy.Phase.THROW, "a guard whose throw clock is ready plants")
+	assert_eq(velocity, Vector3.ZERO, "and holds still on its ring")
+	assert_almost_eq(enemy._throw_left, enemy._throw_windup, 0.001, "the wind-up starts whole")
 
 func test_a_guard_falls_back_outward_after_a_swing() -> void:
 	var enemy := _body(Enemy.Archetype.BRIAR_GUARD, Vector3(2.0, 0.0, 0.0), 0)
@@ -103,14 +115,18 @@ func test_a_guard_backs_out_even_when_it_is_still_in_reach() -> void:
 	assert_true(velocity.length() > 0.0, "a body mid-swing does not stand in reach")
 	assert_true(velocity.dot(enemy.position) > 0.0, "it leaves the pile while the cooldown runs")
 
-func test_a_guard_mid_dart_keeps_chasing_a_fleeing_target() -> void:
-	var enemy := _body(Enemy.Archetype.BRIAR_GUARD, Vector3(0.0, 0.0, 9.0), 0)
+func test_a_guard_out_of_throw_range_keeps_walking_to_its_ring() -> void:
+	var enemy := _body(Enemy.Archetype.BRIAR_GUARD, Vector3(0.0, 0.0, 12.0), 0)
 	enemy.target = _target(Vector3.ZERO)
-	enemy._phase = Enemy.Phase.DART
+	enemy._phase = Enemy.Phase.HOLD
+	enemy._throw_cd_left = 0.0
 	var velocity := _steer(enemy)
-	var at_target := (enemy.target.position - enemy.position).normalized()
-	assert_almost_eq(velocity.length(), enemy.move_speed(), 0.001, "no stalling on an unreachable ring")
-	assert_almost_eq(velocity.normalized().dot(at_target), 1.0, 0.01, "still closing")
+	assert_eq(enemy._phase, Enemy.Phase.CLOSE, "12 m is outside the 9 m throw, so it walks in")
+	assert_almost_eq(velocity.length(), enemy.move_speed(), 0.001, "at its own walk, not a dart")
+	assert_true(
+		velocity.dot(enemy.target.position - enemy.position) > 0.0,
+		"toward the target's side of the ring"
+	)
 
 func test_the_ring_moves_with_the_target() -> void:
 	var enemy := _body(Enemy.Archetype.BRIAR_GUARD, Vector3(4.5, 0.0, 0.0), 0)
@@ -138,17 +154,133 @@ func test_consecutive_bodies_get_far_apart_bearings() -> void:
 	var b := _body(Enemy.Archetype.BRIAR_GUARD, Vector3.ZERO, 1)
 	assert_true(absf(angle_difference(a.slot_angle, b.slot_angle)) > 1.0, "a batch does not share one lane")
 
-func test_a_guard_holds_still_on_its_ring_while_it_stalks() -> void:
+func test_a_guard_holds_still_on_its_ring_while_its_throw_cooldown_runs() -> void:
 	var enemy := _body(Enemy.Archetype.BRIAR_GUARD, Vector3.ZERO, 0)
 	enemy.target = _target(Vector3.ZERO)
 	enemy.position = _slot_point(enemy, Vector3.ZERO)
 	enemy._phase = Enemy.Phase.HOLD
-	enemy._stalk_left = 0.5
+	enemy._throw_cd_left = 0.5
 	enemy._contact_cooldown = 0.5
 	var velocity := _steer(enemy)
 	assert_eq(velocity, Vector3.ZERO, "the hold waits, it does not creep in")
 	assert_eq(enemy._phase, Enemy.Phase.HOLD, "still holding")
-	assert_true(enemy._stalk_left < 0.5, "the stalk clock runs")
+	assert_almost_eq(enemy._throw_cd_left, 0.5 - 1.0 / 60.0, 0.001, "the throw clock runs")
+
+func test_a_guard_enters_the_throw_when_its_cooldown_expires() -> void:
+	var enemy := _body(Enemy.Archetype.BRIAR_GUARD, Vector3.ZERO, 0)
+	enemy.target = _target(Vector3.ZERO)
+	enemy.position = _slot_point(enemy, Vector3.ZERO)
+	enemy._phase = Enemy.Phase.HOLD
+	enemy._throw_cd_left = 0.001
+	var velocity := _steer(enemy)
+	assert_eq(enemy._phase, Enemy.Phase.THROW, "the last tick of the clock starts the throw")
+	assert_eq(velocity, Vector3.ZERO, "planted, not walking")
+	assert_almost_eq(enemy._throw_left, enemy._throw_windup, 0.001, "and it owes the whole wind-up")
+
+func test_a_released_throw_starts_a_three_second_cooldown() -> void:
+	Boulder.reset_budget()
+	var tree := Engine.get_main_loop() as SceneTree
+	var host := Node3D.new()
+	track(host)
+	tree.root.add_child(host)
+	var target := Node3D.new()
+	track(target)
+	host.add_child(target)
+	var enemy := _body(Enemy.Archetype.BRIAR_GUARD, Vector3(0.0, 0.0, 5.0), 0)
+	host.add_child(enemy)
+	enemy.target = target
+	enemy._phase = Enemy.Phase.THROW
+	enemy._throw_left = 0.005
+	_steer(enemy)
+	assert_true(enemy._throw_ready, "the wind-up ends with a rock owed")
+	var offset := target.position - enemy.position
+	assert_true(enemy._release_throw(offset), "the budget accepts the rock")
+	assert_almost_eq(enemy._throw_cd_left, 3.0, 0.001, "a release starts the 3 s cadence")
+	host.free()
+
+func test_a_club_swing_cancels_the_windup() -> void:
+	var enemy := _body(Enemy.Archetype.BRIAR_GUARD, Vector3(0.0, 0.0, 0.60), 0)
+	var counter := BiteCounter.new()
+	counter.position = Vector3.ZERO
+	track(counter)
+	enemy.target = counter
+	enemy._phase = Enemy.Phase.THROW
+	enemy._throw_left = enemy._throw_windup
+	enemy._contact_cooldown = 0.0
+	enemy._pursue(1.0 / 60.0, enemy.move_speed(), 1.0)
+	assert_eq(enemy._phase, Enemy.Phase.HOLD, "a target inside the club's reach cancels the throw")
+	assert_almost_eq(enemy._attack_elapsed, 0.0, 0.001, "and the swing starts instead")
+	assert_almost_eq(enemy._throw_left, 0.0, 0.001, "the wind-up is dropped, not frozen")
+	for i in 40:
+		enemy._pursue(1.0 / 60.0, enemy.move_speed(), 1.0)
+	assert_eq(counter.hits, 1, "the club still lands with a throw clock in the body")
+
+func test_a_guard_with_a_full_budget_waits_half_a_second() -> void:
+	var main := await _run()
+	track(main)
+	Boulder.reset_budget()
+	for i in Boulder.MAX_LIVE:
+		var rock := Boulder.new()
+		main.add_child(rock)
+		assert_true(
+			rock.launch(Vector3(0.0, 1.2, 10.0 + float(i)), Vector3.ZERO, 1.0),
+			"a travelling rock spends a slot"
+		)
+	var guard := Main.ENEMY_SCENE.instantiate() as Enemy
+	guard.configure(Enemy.Archetype.BRIAR_GUARD)
+	guard.position = main.player.position + Vector3(0.0, 0.0, 5.0)
+	main.add_child(guard)
+	guard.target = main.player
+	guard._phase = Enemy.Phase.THROW
+	guard._throw_left = 0.005
+	guard._pursue(1.0 / 60.0, guard.move_speed(), 1.0)
+	assert_almost_eq(guard._throw_cd_left, 0.5, 0.001, "a refused throw retries in half a second")
+	assert_true(not guard._throw_ready, "the release is spent either way")
+	var rocks := 0
+	for child in main.get_children():
+		if child is Boulder:
+			rocks += 1
+	assert_eq(rocks, Boulder.MAX_LIVE, "the seventh rock is refused, not created")
+	# Leave no guard or Main in the tree: the later physics-driven tests would
+	# collide with it.
+	main.free()
+
+func test_a_boulder_never_lands_under_the_spawner() -> void:
+	var main := await _run()
+	track(main)
+	Boulder.reset_budget()
+	var guard := Main.ENEMY_SCENE.instantiate() as Enemy
+	guard.configure(Enemy.Archetype.BRIAR_GUARD)
+	main.spawner.add_child(guard)
+	guard.global_position = main.player.global_position + Vector3(0.0, 0.0, 5.0)
+	guard.target = main.player
+	var before := main.spawner.get_child_count()
+	var launched := guard._release_throw(main.player.global_position - guard.global_position)
+	assert_true(launched, "the guard's rock goes out")
+	assert_eq(
+		main.spawner.get_child_count(),
+		before,
+		"the spawner's child count is the living field, not a rock rack"
+	)
+	var rocks := 0
+	for child in main.get_children():
+		if child is Boulder:
+			rocks += 1
+	assert_eq(rocks, 1, "the rock is parented to the player's parent, Main")
+	main.free()
+
+func test_raiders_hounds_and_bosses_never_throw() -> void:
+	var raider := _body(Enemy.Archetype.BONE_RAIDER, Vector3.ZERO, 0)
+	var hound := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3.ZERO, 1)
+	var guard := _body(Enemy.Archetype.BRIAR_GUARD, Vector3.ZERO, 2)
+	assert_true(not raider._throws, "a raider never throws")
+	assert_true(not hound._throws, "a hound never throws")
+	assert_true(guard._throws, "the guard is the thrower")
+	guard.make_boss("Warden", 8.0, "Fire")
+	assert_true(not guard._throws, "a promoted guard drops the throw")
+	var boss_hound := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3.ZERO, 3)
+	boss_hound.make_boss("Pack Alpha", 8.0, "Fire")
+	assert_true(not boss_hound._throws, "and a promoted hound never had one")
 
 func test_the_ring_puts_a_body_on_its_bearing_in_both_axes() -> void:
 	var enemy := _body(Enemy.Archetype.BRIAR_GUARD, Vector3.ZERO, 0)
