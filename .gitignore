@@ -1,3 +1,6 @@
 .superpowers/
 game/.godot/
 /builds/windows/
+
+__pycache__/
+*.pyc

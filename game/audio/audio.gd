@@ -157,12 +157,15 @@ func start_music(id: String = MUSIC_CUE) -> void:
 		return
 	if music_player.playing and music_player.stream != null:
 		# A scene reload must not restart the bed; the stream is already right.
+		# The cue is still recorded, so a caller can tell the bed was wanted.
+		record(id)
 		return
 	var stream := _stream(id, MUSIC_ROOT, ".ogg")
 	if stream == null:
 		return
 	music_player.stream = stream
-	music_player.play()
+	if music_player.is_inside_tree():
+		music_player.play()
 	record(id)
 
 func stop_music() -> void:

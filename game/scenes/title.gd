@@ -19,8 +19,18 @@ func _ready() -> void:
 	next_scene = ARENA
 	Settings.load_settings()
 	_apply_window_mode()
+	_apply_audio()
 	_wire()
+	# The bed starts here and never restarts: the autoload outlives every scene
+	# change, so a run inherits the stream that was already playing.
+	_start_music()
 	$Menu/Items/Solo.call_deferred("grab_focus")
+
+func _start_music() -> void:
+	var audio := get_node_or_null("/root/Audio")
+	if audio != null:
+		audio.start_music()
+		audio.set_music_duck(0.0)
 
 func target_scene() -> String:
 	return ARENA

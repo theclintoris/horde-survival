@@ -436,6 +436,7 @@ func _on_summary(msg: Dictionary) -> void:
 func start_run(hero_id: String = "wizard") -> void:
 	if spawner != null:
 		return
+	_start_music()
 	clock = RunClock.new()
 	xp = XpPool.new(SLICE_XP_SCALE)
 	gems = GemField.new()
@@ -740,9 +741,35 @@ func _tick_numbers(delta: float) -> void:
 
 ## Where a landed hit prints. Only this machine's own blows come through here,
 ## which is why a guest never sees the host's numbers on its screen.
+## The audio director, if this machine booted one. Null in a bare test harness, so
+## every cue call is optional rather than a hard dependency of the run.
+func audio_director() -> AudioDirector:
+	var loop := Engine.get_main_loop() as SceneTree
+	if loop == null:
+		return null
+	return loop.root.get_node_or_null("Audio") as AudioDirector
+
+func _cue(id: String, gap: float = 0.0, pitch: float = 1.0) -> void:
+	var director := audio_director()
+	if director != null:
+		director.play_cue(id, gap, pitch)
+
+func _start_music() -> void:
+	var director := audio_director()
+	if director != null:
+		director.start_music()
+		director.set_music_duck(0.0)
+
+func _duck_music(db: float) -> void:
+	var director := audio_director()
+	if director != null:
+		director.set_music_duck(db)
+
 func _report_dealt(at: Vector3, amount: float, crit: bool) -> void:
 	if is_instance_valid(numbers):
 		numbers.show_hit(at, amount, crit)
+	if amount > 0.0:
+		_cue("crit" if crit else "hit", 0.045)
 
 ## The local body lost health or fed its shield. The number is printed over the
 ## body that took it, in red for health and blue for what the shield absorbed.
@@ -751,6 +778,7 @@ func _on_body_damaged(lost: float, absorbed: float) -> void:
 		return
 	var at := player.global_position if player.is_inside_tree() else player.position
 	numbers.show_taken(at, lost, absorbed)
+	_cue("player_hurt")
 
 func apply_scroll(row: Dictionary) -> void:
 	scrolls.append(row)
@@ -799,6 +827,7 @@ func _local_member() -> PartyMember:
 func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target: Vector3, damage: float) -> void:
 	if _finished or member == null or who == null or who.definition == null:
 		return
+	_cue(who.definition.id, 0.04)
 	# The kit row and the AbilityDef are the same JSON row in a real run; a test
 	# can hand over a different row, so the row names the emitter when present.
 	# Slot 0 of player 1 keeps using `kit_row`; every other cast reads its own.
@@ -1400,6 +1429,7 @@ func _on_scroll_picked(index: int) -> void:
 func summon_boss(row: Dictionary) -> Node3D:
 	if spawner == null or row.is_empty():
 		return null
+	_cue("boss_spawn")
 	var boss := ENEMY_SCENE.instantiate() as Enemy
 	if boss == null:
 		return null
@@ -1545,7 +1575,10 @@ func tick(delta: float) -> void:
 	if field != null:
 		field.position = Vector3(player.position.x, 0.0, player.position.z)
 	_collect_scrolls(delta)
-	grant_xp(gems.tick(delta, player.position, pickup_radius()))
+	var gathered := gems.tick(delta, player.position, pickup_radius())
+	if gathered > 0.0:
+		_cue("gem_pickup", 0.06)
+	grant_xp(gathered)
 	if gem_view != null:
 		gem_view.sync(gems.gems)
 
@@ -1656,6 +1689,8 @@ func _finish(survived: bool) -> void:
 	if _finished:
 		return
 	_finished = true
+	_cue("run_survived" if survived else "run_fell")
+	_duck_music(6.0)
 	_stop_pause_ticker()
 	pause_reason = ""
 	if is_instance_valid(_card_view):
@@ -1738,6 +1773,7 @@ func open_level_up() -> void:
 	if screen != null or _pending_drafts <= 0:
 		return
 	_pending_drafts -= 1
+	_cue("level_up", 0.2)
 	begin_party_pause()
 
 ## Every member who still draws a card at a party pause: alive and downed do,
@@ -1789,6 +1825,7 @@ func begin_party_pause() -> void:
 	_pick_time_left = pick_seconds
 	clock.pause()
 	pause_reason = "cards"
+	_duck_music(6.0)
 	# The guest cannot draw its own offers: they are host authority, so each
 	# remote picker gets its own set with the host's 20 s deadline already running.
 	_broadcast_offers()
@@ -1878,6 +1915,7 @@ func _open_guest_offers(offers: Array, build_state: Dictionary, _tick: float) ->
 	# and the host's `forced` frame closes a screen whose owner stayed idle.
 	clock.pause()
 	pause_reason = "cards"
+	_duck_music(6.0)
 	if is_inside_tree():
 		get_tree().paused = true
 		_bind_local_card_screen()
@@ -2002,6 +2040,7 @@ func _resolve_party_pause() -> void:
 	# keep spending real time on this vote.
 	_stop_pause_ticker()
 	pause_reason = ""
+	_duck_music(0.0)
 	var picks := session.take_picks()
 	for key in picks.keys():
 		var id := int(key)
@@ -2050,6 +2089,7 @@ func on_member_left(id: int) -> void:
 func _apply_card_for(member: PartyMember, card: Dictionary) -> void:
 	if member == null or member.is_out() or card.is_empty() or member.build == null:
 		return
+	_cue("card_pick", 0.05)
 	member.build.apply(card)
 	# The pick may have added or replaced a slot; a skipped card must not
 	# resync, so this stays inside the applied branch.
@@ -2143,6 +2183,7 @@ func _apply_and_resume(card: Dictionary) -> void:
 		return
 	_stop_pause_ticker()
 	pause_reason = ""
+	_duck_music(0.0)
 	_apply_card_for(_local_member(), card)
 	if screen != null:
 		screen.resolved = true
