@@ -1,4 +1,4 @@
-# Horde Survival — handoff (b75bb9f)
+# Horde Survival — handoff (f9d8f23)
 
 Present-tense status for anyone picking this up cold. Design history lives in `HANDOFF.md`;
 this file is "where the work is right now and what to do next".
@@ -9,7 +9,9 @@ this file is "where the work is right now and what to do next".
   derived level and every number it casts.
 - **A level-up shows four cards** — two spell aspects and two stats — with a **25%** roll for a
   new spell (Learn, or Replace keeping 80% of the leaving ranks); at four spells a **Lock in
-  spells** button freezes the deck.
+  spells** button freezes the deck. A branch review then made the two silent aspects bite:
+  Sanctuary's reduction and a blessing's duration reach the live run (`game/scenes/main.gd:1036`,
+  `:863-870`), and the Reach card previews the field its emitter actually reads.
 - The game boots to a **title screen** (`game/scenes/title.tscn`): Play solo, Co-op, Options,
   Quit. Options hold window mode, music/sound volume, damage numbers and reset progress
   (`game/core/settings.gd`, autoload `Settings`, saved to `user://settings.json`).
@@ -25,7 +27,7 @@ this file is "where the work is right now and what to do next".
 ## Run it
 - Godot **4.7.2** standard build at `D:\GameDev\bin\godot.cmd`.
 - Suite: `D:\GameDev\bin\godot.cmd --headless --path game --script res://tests/run_all.gd`
-  → **`TESTS 600 passed 0 failed`**. Three log lines is normal.
+  → **`TESTS 605 passed 0 failed`**. Three log lines is normal.
 - Boot probe: `... --script res://tests/boot_check.gd` → `BOOT OK title=... solo=true coop=true
   options=true quit=true` then `BOOT OK run hero_select=true player=true ability=true
   spawner=true hud=true gems=true`.
@@ -37,7 +39,7 @@ this file is "where the work is right now and what to do next".
   or Windows holds a file lock).
 
 ## Where the work is
-Branch **`main`**, HEAD **`b75bb9f`**. It contains a playable
+Branch **`main`**, HEAD **`f9d8f23`**. It contains a playable
 single-player run: choose Wizard or Cleric on the title screen, fight a horde in a looping
 meadow, collect XP gems, draft cards, hunt scrolls, meet minibosses at 5:00 and 10:00 and the
 boss at 15:00, bank gold, and (path exists) buy meta upgrades.

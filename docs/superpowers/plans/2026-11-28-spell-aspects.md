@@ -678,7 +678,7 @@ func test_an_aspect_card_applied_mid_run_moves_the_level() -> void:
 
 ## Status: COMPLETE (2026-11-28)
 
-Landed on `main`, suite 518 -> **600 passed 0 failed** at `b75bb9f`, from the plan commit `0b81d7f`.
+Landed on `main`, suite 518 -> **605 passed 0 failed** at `f9d8f23`, from the plan commit `0b81d7f`.
 
 - Task 1 aspect table and projection - `62916a7`
 - Task 2 author every row's aspects - `5f3513c`
@@ -688,9 +688,22 @@ Landed on `main`, suite 518 -> **600 passed 0 failed** at `b75bb9f`, from the pl
 - Task 6 four-card draw - `37d30c8` (edge tests `2179070`, `fea7284`)
 - Task 7 keep 80% and the lock-in button - `8af6e8a`
 - Task 8 four columns, HUD level and run wiring - `b75bb9f`
-- Task 9 docs, results row and the Windows build - this commit
+- Task 9 docs, results row and the Windows build - `65abcf3` (uid chore `68ed06c`)
+- Branch review fixes - `f9d8f23`: Sanctuary's reduction rank and a blessing's duration rank now reach the live
+  run (`game/scenes/main.gd:1036`, `:863-870`), the Reach card previews the field its emitter actually reads,
+  a zero-rank learn card reads "New spell", and reduction prints as a percentage. Live probe at rank 3 / rank 2:
+  Sanctuary cut 21% of incoming damage, Zeal lasted 7.2 s.
+
+Evidence: `TESTS 605 passed 0 failed`; a live arena probe (deleted) confirmed a Strength-ranked mace
+(level 4, base 11.16, bar "Mace 4"), a four-card draw with a learn card, a replace card past four spells,
+the lock visible only while four are held and unfinalised, and twelve post-lock draws with no learn or replace.
+Windows export `builds/windows/HordeSurvival.exe` rebuilt (111,477,080 bytes).
 
 Deferred on purpose: signatures only fold shield/duration/reduction (no movement or pull systems),
 runes and auras capture their radius, duration and strength at cast time (the heal multiplier is
 re-read on each pulse, `game/scenes/main.gd:1069-1071`, `:1123-1126`), and a replacement at rank 1
-keeps nothing.
+keeps nothing. Known debt: Reach on the seven emitter-debt rows (`projectile`, `line`, `mobility`,
+`pull_zone`, `slow_field`, `orbit`, `delayed_strike`) only grows the flat auto-target range; a guest's
+spell bar never shows a landed card's level (co-op build mirror is a follow-up); `Rarity.ability_levels`,
+`Ability.heal_base()` and `DamageModel.ability_base` are now production-dead.
+
