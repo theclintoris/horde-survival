@@ -62,7 +62,9 @@ const _ARCHETYPE_OF := {
 }
 
 ## archetype -> keyed curve. One block per archetype, with the silhouette it is
-## aiming for; the ends are rest, the peak sits in the middle.
+## aiming for; the ends are rest and the authored peak is that silhouette.
+## `sample` returns these values as-is; `weight` is the caller's blend envelope.
+## Arm X signs are pending Task 4's visual calibration; do not tune them here.
 const _CURVES := {
 	# point: the free hand punches forward while the staff stays planted; a short lean in.
 	"point": [
@@ -219,8 +221,9 @@ static func has(id: String) -> bool:
 	return _ARCHETYPE_OF.has(id)
 
 ## The delta for one spell at `t` (0..1 progress through its archetype's beat).
-## Interpolates each part with smoothstep between the surrounding keys and eases
-## the whole delta with `weight`.
+## Interpolates each part with smoothstep between the surrounding keys and
+## returns the authored pose. The caller blends it with `weight(t)`, so the
+## curves keep the amplitudes written in the table.
 static func sample(id: String, t: float) -> Dictionary:
 	var clamped := clampf(t, 0.0, 1.0)
 	var keys: Array = _CURVES[archetype_for(id)]
@@ -243,13 +246,12 @@ static func sample(id: String, t: float) -> Dictionary:
 		head = _part(a, "head").lerp(_part(b, "head"), u)
 		root = _part(a, "root").lerp(_part(b, "root"), u)
 		break
-	var w := weight(clamped)
 	return {
-		"arm_left": left * w,
-		"arm_right": right * w,
-		"body": body * w,
-		"head": head * w,
-		"root": root * w,
+		"arm_left": left,
+		"arm_right": right,
+		"body": body,
+		"head": head,
+		"root": root,
 	}
 
 ## 0 at the ends, 1 at the midpoint: a smoothstep ramp up over the first half

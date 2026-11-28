@@ -64,3 +64,12 @@ func test_the_weight_is_zero_at_the_ends() -> void:
 func test_an_unknown_spell_falls_back_to_the_point() -> void:
 	assert_eq(MovePerformance.archetype_for("not_a_spell"), "point", "a safe default")
 	assert_almost_eq(MovePerformance.length_for("not_a_spell"), 0.30, 0.001, "and its length")
+
+func test_unknown_spell_is_not_a_performance() -> void:
+	assert_true(not MovePerformance.has("not_a_spell"), "an unknown id is not planned")
+	var unknown := MovePerformance.sample("not_a_spell", 0.5)
+	var fallback := MovePerformance.sample("point", 0.5)
+	for part in PARTS:
+		var a: Vector3 = unknown.get(part, Vector3.ZERO)
+		var b: Vector3 = fallback.get(part, Vector3.ZERO)
+		assert_true(a.is_equal_approx(b), "unknown %s borrows point's pose" % part)
