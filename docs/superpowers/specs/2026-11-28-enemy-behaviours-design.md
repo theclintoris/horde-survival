@@ -85,8 +85,9 @@ Two invariants keep it honest:
 
 - **The player always wins the interaction.** If the target is in strike reach
   in any state, the unit strikes. Nobody ignores you while walking to a slot.
-- **A unit never walks away from a target it can already hit.** Retreat only
-  happens in Recover, and only while the cooldown runs.
+- **A unit never walks away while it is able to strike.** Retreat happens only
+  in Recover, after a swing, while the strike cooldown runs; a body whose
+  cooldown is ready steps in instead.
 
 The attack timer, wind-up, follow-through, status handling and death are
 untouched; only the movement decision before a strike changes. `_facing`
@@ -115,7 +116,7 @@ comment and the `CODEX_HANDOFF.md` bullet move to 240.
 - A raider heads straight at the target; a hound at its slot does not close
   while its cooldown runs.
 - A hound whose cooldown is ready moves at the target, then recovers outward.
-- Two guards spawned consecutively get bearings that are far apart.
+- Two bodies spawned consecutively get bearings that are far apart.
 - A boss hound ignores the cycle and chases.
 - `Spawner.DEFAULT_CAP` is 240 and the cap predicate uses it.
 
