@@ -4,9 +4,11 @@ class_name HeroSelect
 signal hero_chosen(class_id: String)
 signal host_requested(class_id: String)
 signal join_requested(class_id: String)
+signal back_requested
 
 var _ids: Array[String] = []
 var _selected := 0
+var _mode := "solo"
 
 func bind(rows: Dictionary) -> void:
 	var box: VBoxContainer = get_node("Rows")
@@ -62,6 +64,30 @@ func _wire_actions() -> void:
 	var join := get_node_or_null("Actions/Join") as Button
 	if join != null and not join.pressed.is_connected(_join_pressed):
 		join.pressed.connect(_join_pressed)
+	var back := get_node_or_null("Actions/Back") as Button
+	if back != null and not back.pressed.is_connected(_back_pressed):
+		back.pressed.connect(_back_pressed)
+
+## The title screen chooses the mode before this screen appears: solo offers the
+## one action that starts a run, co-op offers hosting and joining. The rows stay
+## the same either way, because the hero is picked before the role.
+func set_mode(mode: String) -> void:
+	_mode = mode
+	var solo := mode == "solo"
+	_set_visible("Actions/Play", solo)
+	_set_visible("Actions/Host", not solo)
+	_set_visible("Actions/Join", not solo)
+
+func mode() -> String:
+	return _mode
+
+func _set_visible(path: String, on: bool) -> void:
+	var node := get_node_or_null(path) as Control
+	if node != null:
+		node.visible = on
+
+func _back_pressed() -> void:
+	back_requested.emit()
 
 func _play() -> void:
 	choose(_selected)

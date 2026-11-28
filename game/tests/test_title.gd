@@ -1,0 +1,128 @@
+extends TestCase
+
+## The title screen's routing and the hero screen's mode. Nothing here moves the
+## tree: `navigate` is switched off, so the tests pin the decision without
+## replacing the running scene.
+
+const SCRATCH := "user://test_title_settings.json"
+
+var _saved_mode := "solo"
+
+func _title() -> TitleScreen:
+	var tree := Engine.get_main_loop() as SceneTree
+	_remove()
+	Settings.path = SCRATCH
+	_saved_mode = Settings.mode
+	var scene: PackedScene = load("res://scenes/title.tscn")
+	var title := scene.instantiate() as TitleScreen
+	title.navigate = false
+	tree.root.add_child(title)
+	return title
+
+func _remove() -> void:
+	if FileAccess.file_exists(SCRATCH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SCRATCH))
+
+func _done(title: TitleScreen) -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	Settings.mode = _saved_mode
+	Settings.path = GameSettings.PATH
+	_remove()
+	tree.root.remove_child(title)
+	title.free()
+
+func test_the_title_offers_four_ways_in() -> void:
+	var title := _title()
+	assert_true(title.get_node_or_null("Menu/Items/Solo") is Button, "solo")
+	assert_true(title.get_node_or_null("Menu/Items/Coop") is Button, "coop")
+	assert_true(title.get_node_or_null("Menu/Items/Options") is Button, "options")
+	assert_true(title.get_node_or_null("Menu/Items/Quit") is Button, "quit")
+	_done(title)
+
+func test_solo_records_the_mode_and_the_run_scene() -> void:
+	var title := _title()
+	title.choose("solo")
+	assert_eq(Settings.mode, "solo", "solo mode recorded")
+	assert_eq(title.next_scene, "res://scenes/arena.tscn", "run scene queued")
+	_done(title)
+
+func test_coop_records_the_mode() -> void:
+	var title := _title()
+	title.choose("coop")
+	assert_eq(Settings.mode, "coop", "coop mode recorded")
+	_done(title)
+
+func test_options_toggle_the_menu() -> void:
+	var title := _title()
+	assert_true(not title.options_visible(), "options start hidden")
+	title.choose("options")
+	assert_true(title.options_visible(), "options open")
+	assert_true(not (title.get_node("Menu") as Control).visible, "menu hides")
+	title.hide_options()
+	assert_true(not title.options_visible(), "options close")
+	_done(title)
+
+func test_a_music_slider_sets_and_saves_the_volume() -> void:
+	var title := _title()
+	title.on_music(50.0)
+	assert_almost_eq(Settings.music_volume, 0.5, 0.001, "half music")
+	var probe := GameSettings.new()
+	probe.path = SCRATCH
+	probe.load_settings()
+	assert_almost_eq(probe.music_volume, 0.5, 0.001, "the slider reached disk")
+	probe.free()
+	_done(title)
+
+func test_a_sound_slider_clamps_at_the_ends() -> void:
+	var title := _title()
+	title.on_sound(140.0)
+	assert_almost_eq(Settings.sfx_volume, 1.0, 0.001, "over the top clamps")
+	_done(title)
+
+func test_damage_numbers_toggle_saves() -> void:
+	var title := _title()
+	title.on_numbers(false)
+	assert_true(not Settings.damage_numbers, "numbers off")
+	var probe := GameSettings.new()
+	probe.path = SCRATCH
+	probe.load_settings()
+	assert_true(not probe.damage_numbers, "the toggle reached disk")
+	probe.free()
+	_done(title)
+
+func test_solo_hero_screen_offers_only_play() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var screen: PackedScene = load("res://ui/hero_select.tscn")
+	var hero := screen.instantiate() as HeroSelect
+	tree.root.add_child(hero)
+	hero.set_mode("solo")
+	assert_true((hero.get_node("Actions/Play") as Button).visible, "play shown")
+	assert_true(not (hero.get_node("Actions/Host") as Button).visible, "host hidden")
+	assert_true(not (hero.get_node("Actions/Join") as Button).visible, "join hidden")
+	tree.root.remove_child(hero)
+	hero.free()
+
+func test_coop_hero_screen_offers_host_and_join() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var screen: PackedScene = load("res://ui/hero_select.tscn")
+	var hero := screen.instantiate() as HeroSelect
+	tree.root.add_child(hero)
+	hero.set_mode("coop")
+	assert_true(not (hero.get_node("Actions/Play") as Button).visible, "play hidden")
+	assert_true((hero.get_node("Actions/Host") as Button).visible, "host shown")
+	assert_true((hero.get_node("Actions/Join") as Button).visible, "join shown")
+	tree.root.remove_child(hero)
+	hero.free()
+
+func test_the_hero_screen_back_button_asks_for_the_title() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var screen: PackedScene = load("res://ui/hero_select.tscn")
+	var hero := screen.instantiate() as HeroSelect
+	tree.root.add_child(hero)
+	hero.bind(ClassRegistry.load_all("res://classes/classes.json"))
+	var asked := [0]
+	hero.back_requested.connect(func() -> void: asked[0] += 1)
+	(hero.get_node("Actions/Back") as Button).pressed.emit()
+	assert_eq(asked[0], 1, "back asks for the title")
+	tree.root.remove_child(hero)
+	hero.free()

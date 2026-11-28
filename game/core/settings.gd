@@ -18,11 +18,20 @@ const PATH := "user://settings.json"
 const WINDOW_MODES := ["windowed", "fullscreen"]
 
 var mode := "solo"
+var path := PATH
 
 var window_mode := "windowed"
 var music_volume := 0.7
 var sfx_volume := 0.8
 var damage_numbers := true
+
+func save() -> bool:
+	return save_to(path)
+
+## The file the autoload reads and writes; tests point it at a scratch path so a
+## run never edits the player's real options.
+func load_settings() -> bool:
+	return load_from(path)
 
 func save_to(path := PATH) -> bool:
 	var file := FileAccess.open(path, FileAccess.WRITE)

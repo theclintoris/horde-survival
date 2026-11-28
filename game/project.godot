@@ -2,7 +2,7 @@ config_version=5
 
 [application]
 config/name="Horde Survival Slice"
-run/main_scene="res://scenes/arena.tscn"
+run/main_scene="res://scenes/title.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
 
 [autoload]

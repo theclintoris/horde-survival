@@ -67,3 +67,7 @@ text = "Host"
 [node name="Join" type="Button" parent="Actions"]
 mouse_filter = 0
 text = "Join"
+
+[node name="Back" type="Button" parent="Actions"]
+mouse_filter = 0
+text = "Back"

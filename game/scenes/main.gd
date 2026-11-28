@@ -26,6 +26,7 @@ const PAUSE_TICKER := preload("res://ui/pause_ticker.gd")
 const SHOP_SCENE := preload("res://ui/shop.tscn")
 const HERO_SELECT_SCENE := preload("res://ui/hero_select.tscn")
 const LOBBY_SCENE := preload("res://ui/lobby.tscn")
+const TITLE_SCENE := "res://scenes/title.tscn"
 const ENEMY_SCENE := preload("res://combat/enemy.tscn")
 const WIZARD_SCENE := preload("res://player/wizard.tscn")
 const RIG_SCENE := preload("res://player/camera_rig.tscn")
@@ -170,6 +171,8 @@ func _show_hero_select() -> void:
 	_hero_select.hero_chosen.connect(_on_hero_chosen)
 	_hero_select.host_requested.connect(_on_host_requested)
 	_hero_select.join_requested.connect(_on_join_requested)
+	_hero_select.back_requested.connect(_on_hero_back)
+	_hero_select.set_mode(Settings.mode)
 
 ## Opens the between-runs shop over the hero screen. Purchases write the profile
 ## immediately, so a crash after a purchase cannot lose the gold.
@@ -211,6 +214,12 @@ func _on_join_requested(class_id: String) -> void:
 
 ## Opens the lobby over the hero screen. The session owns the socket and the
 ## router call; the lobby only shows what the session reports.
+func _on_hero_back() -> void:
+	if is_instance_valid(_hero_select):
+		_hero_select.queue_free()
+		_hero_select = null
+	get_tree().change_scene_to_file(TITLE_SCENE)
+
 func _open_lobby(mode: String, class_id: String) -> void:
 	if is_instance_valid(_hero_select):
 		_hero_select.queue_free()

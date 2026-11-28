@@ -1,0 +1,256 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scenes/title.gd" id="1"]
+
+[sub_resource type="StyleBoxFlat" id="Panel"]
+bg_color = Color(0.045, 0.075, 0.095, 0.94)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.28, 0.43, 0.47, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[node name="Title" type="Control"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+script = ExtResource("1")
+
+[node name="Backdrop" type="ColorRect" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.025, 0.045, 0.06, 1)
+
+[node name="Name" type="Label" parent="."]
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -480.0
+offset_top = -280.0
+offset_right = 480.0
+offset_bottom = -190.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_colors/font_color = Color(0.86, 0.91, 0.9, 1)
+theme_override_font_sizes/font_size = 64
+text = "HORDE SURVIVAL"
+horizontal_alignment = 1
+
+[node name="Tagline" type="Label" parent="."]
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -480.0
+offset_top = -186.0
+offset_right = 480.0
+offset_bottom = -156.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_colors/font_color = Color(0.55, 0.68, 0.68, 1)
+theme_override_font_sizes/font_size = 19
+text = "hold the meadow until the horn sounds"
+horizontal_alignment = 1
+
+[node name="Menu" type="Control" parent="."]
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -150.0
+offset_top = -60.0
+offset_right = 150.0
+offset_bottom = 220.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Items" type="VBoxContainer" parent="Menu"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/separation = 14
+
+[node name="Solo" type="Button" parent="Menu/Items"]
+custom_minimum_size = Vector2(0, 56)
+mouse_filter = 0
+theme_override_font_sizes/font_size = 24
+text = "Play solo"
+
+[node name="Coop" type="Button" parent="Menu/Items"]
+custom_minimum_size = Vector2(0, 56)
+mouse_filter = 0
+theme_override_font_sizes/font_size = 24
+text = "Co-op"
+
+[node name="Options" type="Button" parent="Menu/Items"]
+custom_minimum_size = Vector2(0, 56)
+mouse_filter = 0
+theme_override_font_sizes/font_size = 24
+text = "Options"
+
+[node name="Quit" type="Button" parent="Menu/Items"]
+custom_minimum_size = Vector2(0, 56)
+mouse_filter = 0
+theme_override_font_sizes/font_size = 24
+text = "Quit"
+
+[node name="Options" type="PanelContainer" parent="."]
+visible = false
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -330.0
+offset_top = -230.0
+offset_right = 330.0
+offset_bottom = 250.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_styles/panel = SubResource("Panel")
+
+[node name="Rows" type="VBoxContainer" parent="Options"]
+layout_mode = 2
+theme_override_constants/separation = 18
+mouse_filter = 1
+
+[node name="Heading" type="Label" parent="Options/Rows"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 28
+text = "Options"
+horizontal_alignment = 1
+
+[node name="WindowRow" type="HBoxContainer" parent="Options/Rows"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="Label" type="Label" parent="Options/Rows/WindowRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 20
+text = "Window"
+
+[node name="WindowMode" type="OptionButton" parent="Options/Rows/WindowRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(220, 40)
+mouse_filter = 0
+item_count = 2
+popup/item_0/text = "Windowed"
+popup/item_0/id = 0
+popup/item_1/text = "Fullscreen"
+popup/item_1/id = 1
+
+[node name="MusicRow" type="HBoxContainer" parent="Options/Rows"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="Label" type="Label" parent="Options/Rows/MusicRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 20
+text = "Music"
+
+[node name="Music" type="HSlider" parent="Options/Rows/MusicRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(220, 40)
+mouse_filter = 0
+max_value = 100.0
+step = 1.0
+value = 70.0
+
+[node name="SoundRow" type="HBoxContainer" parent="Options/Rows"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="Label" type="Label" parent="Options/Rows/SoundRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 20
+text = "Sound"
+
+[node name="Sound" type="HSlider" parent="Options/Rows/SoundRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(220, 40)
+mouse_filter = 0
+max_value = 100.0
+step = 1.0
+value = 80.0
+
+[node name="NumbersRow" type="HBoxContainer" parent="Options/Rows"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="Label" type="Label" parent="Options/Rows/NumbersRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 20
+text = "Damage numbers"
+
+[node name="DamageNumbers" type="CheckButton" parent="Options/Rows/NumbersRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(220, 40)
+mouse_filter = 0
+button_pressed = true
+
+[node name="ResetRow" type="HBoxContainer" parent="Options/Rows"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="Label" type="Label" parent="Options/Rows/ResetRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 20
+text = "Progress"
+
+[node name="Reset" type="Button" parent="Options/Rows/ResetRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(220, 40)
+mouse_filter = 0
+text = "Reset progress"
+
+[node name="Status" type="Label" parent="Options/Rows/ResetRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.55, 0.68, 0.68, 1)
+theme_override_font_sizes/font_size = 16
+
+[node name="Spacer" type="Control" parent="Options/Rows"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="BackRow" type="HBoxContainer" parent="Options/Rows"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 16
+
+[node name="Back" type="Button" parent="Options/Rows/BackRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(220, 48)
+mouse_filter = 0
+theme_override_font_sizes/font_size = 22
+text = "Back"
+
+[node name="Version" type="Label" parent="."]
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -260.0
+offset_top = -46.0
+offset_right = -26.0
+offset_bottom = -22.0
+grow_horizontal = 0
+grow_vertical = 0
+theme_override_colors/font_color = Color(0.4, 0.52, 0.54, 1)
+theme_override_font_sizes/font_size = 15
+text = "slice build"
+horizontal_alignment = 2
