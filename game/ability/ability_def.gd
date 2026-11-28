@@ -7,6 +7,9 @@ class_name AbilityDef
 @export var cadence := 1.20
 @export var range_m := 14.0
 @export var area := 2.5
+## Full width of a `line` emitter's corridor, in metres. Its `area` still feeds
+## the recipe; Reach grows the corridor's length, not its width.
+@export var line_width := 1.2
 @export var base_heal := 0.0
 @export var duration := 0.0
 ## Seconds between the cast and where its payload lands, for a delayed strike.

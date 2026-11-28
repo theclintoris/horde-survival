@@ -974,6 +974,29 @@ func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target
 			# point; a direct call must not fall back to the last one.
 			who.origin = origin
 			_nova(who, damage, member, at, _imbue_of(member))
+		"line":
+			# Mana Lance pierces: one corridor from the emission's origin along
+			# its aim, out to the spell's reach. The width is the spell's
+			# `line_width`, not the Reach-grown `cast_area()`: Reach lengthens
+			# the lance, it does not fatten it. Every caught body takes one hit;
+			# a multicast emission resolves its own corridor at its own `at`, so
+			# a second sweep is the caster's choice rather than a double hit.
+			var aim := at if at.is_finite() else target
+			var facing := Vector3(aim.x - origin.x, 0.0, aim.z - origin.z)
+			var body := _body_of(member)
+			if facing.is_zero_approx():
+				facing = body.facing if body != null else Vector3.FORWARD
+			if facing.is_zero_approx():
+				facing = Vector3.FORWARD
+			for caught in LineCast.hits(origin, facing, who.cast_range(),
+					who.definition.line_width * 0.5, spawner.get_children()):
+				# `LineCast` already skips non-3D bodies; this check is for the
+				# damage entry point's own type, so only foes take a hit.
+				var foe := caught as Enemy
+				if foe == null:
+					continue
+				CombatWiring.resolve_hit(foe, damage, _imbue_of(member), "hit",
+						who.last_crit, _report_dealt, _report_arc, _report_burst)
 		_:
 			cast_at(origin, target, damage, _body_of(member), who.last_crit)
 	# Every emitter gets the body's performance and one spell effect after its

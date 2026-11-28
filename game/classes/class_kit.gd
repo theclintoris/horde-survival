@@ -82,6 +82,9 @@ static func _def_from_row(row: Dictionary) -> AbilityDef:
 		def.cleanse.assign(row["cleanse"])
 	def.cadence = float(row.get("cooldown", def.cadence))
 	def.area = float(row.get("radius", def.area))
+	# A line spell's radius is the corridor's width, not a burst radius. Reach
+	# lengthens the corridor, so this stays un-grown.
+	def.line_width = float(row.get("radius", def.line_width))
 	def.arc_degrees = float(row.get("arc_degrees", def.arc_degrees))
 	if def.emitter == "weapon":
 		def.range_m = def.area
