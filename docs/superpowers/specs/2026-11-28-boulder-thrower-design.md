@@ -72,7 +72,8 @@ only, `reset_budget()`.
 
 `game/combat/enemy.gd` — the guard gains `_throws = true` and loses `_stalk`/`Phase.DART`;
 `Phase.THROW` is added (the hound keeps `WINDUP`/`LUNGE`/`SKID` for its charge).
-The guard's cycle becomes `CLOSE -> HOLD -> THROW -> CLOSE`:
+The guard's cycle becomes `CLOSE -> THROW -> HOLD -> CLOSE`, with `HOLD -> THROW`
+when it is already on its ring:
 
 - `CLOSE`: walk to the slot, as now.
 - The throw clock (`_throw_cd_left`) runs in every walking phase, not only in `HOLD`.
@@ -87,13 +88,15 @@ The guard's cycle becomes `CLOSE -> HOLD -> THROW -> CLOSE`:
 - `THROW`: velocity ZERO; after the 0.55 s wind-up, release one boulder aimed at where
   the player stands, set `_throw_cd_left = 3.0` and go back to walking.
 
-The clock only runs in `HOLD`, so it is banked while the guard is re-closing: a guard
-whose clock has already run out and whose slot slid away walks back and plants on the
-frame it reaches its ring, even after 2.5 s of walking — the walk costs it position and
-its usual 0.55 s wind-up, never a fresh 3.0 s wait. That is deliberate pressure — moving
-away from a ready guard costs position, not the throw — and worth a playtest; the dial is
-to drain the banked clock while re-closing. A guard that still owed time owes the same
-time when it arrives.
+The clock drains while the guard walks, so it is never banked: a guard whose
+clock has run out and whose slot slid away keeps closing and plants on the first
+frame it is inside 6 m, wherever it stands. Moving away from a guard that is
+already inside range does not save the player — the plant is committed — but
+outrunning the guard leaves it walking with a ready clock, so the first moment
+it gets close it throws. That is deliberate pressure and worth a playtest; the
+dials are the stop range and the cadence. Distance is measured as plain ground
+distance, so a player inside 6 m but behind the guard still gets a throw: the
+0.55 s wind-up is spent turning to face them.
 
 Chill and time-warp slow the club (`_contact_cooldown` and `_advance_swing` are ticked by
 `attack_rate`) but not the throw: `_throw_cd_left` and `_throw_left` are ticked by the raw
@@ -120,10 +123,12 @@ Headless, in `game/tests/test_boulder.gd` plus additions to
 - `test_enemy_modes.gd`: a holding guard plants in THROW once its clock expires, not
   before; a released rock starts the 3.0 s cadence; the wind-up and cadence are pinned to
   0.55 s / 3.0 s; a real 60 Hz throw releases its rock at the end of the wind-up and the
-  second rock waits out the whole cadence; a guard with a ready clock but short of its
-  ring keeps walking and never plants; a refused throw retries in 0.5 s; the rock is
-  parented under the player's parent, never the spawner; the club cancels a wind-up and
-  still lands; raiders, hounds and bosses never throw.
+  second rock waits out the whole cadence; a guard too far out keeps walking with a ready
+  clock, while one inside the 6 m stop range plants where it stands; the clock drains
+  while it walks; a planted guard throws even when the player runs; it walks again after
+  the throw; a slower kite still gets a rock; a refused throw retries in 0.5 s; the rock
+  is parented under the player's parent, never the spawner; the club cancels a wind-up
+  and still lands; raiders, hounds and bosses never throw.
 
 ## Files
 

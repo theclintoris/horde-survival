@@ -4,11 +4,16 @@ Present-tense status for anyone picking this up cold. Design history lives in `H
 this file is "where the work is right now and what to do next".
 
 ## Since this milestone
-- **Guards throw boulders from their ring**: a guard whose throw clock is ready plants for a
-  0.55 s wind-up and lobs a rock at where the player stood; a released rock starts a 3.0 s
-  cadence, the first comes 1.0 s after the guard reaches its ring, and a refused throw retries in
-  0.5 s. `Phase.DART` is retired — the guard holds, plants and throws, while the club still wins
-  inside its own reach (`game/combat/enemy.gd` `_ring_velocity`, `_release_throw`).
+- **Guards stop and throw from where they stand**: a guard whose throw clock is ready
+  plants for a 0.55 s wind-up as soon as it is within 6.0 m of the player, wherever that
+  is — it does not wait to reach its ring, because a kiting player slides the ring away.
+  The clock runs in every walking phase (`CLOSE`, `HOLD`, `RECOVER`), not only in `HOLD`;
+  the first rock is owed 1.0 s of walking after the guard spawns, a released rock starts a
+  3.0 s cadence, and a refused throw retries in 0.5 s. The plant commits: leaving range
+  does not cancel it, only the club inside its reach does, and after the throw the guard
+  walks again. `Phase.DART` is retired — the guard holds, plants and throws, while the
+  club still wins inside its own reach (`game/combat/enemy.gd` `_ring_velocity`,
+  `_release_throw`).
   The boulder (`game/combat/boulder.gd`) is the horde's only ranged attack: a faceted
   `LowPolyMesh` rock built in code, 6 live at once, 11 m/s at 18 m/s², 12 damage — exactly the
   guard's club. It is spawned under the target's parent (`Main`), **never under the spawner**:
@@ -82,7 +87,7 @@ this file is "where the work is right now and what to do next".
 ## Run it
 - Godot **4.7.2** standard build at `D:\GameDev\bin\godot.cmd`.
 - Suite: `D:\GameDev\bin\godot.cmd --headless --path game --script res://tests/run_all.gd`
-  → **`TESTS 845 passed 0 failed`**, and the process exits 0 with no leak warnings. Three
+  → **`TESTS 857 passed 0 failed`**, and the process exits 0 with no leak warnings. Three
   log lines is normal. Nodes a test builds by hand go through `TestCase.track(...)` so the
   runner can free them (`game/tests/test_case.gd` `cleanup`), and the audio director skips
   playback under the headless Dummy driver, which never releases a started stream.

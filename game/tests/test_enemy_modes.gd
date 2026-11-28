@@ -124,35 +124,76 @@ func test_a_guard_backs_out_even_when_it_is_still_in_reach() -> void:
 	assert_true(velocity.length() > 0.0, "a body mid-swing does not stand in reach")
 	assert_true(velocity.dot(enemy.position) > 0.0, "it leaves the pile while the cooldown runs")
 
-## The old gate here (`offset.length() <= 9.0`) could never bind: THROW
-## is only entered from HOLD, and HOLD plants only within twice the arrive radius
-## of a slot that sits 5.0 m out, so the target was always within ~5.8 m. The
-## honest reason this guard walks is the ring: it is inside the old 9 m gate yet
-## 1.5 m off its own slot.
-func test_a_guard_short_of_its_ring_keeps_walking_with_a_ready_clock() -> void:
+## The stop range is measured to the player, not to the ring: at 8.5 m a guard
+## with a ready clock is still outside it, so it keeps walking in. The ring is
+## not where the throw waits any more — the 6 m stop range is.
+func test_a_guard_too_far_to_throw_keeps_walking_with_a_ready_clock() -> void:
 	var enemy := _body(Enemy.Archetype.BRIAR_GUARD, Vector3.ZERO, 0)
 	enemy.target = _target(Vector3.ZERO)
-	enemy.position = enemy._slot_point() + Vector3(0.0, 0.0, 1.5)
-	enemy._phase = Enemy.Phase.HOLD
+	enemy.position = Vector3(0.0, 0.0, 8.5)
+	enemy._phase = Enemy.Phase.CLOSE
 	enemy._throw_cd_left = 0.0
 	var gap := (enemy._slot_point() - enemy.position).length()
 	assert_true(
 		gap > Enemy.ARRIVE_RADIUS * 2.0,
-		"the guard is %.1f m from its ring, so the hold must break into a walk" % gap
+		"the guard is %.1f m off its ring, so it is still closing" % gap
 	)
-	var reach := (enemy.target.position - enemy.position).length()
+	for i in 10:
+		var velocity := _steer(enemy)
+		assert_eq(enemy._phase, Enemy.Phase.CLOSE, "8.5 m out, a ready clock only walks")
+		assert_almost_eq(velocity.length(), enemy.move_speed(), 0.001, "at its own walk, not a dart")
+	assert_true(enemy._throw_left <= 0.0, "and it never planted")
+
+func test_a_guard_stops_once_it_is_close_enough_to_throw() -> void:
+	var enemy := _body(Enemy.Archetype.BRIAR_GUARD, Vector3.ZERO, 0)
+	enemy.target = _target(Vector3.ZERO)
+	enemy.position = Vector3(0.0, 0.0, 5.5)
+	enemy._phase = Enemy.Phase.CLOSE
+	enemy._throw_cd_left = 0.0
 	assert_true(
-		reach <= 9.0,
-		"and it is %.1f m from the target, inside the 9 m gate the range check used" % reach
+		(enemy._slot_point() - enemy.position).length() > Enemy.ARRIVE_RADIUS * 2.0,
+		"the guard is off its ring: the plant must not wait for the slot"
 	)
 	var velocity := _steer(enemy)
-	assert_eq(enemy._phase, Enemy.Phase.CLOSE, "a guard short of its ring walks in, clock ready or not")
-	assert_true(enemy._phase != Enemy.Phase.THROW, "so it never plants from off its ring")
-	assert_almost_eq(velocity.length(), enemy.move_speed(), 0.001, "at its own walk, not a dart")
-	assert_true(
-		velocity.dot(enemy.target.position - enemy.position) > 0.0,
-		"toward the target's side of the ring"
-	)
+	assert_eq(enemy._phase, Enemy.Phase.THROW, "inside 6 m a ready guard plants where it stands")
+	assert_eq(velocity, Vector3.ZERO, "and holds still")
+	assert_almost_eq(enemy._throw_left, enemy._throw_windup, 0.001, "with the whole wind-up owed")
+
+func test_a_guard_with_a_running_clock_keeps_walking_inside_the_stop_range() -> void:
+	var enemy := _body(Enemy.Archetype.BRIAR_GUARD, Vector3.ZERO, 0)
+	enemy.target = _target(Vector3.ZERO)
+	enemy.position = Vector3(0.0, 0.0, 5.5)
+	enemy._phase = Enemy.Phase.CLOSE
+	enemy._throw_cd_left = 0.5
+	var velocity := _steer(enemy)
+	assert_eq(enemy._phase, Enemy.Phase.CLOSE, "a clock still owing time does not plant")
+	assert_almost_eq(velocity.length(), enemy.move_speed(), 0.001, "it keeps walking")
+	assert_almost_eq(enemy._throw_cd_left, 0.5 - 1.0 / 60.0, 0.001, "and the clock runs down")
+
+## The bug the owner reported: the clock only ticked in HOLD, which a kiting
+## player's sliding slot never let the guard reach. It now ticks on every step
+## the guard walks, so a ready clock meets the guard when it finally gets close.
+func test_the_throw_clock_runs_while_the_guard_walks() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var host := Node3D.new()
+	track(host)
+	tree.root.add_child(host)
+	var target := Node3D.new()
+	track(target)
+	host.add_child(target)
+	await tree.physics_frame
+	var guard := _body(Enemy.Archetype.BRIAR_GUARD, Vector3.ZERO, 0)
+	host.add_child(guard)
+	guard.global_position = Vector3(0.0, 0.0, 12.0)
+	guard.target = target
+	guard._phase = Enemy.Phase.CLOSE
+	guard._throw_cd_left = 1.0
+	for i in 60:
+		await tree.physics_frame
+	assert_almost_eq(guard._throw_cd_left, 0.0, 0.0001, "one second of walking drains the 1.0 s clock")
+	assert_eq(guard._phase, Enemy.Phase.CLOSE, "12 m out, it is still too far to throw")
+	assert_true(guard.velocity.length() > 0.0, "so the guard is still walking")
+	host.free()
 
 func test_the_ring_moves_with_the_target() -> void:
 	var enemy := _body(Enemy.Archetype.BRIAR_GUARD, Vector3(4.5, 0.0, 0.0), 0)
@@ -208,6 +249,7 @@ func test_the_guard_throw_numbers_are_the_spec_numbers() -> void:
 	assert_true(guard._throws, "the guard is the body that owns the throw")
 	assert_almost_eq(guard._throw_windup, 0.55, 0.0001, "throw wind-up")
 	assert_almost_eq(guard._throw_cd, 3.0, 0.0001, "throw cadence")
+	assert_almost_eq(guard._throw_stop, 6.0, 0.0001, "stop range")
 
 ## The wind-up is real physics time, not just a field on the page: 33 ticks at
 ## 60 Hz are the 0.55 s plant, and the rock appears on the tick the clock reaches
@@ -272,6 +314,83 @@ func test_a_second_rock_waits_out_the_whole_cadence() -> void:
 		await tree.physics_frame
 	assert_eq(_rocks(host), 1, "the second rock comes at the end of its own 0.55 s wind-up")
 	host.free()
+
+## A plant is committed: once THROW starts, only the club can cancel it. The
+## player running out of range must not waste the wind-up the guard paid for.
+func test_a_planted_guard_throws_even_when_the_player_runs() -> void:
+	Boulder.reset_budget()
+	var main := await _run()
+	track(main)
+	var guard := Main.ENEMY_SCENE.instantiate() as Enemy
+	guard.configure(Enemy.Archetype.BRIAR_GUARD)
+	guard.set_slot(0)
+	main.add_child(guard)
+	guard.global_position = main.player.global_position + Vector3(0.0, 0.0, 5.5)
+	guard.target = main.player
+	guard._phase = Enemy.Phase.CLOSE
+	guard._throw_cd_left = 0.0
+	guard._pursue(1.0 / 60.0, guard.move_speed(), 1.0)
+	assert_eq(guard._phase, Enemy.Phase.THROW, "close enough, the guard plants")
+	main.player.global_position += Vector3(0.0, 0.0, -8.0)
+	for i in 60:
+		await _tree().physics_frame
+	assert_eq(_rocks(main), 1, "a committed plant still throws after the player runs")
+	main.free()
+
+func test_a_guard_walks_again_after_it_throws() -> void:
+	Boulder.reset_budget()
+	var main := await _run()
+	track(main)
+	var guard := Main.ENEMY_SCENE.instantiate() as Enemy
+	guard.configure(Enemy.Archetype.BRIAR_GUARD)
+	guard.set_slot(0)
+	main.add_child(guard)
+	guard.global_position = main.player.global_position + Vector3(0.0, 0.0, 5.5)
+	guard.target = main.player
+	guard._phase = Enemy.Phase.CLOSE
+	guard._throw_cd_left = 0.0
+	guard._pursue(1.0 / 60.0, guard.move_speed(), 1.0)
+	var thrown := false
+	for i in 60:
+		await _tree().physics_frame
+		if _rocks(main) > 0:
+			thrown = true
+			break
+	assert_true(thrown, "the guard let its rock go")
+	var walked := false
+	for i in 10:
+		await _tree().physics_frame
+		if guard.velocity.length() > 0.0:
+			walked = true
+			break
+	assert_true(guard._throw_cd_left > 0.0, "the 3 s cadence is running")
+	assert_true(walked, "and the guard walks again after the throw")
+	main.free()
+
+## The player-facing bug, end to end: a 2.0 m/s kite is slower than the guard's
+## 2.25 m/s walk, so the guard closes the last of the gap and throws. The first
+## cut never did, because the clock was frozen while it was stuck in CLOSE.
+func test_a_guard_eventually_throws_at_a_slower_kite() -> void:
+	Boulder.reset_budget()
+	var main := await _run()
+	track(main)
+	var guard := Main.ENEMY_SCENE.instantiate() as Enemy
+	guard.configure(Enemy.Archetype.BRIAR_GUARD)
+	guard.set_slot(0)
+	main.add_child(guard)
+	guard.global_position = main.player.global_position + Vector3(0.0, 0.0, 5.5)
+	guard.target = main.player
+	var away := Vector3(0.0, 0.0, -1.0)
+	var step := 1.0 / 60.0
+	var thrown := false
+	for i in 360:
+		main.player.global_position += away * 2.0 * step
+		await _tree().physics_frame
+		if _rocks(main) > 0:
+			thrown = true
+			break
+	assert_true(thrown, "a guard catches a 2.0 m/s kite and throws within 6 s")
+	main.free()
 
 func test_a_released_throw_starts_a_three_second_cooldown() -> void:
 	Boulder.reset_budget()

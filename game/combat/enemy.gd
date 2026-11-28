@@ -49,14 +49,15 @@ var _surrounds := false
 var _standoff := 0.0
 var _retreat_scale := 1.0
 var _phase := Phase.CLOSE
-## The boulder a guard throws from its ring: the wind-up before the release, the
-## cadence after one, and the clocks that drive them. Only a guard owns a throw;
-## the ring's standoff is the range, so there is no separate distance gate.
+## The boulder a guard throws: the wind-up before the release, the cadence after
+## one, the distance at which a ready guard plants instead of walking, and the
+## clocks that drive them. Only a guard owns a throw.
 var _throws := false
 var _throw_windup := 0.0
 var _throw_cd := 0.0
 var _throw_cd_left := 0.0
 var _throw_left := 0.0
+var _throw_stop := 0.0
 var _throw_ready := false
 ## The charge a hound owns: the range that starts it, the crouch, the sprint,
 ## the damage multiple, the skid it owes afterwards and the wait before the next.
@@ -168,6 +169,7 @@ func configure(kind: int) -> void:
 	_throw_cd = 0.0
 	_throw_cd_left = 0.0
 	_throw_left = 0.0
+	_throw_stop = 0.0
 	_throw_ready = false
 	match archetype:
 		Archetype.BRAMBLE_HOUND:
@@ -202,13 +204,13 @@ func configure(kind: int) -> void:
 			_surrounds = true
 			_standoff = 5.0
 			_retreat_scale = 0.70
-			# The guard holds its ring and throws from it. The first rock is owed
-			# one second after it reaches the ring: the clock only runs in HOLD,
-			# so the walk in does not spend it. The standoff is the range, so a
-			# guard in its slot always throws once the clock is ready.
+			# The guard stops and throws from where it stands once it is within
+			# six metres of the player, then walks again. The ring is only where
+			# it waits between throws, never a place it must reach first.
 			_throws = true
 			_throw_windup = 0.55
 			_throw_cd = 3.0
+			_throw_stop = 6.0
 			_throw_cd_left = 1.0
 
 func make_elite(element: String) -> void:
@@ -249,6 +251,7 @@ func make_boss(boss_name: String, multiplier: float, element: String) -> void:
 	_throw_left = 0.0
 	_throw_ready = false
 	_throw_cd_left = 0.0
+	_throw_stop = 0.0
 
 func move_speed() -> float:
 	return _move_speed
@@ -469,23 +472,26 @@ func _slot_point() -> Vector3:
 	return _place(target) + Vector3(cos(slot_angle), 0.0, sin(slot_angle)) * _standoff
 
 ## The surrounder's cycle. CLOSE walks to the ring, HOLD waits out the strike
-## cooldown and the throw clock, THROW plants for the wind-up, RECOVER backs out.
-## Falling back is what keeps a surrounder off the pile; it is driven by the same
-## cooldown that gates the next strike, so a unit that has just swung is always
-## the one leaving.
+## cooldown there, THROW plants for the wind-up, RECOVER backs out. The throw
+## clock runs in every walking phase, and a ready guard within `_throw_stop` of
+## its target plants where it stands: it does not have to reach its slot first,
+## because a kiting player keeps sliding the slot away from it. Falling back is
+## what keeps a surrounder off the pile; it is driven by the same cooldown that
+## gates the next strike, so a unit that has just swung is always the one leaving.
 func _ring_velocity(step: float, speed: float) -> Vector3:
 	var to_slot := _slot_point() - _place(self)
 	to_slot.y = 0.0
+	if _phase == Phase.CLOSE or _phase == Phase.HOLD or _phase == Phase.RECOVER:
+		_throw_cd_left = maxf(0.0, _throw_cd_left - step)
+	if _throws and _throw_cd_left == 0.0 and (_phase == Phase.CLOSE or _phase == Phase.HOLD):
+		if (_place(target) - _place(self)).length() <= _throw_stop:
+			_phase = Phase.THROW
+			_throw_left = _throw_windup
+			return Vector3.ZERO
 	match _phase:
 		Phase.HOLD:
-			_throw_cd_left = maxf(0.0, _throw_cd_left - step)
 			if to_slot.length() > ARRIVE_RADIUS * 2.0:
 				_phase = Phase.CLOSE
-			elif _throws and _throw_cd_left == 0.0:
-				_phase = Phase.THROW
-				_throw_left = _throw_windup
-			if _phase == Phase.THROW:
-				return Vector3.ZERO
 			if _phase == Phase.CLOSE:
 				return to_slot.normalized() * speed
 			return Vector3.ZERO
