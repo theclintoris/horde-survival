@@ -96,6 +96,9 @@ var fx: ElementFx
 ## Every cast's own effect. One node for the whole run: a cast hands it a recipe
 ## and a tint, and it recycles its pool instead of allocating per frame.
 var spell_fx: SpellFx
+## Timed ground fields (Gravity Well's pull today, Task 9's slow field later).
+## One node owns every zone so a field is a record, not a scene subtree per cast.
+var spell_zones: SpellZones
 ## Seconds left on the local body's blessing halo. The blessing state is
 ## host-global today, so only the local body gets a timed halo; per-member halos
 ## arrive with per-member blessings.
@@ -494,6 +497,11 @@ func start_run(hero_id: String = "wizard") -> void:
 	_pick_time_left = 0.0
 	_input_accum = 0.0
 	_offers_by_member.clear()
+	# A run reset (or a reused Main) must not inherit its predecessor's fields.
+	# Restart is a scene reload that frees this tree, so this is the reset seam
+	# the old auras/runes would have used.
+	if is_instance_valid(spell_zones):
+		spell_zones.clear()
 	pause_reason = ""
 	_rig_attached = false
 	_last_alive = -1
@@ -539,6 +547,8 @@ func start_run(hero_id: String = "wizard") -> void:
 	add_child(fx)
 	spell_fx = SpellFx.new()
 	add_child(spell_fx)
+	spell_zones = SpellZones.new()
+	add_child(spell_zones)
 	_sync_abilities()
 	hud = HUD_SCENE.instantiate()
 	add_child(hud)
@@ -1021,6 +1031,20 @@ func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target
 				if distance > 0.0:
 					var arrival := blink_to(caster, aim, distance)
 					_nova(who, damage, member, arrival, _imbue_of(member))
+		"pull_zone":
+			spell_zones.add("pull", {
+				"center": at if at.is_finite() else origin,
+				"radius": float(row.get("radius", who.cast_area())),
+				"time_left": float(row.get("duration", who.effect_duration())),
+				"pull": float(row.get("pull_strength", who.definition.pull)),
+				"element": _imbue_of(member),
+				"tint": SpellRecipes.tint_for({
+					"element": _imbue_of(member),
+					"base_tint": SpellRecipes.CLASS_TINTS.get(member.class_id,
+							SpellRecipes.CLASS_TINTS["wizard"]),
+				}),
+				"member": member,
+			})
 		_:
 			cast_at(origin, target, damage, _body_of(member), who.last_crit)
 	# Every emitter gets the body's performance and one spell effect after its
@@ -1888,6 +1912,9 @@ func tick(delta: float) -> void:
 	# them exactly one pulse, never a burst of catch-up healing or damage.
 	_tick_auras(step)
 	_tick_runes(step)
+	# Fields outlive the cast that placed them, so they age on the same clamped
+	# step as every other ground effect.
+	spell_zones.tick(step, spawner.get_children(), _living_bodies())
 	_sync_effect_visuals()
 	if player.is_inside_tree():
 		rig.global_position = player.global_position

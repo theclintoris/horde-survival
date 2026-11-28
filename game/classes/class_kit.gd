@@ -88,6 +88,9 @@ static func _def_from_row(row: Dictionary) -> AbilityDef:
 	# Only a mobility row carries a distance; every other row keeps the 0.0
 	# default, which is what tells the emitter there is nowhere to travel.
 	def.distance = float(row.get("distance", def.distance))
+	# Only a pull-zone row carries a pull strength; the default keeps every
+	# other spell's field inert.
+	def.pull = float(row.get("pull_strength", def.pull))
 	def.arc_degrees = float(row.get("arc_degrees", def.arc_degrees))
 	if def.emitter == "weapon":
 		def.range_m = def.area
