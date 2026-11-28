@@ -1,15 +1,29 @@
-extends SceneTree
+﻿extends SceneTree
 
 ## Screenshots the icon-first HUD and the icon-first level-up cards, over a real
 ## run so the art is judged against the game and not a grey void. Run it as
-##   godot --path game --resolution 1920x1080 --script res://tests/capture_icon_hud.gd
+##   godot --path game --resolution 1920x1080 --position 320,180 \
+##         --script res://tests/capture_icon_hud.gd
 ## with a window (not --headless: the dummy renderer draws nothing). It is not a
 ## test: the name keeps it out of run_all.gd, and it writes into builds/shots.
+## The position is the caller's job: Godot's own screen coordinates disagree with
+## the Windows desktop on this machine, so asking the engine to centre the window
+## put it half off the right edge.
 
 const OUT := "D:/Deepseek Workspaces/horde survival-hud-icons/builds/shots/"
 
 func _initialize() -> void:
 	_capture.call_deferred()
+
+## A capture run is also a thing a human watches, so make sure the window fits
+## on the display it was told to open on.
+func _fit_window() -> void:
+	# _initialize runs before the OS window exists, so wait a frame first.
+	await process_frame
+	var screen := DisplayServer.get_primary_screen()
+	var area := Rect2i(DisplayServer.screen_get_position(screen), DisplayServer.screen_get_size(screen))
+	if root.size.x > area.size.x or root.size.y > area.size.y:
+		root.size = Vector2i(mini(root.size.x, area.size.x), mini(root.size.y, area.size.y))
 
 ## `--script` starts the loop before autoloads are added, so put the two the run
 ## touches in place first.
@@ -26,6 +40,7 @@ func _ensure_autoloads() -> void:
 		root.add_child(node)
 
 func _capture() -> void:
+	await _fit_window()
 	await process_frame
 	_ensure_autoloads()
 	var arena: PackedScene = load("res://scenes/arena.tscn")
