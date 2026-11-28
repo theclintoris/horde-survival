@@ -9,7 +9,7 @@ func test_the_hud_shows_the_whole_equipped_list() -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(main.profile_path))
 	main.start_run("cleric")
 	main.build.add_ability("mend")
-	main.build.abilities[1]["level"] = 2
+	main.build.add_ranks("mend", Aspects.STRENGTH, 1)
 	main._sync_abilities()
 	assert_eq(main.hud.ability_text, "Mace 1 · Mend 2", "the label follows the build")
 	main.free()
@@ -23,7 +23,7 @@ func test_the_ability_line_carries_the_imbues_at_its_end() -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(main.profile_path))
 	main.start_run("cleric")
 	main.build.add_ability("mend")
-	main.build.abilities[1]["level"] = 2
+	main.build.add_ranks("mend", Aspects.STRENGTH, 1)
 	main._sync_abilities()
 	assert_eq(main.hud.ability_text, "Mace 1 · Mend 2", "an un-imbued build stays bare")
 	# The shape the imbue card the deck offers at level ten has.

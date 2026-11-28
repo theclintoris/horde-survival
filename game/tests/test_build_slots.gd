@@ -46,18 +46,19 @@ func test_finalise_sticks() -> void:
 
 func test_ability_level_is_slot_one() -> void:
 	var build := BuildState.new()
-	build.ability_level = 9
-	assert_eq(build.abilities[0]["level"], 9, "setter writes slot one")
+	build.add_ranks("arcane_bolt", Aspects.STRENGTH, 8)
+	assert_eq(build.level_of("arcane_bolt"), 9, "eight ranks is level nine")
 	assert_eq(build.ability_level, 9, "getter reads slot one")
 	build.add_ability("zap")
-	build.apply({"kind": "ability", "ability_id": "zap", "rarity": 1})
-	assert_eq(build.level_of("zap"), 1 + Rarity.ability_levels(1), "the named ability levels")
+	build.add_ranks("zap", Aspects.STRENGTH, Rarity.ability_levels(1))
+	assert_eq(build.level_of("zap"), 1 + Rarity.ability_levels(1), "the named ability grows")
 	assert_eq(build.level_of("arcane_bolt"), 9, "slot one is untouched")
 
-func test_ability_levels_stop_at_fifteen() -> void:
+func test_ability_cards_raise_the_derived_level_through_ranks() -> void:
 	var build := BuildState.new()
 	build.add_ability("zap")
-	build.apply({"kind": "ability", "ability_id": "zap", "new_level": 15})
-	assert_eq(build.level_of("zap"), 15, "set to the ceiling")
+	build.apply({"kind": "ability", "ability_id": "zap", "new_level": 6})
+	assert_eq(build.level_of("zap"), 6, "the card's printed level is the derived one")
+	assert_eq(build.rank_of("zap", Aspects.STRENGTH), 5, "the shim turns it into Strength ranks")
 	build.apply({"kind": "ability", "ability_id": "zap", "rarity": 4})
-	assert_eq(build.level_of("zap"), 15, "clamped")
+	assert_eq(build.level_of("zap"), 6 + Rarity.ability_levels(4), "a rarity-only card keeps growing")

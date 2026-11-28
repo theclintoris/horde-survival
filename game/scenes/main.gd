@@ -682,7 +682,7 @@ func _sync_member(member: PartyMember) -> void:
 			who = Ability.new()
 			add_child(who)
 		who.definition = def
-		who.level = int(entry.get("level", 1))
+		who.level = maxi(1, member.build.level_of(str(entry.get("ability_id", ""))))
 		who.slot = i
 		who.origin = member.wizard.global_position if member.wizard.is_inside_tree() else member.wizard.position
 		# A reused instance keeps its one listener; a new one gets its own.

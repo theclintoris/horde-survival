@@ -15,18 +15,19 @@ func test_damage_card_moves_the_total_by_the_printed_value() -> void:
 	build.apply(card)
 	assert_almost_eq(build.stat_total("Damage"), 45.0, 0.001, "same stat accumulates")
 
-func test_ability_card_raises_level_and_clamps_at_fifteen() -> void:
+func test_ability_card_raises_level_without_a_ceiling() -> void:
 	var build := BuildState.new()
-	build.ability_level = 13
+	build.add_ranks("arcane_bolt", Aspects.STRENGTH, 12)
 	build.apply({"kind": "ability", "ability_id": "arcane_bolt", "rarity": 3})
-	assert_eq(build.ability_level, 15, "clamped")
+	assert_eq(build.level_of("arcane_bolt"), 13 + Rarity.ability_levels(3), "the rarity's steps land")
 	build.apply({"kind": "ability", "ability_id": "arcane_bolt", "rarity": 4})
-	assert_eq(build.ability_level, 15, "still 15")
+	assert_eq(build.level_of("arcane_bolt"), 13 + Rarity.ability_levels(3) + Rarity.ability_levels(4),
+			"ranks have no ceiling")
 
 	# The shipped deck, not a hand-written dict, is what AutoPick and BuildState
 	# actually see; the real offer must carry both upgrade fields.
 	var fresh := BuildState.new()
-	fresh.ability_level = 3
+	fresh.add_ranks("arcane_bolt", Aspects.STRENGTH, 2)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
 	var ability_offer: Dictionary = {}
@@ -39,7 +40,7 @@ func test_ability_card_raises_level_and_clamps_at_fifteen() -> void:
 	assert_eq(int(ability_offer.get("new_level", 0)), 3 + Rarity.ability_levels(int(ability_offer["rarity"])), "new level is the current level plus the rolled rarity step")
 	fresh.apply(ability_offer)
 	assert_true(fresh.ability_level > 3, "applying the real offer raises the level")
-	fresh.ability_level = 14
+	fresh.set_ranks("arcane_bolt", Aspects.STRENGTH, 13)
 	var last_upgrade := CardDeck.offers(fresh.as_context(), rng)[0]
 	assert_eq(last_upgrade["new_level"], 15, "the deck also caps upgrades")
 	assert_eq(CardText.face(last_upgrade), "Arcane Bolt +1 level", "the card prints the actual increase")
@@ -55,7 +56,7 @@ func test_imbue_card_sets_the_element() -> void:
 
 	# Every compatible element can appear in a real draft.
 	var fresh := BuildState.new()
-	fresh.ability_level = 10
+	fresh.add_ranks("arcane_bolt", Aspects.STRENGTH, 9)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 42
 	var seen: Dictionary = {}
@@ -64,7 +65,7 @@ func test_imbue_card_sets_the_element() -> void:
 			if card["kind"] == "imbue":
 				seen[card["element"]] = true
 	assert_eq(seen.size(), 8, "all eight Arcane Bolt imbues can be drafted")
-	fresh.ability_level = 9
+	fresh.set_ranks("arcane_bolt", Aspects.STRENGTH, 8)
 	for card in CardDeck.offers(fresh.as_context(), rng):
 		assert_true(card["kind"] != "imbue", "imbues unlock at ten")
 

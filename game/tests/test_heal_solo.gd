@@ -34,8 +34,9 @@ func test_a_heal_scroll_raises_the_amount() -> void:
 
 func test_the_heal_multiplier_grows_with_the_ability_level() -> void:
 	var main := _cleric_with("mend")
-	main.build.abilities[0]["level"] = 15
-	main.abilities[0].level = 15
+	main.build.add_ranks("mend", Aspects.STRENGTH, 14)
+	main._sync_abilities()
+	assert_eq(main.abilities[0].level, 15, "the ranks are the source of truth")
 	assert_almost_eq(main.heal_mult(main.abilities[0].level), 2.544, 0.001, "affinity x level curve")
 	main.free()
 

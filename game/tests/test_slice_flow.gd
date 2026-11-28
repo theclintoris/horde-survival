@@ -22,7 +22,7 @@ func test_the_clock_stops_at_fifteen_minutes() -> void:
 	assert_true(main.player != null, "the arena starts itself")
 	var finished := [0]
 	main.run_finished.connect(func(): finished[0] += 1)
-	main.build.ability_level = 5
+	main.build.add_ranks(str(main.build.abilities[0]["ability_id"]), Aspects.STRENGTH, 4)
 	main.tick(0.016)
 	assert_eq(main.ability.level, 5, "the build is the source of truth for ability level")
 	main.clock.time = Timeline.RUN_END - 0.05

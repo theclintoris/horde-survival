@@ -56,7 +56,7 @@ func test_replacing_the_opener_rebuilds_the_definition() -> void:
 func test_the_ability_line_follows_the_build() -> void:
 	var main := _main()
 	main.build.add_ability("mend")
-	main.build.abilities[0]["level"] = 3
+	main.build.add_ranks("mace", Aspects.STRENGTH, 2)
 	main._sync_abilities()
 	assert_eq(main._ability_line(), "Mace 3 · Mend 1", "names and levels come from the kit")
 	main.free()
