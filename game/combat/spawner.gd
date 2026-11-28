@@ -86,7 +86,9 @@ func tick(delta: float, kill_rate: float, paused: bool, hp_multiplier: float, ta
 			# batch spreads around the circle instead of queueing in one lane.
 			enemy.set_slot(_spawned)
 		# The short circuit keeps the existing random stream when no elites can
-		# roll, so earlier minutes spawn exactly as they did before.
+		# roll, so earlier minutes spawn exactly as they did before. On the arena
+		# path (no radius) the bearing is never drawn at all, which is also why
+		# that path kept its old stream.
 		var elite := elite_chance > 0.0 and randf() < elite_chance
 		enemy.position = _spawn_position(at)
 		if elite:

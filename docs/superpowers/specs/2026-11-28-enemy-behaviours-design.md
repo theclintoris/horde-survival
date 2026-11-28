@@ -90,9 +90,11 @@ Two invariants keep it honest:
   cooldown is ready steps in instead.
 
 The attack timer, wind-up, follow-through, status handling and death are
-untouched; only the movement decision before a strike changes. `_facing`
-follows the movement direction while moving and the target while standing, so a
-withdrawing hound faces where it is going and a stalking one faces you.
+untouched; only the movement decision before a strike changes. `_facing` always
+points at the target, because the strike test and the wind-up marker are built
+from it. The heading the rig is drawn with is separate: it follows the movement
+direction while retreating and the target otherwise, so a withdrawing hound
+faces where it is going and a stalking one faces you.
 
 ### Cap
 
