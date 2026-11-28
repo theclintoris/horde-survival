@@ -48,6 +48,15 @@ func _run() -> Main:
 func _tree() -> SceneTree:
 	return Engine.get_main_loop() as SceneTree
 
+## How many rocks the guard has released under this host. The first rock lands
+## and frees itself inside a second, so an empty count means "no new release".
+func _rocks(under: Node) -> int:
+	var count := 0
+	for child in under.get_children():
+		if child is Boulder:
+			count += 1
+	return count
+
 func test_a_raider_steers_straight_at_its_target() -> void:
 	var enemy := _body(Enemy.Archetype.BONE_RAIDER, Vector3(0.0, 0.0, 10.0), 0)
 	enemy.target = _target(Vector3.ZERO)
@@ -115,13 +124,30 @@ func test_a_guard_backs_out_even_when_it_is_still_in_reach() -> void:
 	assert_true(velocity.length() > 0.0, "a body mid-swing does not stand in reach")
 	assert_true(velocity.dot(enemy.position) > 0.0, "it leaves the pile while the cooldown runs")
 
-func test_a_guard_out_of_throw_range_keeps_walking_to_its_ring() -> void:
-	var enemy := _body(Enemy.Archetype.BRIAR_GUARD, Vector3(0.0, 0.0, 12.0), 0)
+## The old gate here (`offset.length() <= 9.0`) could never bind: THROW
+## is only entered from HOLD, and HOLD plants only within twice the arrive radius
+## of a slot that sits 5.0 m out, so the target was always within ~5.8 m. The
+## honest reason this guard walks is the ring: it is inside the old 9 m gate yet
+## 1.5 m off its own slot.
+func test_a_guard_short_of_its_ring_keeps_walking_with_a_ready_clock() -> void:
+	var enemy := _body(Enemy.Archetype.BRIAR_GUARD, Vector3.ZERO, 0)
 	enemy.target = _target(Vector3.ZERO)
+	enemy.position = enemy._slot_point() + Vector3(0.0, 0.0, 1.5)
 	enemy._phase = Enemy.Phase.HOLD
 	enemy._throw_cd_left = 0.0
+	var gap := (enemy._slot_point() - enemy.position).length()
+	assert_true(
+		gap > Enemy.ARRIVE_RADIUS * 2.0,
+		"the guard is %.1f m from its ring, so the hold must break into a walk" % gap
+	)
+	var reach := (enemy.target.position - enemy.position).length()
+	assert_true(
+		reach <= 9.0,
+		"and it is %.1f m from the target, inside the 9 m gate the range check used" % reach
+	)
 	var velocity := _steer(enemy)
-	assert_eq(enemy._phase, Enemy.Phase.CLOSE, "12 m is outside the 9 m throw, so it walks in")
+	assert_eq(enemy._phase, Enemy.Phase.CLOSE, "a guard short of its ring walks in, clock ready or not")
+	assert_true(enemy._phase != Enemy.Phase.THROW, "so it never plants from off its ring")
 	assert_almost_eq(velocity.length(), enemy.move_speed(), 0.001, "at its own walk, not a dart")
 	assert_true(
 		velocity.dot(enemy.target.position - enemy.position) > 0.0,
@@ -176,6 +202,76 @@ func test_a_guard_enters_the_throw_when_its_cooldown_expires() -> void:
 	assert_eq(enemy._phase, Enemy.Phase.THROW, "the last tick of the clock starts the throw")
 	assert_eq(velocity, Vector3.ZERO, "planted, not walking")
 	assert_almost_eq(enemy._throw_left, enemy._throw_windup, 0.001, "and it owes the whole wind-up")
+
+func test_the_guard_throw_numbers_are_the_spec_numbers() -> void:
+	var guard := _body(Enemy.Archetype.BRIAR_GUARD, Vector3.ZERO, 0)
+	assert_true(guard._throws, "the guard is the body that owns the throw")
+	assert_almost_eq(guard._throw_windup, 0.55, 0.0001, "throw wind-up")
+	assert_almost_eq(guard._throw_cd, 3.0, 0.0001, "throw cadence")
+
+## The wind-up is real physics time, not just a field on the page: 33 ticks at
+## 60 Hz are the 0.55 s plant, and the rock appears on the tick the clock reaches
+## zero. One tick more covers double accumulation: 33 subtractions of 1/60 from
+## 0.55 leave 4.9e-17, so the `== 0.0` test only holds on the next tick.
+func test_a_real_throw_releases_a_boulder_at_the_end_of_the_windup() -> void:
+	Boulder.reset_budget()
+	var tree := Engine.get_main_loop() as SceneTree
+	var host := Node3D.new()
+	track(host)
+	tree.root.add_child(host)
+	var target := Node3D.new()
+	track(target)
+	host.add_child(target)
+	var guard := _body(Enemy.Archetype.BRIAR_GUARD, Vector3.ZERO, 0)
+	host.add_child(guard)
+	guard.target = target
+	guard.global_position = guard._slot_point()
+	guard._phase = Enemy.Phase.THROW
+	guard._throw_left = guard._throw_windup
+	assert_almost_eq(guard._throw_left, 0.55, 0.0001, "the plant starts at the spec's 0.55 s")
+	# `physics_frame` fires before `_physics_process`, so one await more than the
+	# ticks wanted: 35 awaits are 34 ticks.
+	for i in 35:
+		await tree.physics_frame
+	assert_almost_eq(guard._throw_left, 0.0, 0.0001, "the wind-up clock has counted down to zero")
+	assert_eq(_rocks(host), 1, "and the planted guard has released a Boulder")
+	host.free()
+
+## The cadence is release -> next plant, so a second rock takes `_throw_cd`
+## (3.0 s of HOLD) plus another 0.55 s wind-up. 170 ticks (2.83 s) in, the first
+## rock has long since landed, so any rock in the host would be a second one.
+func test_a_second_rock_waits_out_the_whole_cadence() -> void:
+	Boulder.reset_budget()
+	var tree := Engine.get_main_loop() as SceneTree
+	var host := Node3D.new()
+	track(host)
+	tree.root.add_child(host)
+	var target := Node3D.new()
+	track(target)
+	host.add_child(target)
+	var guard := _body(Enemy.Archetype.BRIAR_GUARD, Vector3.ZERO, 0)
+	host.add_child(guard)
+	guard.target = target
+	guard.global_position = guard._slot_point()
+	guard._phase = Enemy.Phase.THROW
+	guard._throw_left = guard._throw_windup
+	for i in 35:
+		await tree.physics_frame
+	assert_eq(_rocks(host), 1, "the first rock is out")
+	# 171 awaits are 170 ticks: 2.83 s after the release, inside the 3.0 s clock.
+	for i in 171:
+		await tree.physics_frame
+	assert_eq(_rocks(host), 0, "no second rock inside the 3.0 s cadence")
+	# 181 ticks after the release the clock clamps to zero (180 subtractions land
+	# 5.7e-15 short, so `== 0.0` holds one tick later): the guard plants again.
+	for i in 12:
+		await tree.physics_frame
+	assert_eq(guard._phase, Enemy.Phase.THROW, "at 3.0 s the guard plants again")
+	assert_eq(_rocks(host), 0, "a plant is not a release")
+	for i in 35:
+		await tree.physics_frame
+	assert_eq(_rocks(host), 1, "the second rock comes at the end of its own 0.55 s wind-up")
+	host.free()
 
 func test_a_released_throw_starts_a_three_second_cooldown() -> void:
 	Boulder.reset_budget()
@@ -268,6 +364,53 @@ func test_a_boulder_never_lands_under_the_spawner() -> void:
 			rocks += 1
 	assert_eq(rocks, 1, "the rock is parented to the player's parent, Main")
 	main.free()
+
+## The rock must never land under the Spawner: its child count is the living
+## field. A target with no parent would otherwise fall back to the guard's own
+## parent, which on the field is the spawner; that release is refused, not
+## parked in the population counter.
+func test_a_parentless_target_never_lands_its_rock_under_the_spawner() -> void:
+	var main := await _run()
+	track(main)
+	Boulder.reset_budget()
+	var guard := Main.ENEMY_SCENE.instantiate() as Enemy
+	guard.configure(Enemy.Archetype.BRIAR_GUARD)
+	main.spawner.add_child(guard)
+	guard.global_position = main.player.global_position + Vector3(0.0, 0.0, 5.0)
+	var orphan := Node3D.new()
+	track(orphan)
+	orphan.position = main.player.position
+	guard.target = orphan
+	var before := main.spawner.get_child_count()
+	var launched := guard._release_throw(orphan.position - guard.position)
+	assert_true(not launched, "the spawner is not a legal rock host, so the throw is refused")
+	assert_eq(main.spawner.get_child_count(), before, "and nothing joins the living field")
+	assert_almost_eq(guard._throw_cd_left, 0.5, 0.001, "the guard retries in half a second")
+	assert_eq(Boulder._live, 0, "no rock was launched either")
+	main.free()
+
+## The other half of the fallback: with no target parent, a guard whose own
+## parent is a plain node still throws, and the rock rides under that node.
+func test_a_parentless_target_uses_the_guards_own_parent_for_the_rock() -> void:
+	Boulder.reset_budget()
+	var tree := Engine.get_main_loop() as SceneTree
+	var host := Node3D.new()
+	track(host)
+	tree.root.add_child(host)
+	var guard := _body(Enemy.Archetype.BRIAR_GUARD, Vector3.ZERO, 0)
+	host.add_child(guard)
+	guard.global_position = Vector3(0.0, 0.0, 5.0)
+	var orphan := Node3D.new()
+	track(orphan)
+	orphan.position = Vector3.ZERO
+	guard.target = orphan
+	assert_true(
+		guard._release_throw(orphan.position - guard.position),
+		"a plain parent is a legal host, so the throw goes out"
+	)
+	assert_eq(_rocks(host), 1, "the rock lands under the guard's own parent")
+	assert_almost_eq(guard._throw_cd_left, 3.0, 0.001, "and the release starts the cadence")
+	host.free()
 
 func test_raiders_hounds_and_bosses_never_throw() -> void:
 	var raider := _body(Enemy.Archetype.BONE_RAIDER, Vector3.ZERO, 0)

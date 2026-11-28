@@ -36,6 +36,7 @@ boulder at the player", and on close range: keep the ring, throw from the ring.
 | Thing | Value |
 | --- | --- |
 | Guard standoff (ring) | 5.0 m — unchanged |
+| Throw range | The ring's standoff (5.0 m) — no separate range gate |
 | First throw after reaching the ring | 1.0 s |
 | Throw cadence | 3.0 s |
 | Wind-up (planted, facing locked at release) | 0.55 s |
@@ -71,14 +72,29 @@ only, `reset_budget()`.
 The guard's cycle becomes `CLOSE -> HOLD -> THROW -> HOLD`:
 
 - `CLOSE`: walk to the slot, as now.
-- `HOLD`: stand, watch, count `_throw_cd_left` down; if the player is inside strike
+- `HOLD`: stand, watch, count `_throw_cd_left` down; the clock is the only gate, so a
+  guard on its ring always throws once it is ready. If the player is inside strike
   reach, the existing club swing still happens — the melee is the last resort.
 - `THROW`: velocity ZERO; after the 0.55 s wind-up, release one boulder aimed at where
   the player stands, set `_throw_cd_left = 3.0` and go back to `HOLD`.
 
+The clock only runs in `HOLD`, so it is banked while the guard is re-closing: a guard
+whose clock has already run out and whose slot slid away walks back and plants on the
+frame it reaches its ring, even after 2.5 s of walking — the walk costs it position and
+its usual 0.55 s wind-up, never a fresh 3.0 s wait. That is deliberate pressure — moving
+away from a ready guard costs position, not the throw — and worth a playtest; the dial is
+to drain the banked clock while re-closing. A guard that still owed time owes the same
+time when it arrives.
+
+Chill and time-warp slow the club (`_contact_cooldown` and `_advance_swing` are ticked by
+`attack_rate`) but not the throw: `_throw_cd_left` and `_throw_left` are ticked by the raw
+`step`, so a chilled or warped guard throws at full cadence.
+
 Starting a club swing cancels a wind-up. A guard whose throw is refused by the budget
 stays in `HOLD` for 0.5 s. The rock is parented to the target's parent (the player's
-`Main`), never the spawner, whose `get_child_count()` is the living population.
+`Main`), never the spawner, whose `get_child_count()` is the living population. A target
+with no parent falls back to the guard's own parent only when that is not a `Spawner`;
+with no legal host the throw is refused and retried after 0.5 s.
 
 The boulder's visual is a `LowPolyMesh` faceted rock in the construct's stone
 palette, about 0.72 m across, tumbling in flight — built in `_ready`, no assets.
@@ -93,10 +109,12 @@ Headless, in `game/tests/test_boulder.gd` plus additions to
   budget back; six rocks fly at once and the seventh is refused; it does not follow a
   target that steps aside.
 - `test_enemy_modes.gd`: a holding guard plants in THROW once its clock expires, not
-  before; a released rock starts the 3.0 s cadence; a guard out of throw range keeps
-  walking to its ring; a refused throw retries in 0.5 s; the rock is parented under the
-  player's parent, never the spawner; the club cancels a wind-up and still lands; raiders,
-  hounds and bosses never throw.
+  before; a released rock starts the 3.0 s cadence; the wind-up and cadence are pinned to
+  0.55 s / 3.0 s; a real 60 Hz throw releases its rock at the end of the wind-up and the
+  second rock waits out the whole cadence; a guard with a ready clock but short of its
+  ring keeps walking and never plants; a refused throw retries in 0.5 s; the rock is
+  parented under the player's parent, never the spawner; the club cancels a wind-up and
+  still lands; raiders, hounds and bosses never throw.
 
 ## Files
 

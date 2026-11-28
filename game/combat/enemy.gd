@@ -49,11 +49,10 @@ var _surrounds := false
 var _standoff := 0.0
 var _retreat_scale := 1.0
 var _phase := Phase.CLOSE
-## The boulder a guard throws from its ring: the range that lets it plant, the
-## wind-up before the release, the cadence after one, and the clocks that drive
-## them. Only a guard owns a throw.
+## The boulder a guard throws from its ring: the wind-up before the release, the
+## cadence after one, and the clocks that drive them. Only a guard owns a throw;
+## the ring's standoff is the range, so there is no separate distance gate.
 var _throws := false
-var _throw_range := 0.0
 var _throw_windup := 0.0
 var _throw_cd := 0.0
 var _throw_cd_left := 0.0
@@ -165,7 +164,6 @@ func configure(kind: int) -> void:
 	_skid_left = 0.0
 	_charge_dir = Vector3.ZERO
 	_throws = false
-	_throw_range = 0.0
 	_throw_windup = 0.0
 	_throw_cd = 0.0
 	_throw_cd_left = 0.0
@@ -206,9 +204,9 @@ func configure(kind: int) -> void:
 			_retreat_scale = 0.70
 			# The guard holds its ring and throws from it. The first rock is owed
 			# one second after it reaches the ring: the clock only runs in HOLD,
-			# so the walk in does not spend it.
+			# so the walk in does not spend it. The standoff is the range, so a
+			# guard in its slot always throws once the clock is ready.
 			_throws = true
-			_throw_range = 9.0
 			_throw_windup = 0.55
 			_throw_cd = 3.0
 			_throw_cd_left = 1.0
@@ -390,10 +388,10 @@ func steer_velocity(offset: Vector3, step: float, speed: float) -> Vector3:
 			return Vector3.ZERO
 		return to_target * speed
 	if _phase == Phase.RECOVER and _contact_cooldown > 0.0:
-		return _ring_velocity(offset, step, speed)
+		return _ring_velocity(step, speed)
 	if strike_reaches(offset, to_target):
 		return Vector3.ZERO
-	return _ring_velocity(offset, step, speed)
+	return _ring_velocity(step, speed)
 
 ## The charge cycle, driven instead of the ring. Out of range the hound hunts at
 ## charger speed; inside it crouches (WINDUP) but keeps running the target down,
@@ -475,7 +473,7 @@ func _slot_point() -> Vector3:
 ## Falling back is what keeps a surrounder off the pile; it is driven by the same
 ## cooldown that gates the next strike, so a unit that has just swung is always
 ## the one leaving.
-func _ring_velocity(offset: Vector3, step: float, speed: float) -> Vector3:
+func _ring_velocity(step: float, speed: float) -> Vector3:
 	var to_slot := _slot_point() - _place(self)
 	to_slot.y = 0.0
 	match _phase:
@@ -483,7 +481,7 @@ func _ring_velocity(offset: Vector3, step: float, speed: float) -> Vector3:
 			_throw_cd_left = maxf(0.0, _throw_cd_left - step)
 			if to_slot.length() > ARRIVE_RADIUS * 2.0:
 				_phase = Phase.CLOSE
-			elif _throws and _throw_cd_left == 0.0 and offset.length() <= _throw_range:
+			elif _throws and _throw_cd_left == 0.0:
 				_phase = Phase.THROW
 				_throw_left = _throw_windup
 			if _phase == Phase.THROW:
@@ -510,15 +508,23 @@ func _ring_velocity(offset: Vector3, step: float, speed: float) -> Vector3:
 
 ## A guard's one rock. It is spawned under the target's parent, never under the
 ## spawner: the spawner counts its children as the living population, so a rock
-## parented there would count as a body. A refused launch (the field is full)
-## returns false and leaves the caller to pick the retry.
+## parented there would count as a body. A target with no parent falls back to
+## the guard's own parent only while that is not the spawner; with no legal host
+## the throw is refused and retried after 0.5 s. A refused launch (the field is
+## full) returns false and leaves the caller to pick the same retry.
 func _release_throw(_offset: Vector3) -> bool:
 	if not _throws or is_boss or not is_inside_tree():
 		return false
 	if not is_instance_valid(target):
 		return false
-	var host := target.get_parent() if target.get_parent() != null else get_parent()
+	var host := target.get_parent()
 	if host == null:
+		var fallback := get_parent()
+		if fallback != null and not fallback is Spawner:
+			host = fallback
+	if host == null:
+		# The spawner is never a legal host, and neither is no host at all.
+		_throw_cd_left = 0.5
 		return false
 	var rock := Boulder.new()
 	host.add_child(rock)
