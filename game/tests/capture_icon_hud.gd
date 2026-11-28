@@ -10,7 +10,7 @@
 ## the Windows desktop on this machine, so asking the engine to centre the window
 ## put it half off the right edge.
 
-const OUT := "D:/Deepseek Workspaces/horde survival-hud-icons/builds/shots/"
+const OUT := "D:/Deepseek Workspaces/horde-spell-art/builds/shots/"
 
 func _initialize() -> void:
 	_capture.call_deferred()
@@ -47,11 +47,11 @@ func _capture() -> void:
 	var main: Node = arena.instantiate()
 	root.add_child(main)
 	await process_frame
-	main._on_hero_chosen("cleric")
+	main._on_hero_chosen("ranger")
 	await process_frame
-	main.build.add_ability("mend")
-	main.build.add_ability("warding_light")
-	main.build.add_ranks("mace", "strength", 2)
+	main.build.add_ability("volley")
+	main.build.add_ability("rain_of_arrows")
+	main.build.add_ranks("longbow", "strength", 2)
 	main.build.imbue = "Fire"
 	if not main.build.abilities.is_empty():
 		main.build.abilities[0]["imbue"] = "Fire"

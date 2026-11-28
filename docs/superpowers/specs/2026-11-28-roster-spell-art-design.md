@@ -114,3 +114,24 @@ the existing "a cast starts at the caster" test still means something.
   why the shaft carries a hot core rather than the hue alone.
 - `piercing_shot`'s halo is a wide, low-alpha streak: at extreme range it thins
   into a hairline.
+
+## Icons for the roster (120 total)
+
+`tools/icon_forge/roster.py` draws the 80 roster abilities with the same badge-free
+grammar as the original set: flat facets, a near-black outline, one class hue.
+It imports `forge.py` for the primitives and adds the shapes those spells need
+(arrow head, dagger, hammer, bow, trap jaws, net, smoke, gate, bone, claw, eye,
+banner, book, coin, roar, crescent, lance, hand).
+
+Colours follow `SpellRecipes.CLASS_TINTS`, so a spell's icon and its cast share a
+hue: knight steel, paladin gold, ranger leaf, rogue smoke, assassin blood,
+sorcerer cyan, warlock hellfire, necromancer grave violet.
+
+Run `python tools/icon_forge/roster.py` to redraw all 80, or
+`python tools/icon_forge/roster.py --only longbow` for one; then
+`godot --headless --path game --import`. The script rebuilds `icon_sheet.png`
+and `icon_sizes.png` from every PNG on disk, so the contact sheet always shows
+the whole set (99 abilities + 21 upgrades).
+
+`game/tests/test_icon_set.gd` now walks `classes.json`, so a new class cannot
+ship without icons, and it asserts the imported PNG count (99 / 21).
