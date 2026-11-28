@@ -58,6 +58,11 @@ var party: Party = null
 var session: SessionModel = null
 var kill_times: Array[float] = []
 var _finished := false
+## How many casts this machine has echoed to its guests. It only grows within a
+## run and resets with the run, so a guest never sees the numbering restart in
+## the middle of one and never mistakes a new run's first cast for the last
+## run's.
+var cast_seq := 0
 var class_id := "wizard"
 ## One live instance per build slot, in slot order. `ability` stays the alias
 ## for slot 0, which is what every single-ability seam in the run still reads.
@@ -493,6 +498,7 @@ func start_run(hero_id: String = "wizard") -> void:
 	_boss_killed = false
 	kill_times.clear()
 	_finished = false
+	cast_seq = 0
 	_pending_drafts = 0
 	_pick_time_left = 0.0
 	_input_accum = 0.0
@@ -1139,6 +1145,9 @@ func _play_cast(member: PartyMember, who: Ability, row: Dictionary, origin: Vect
 		spell_fx.set_context(ctx)
 		spell_fx.play(SpellRecipes.build(id, ctx) if SpellRecipes.has(id)
 				else SpellRecipes.build_weapon(ctx), SpellRecipes.tint_for(ctx))
+		# The echo belongs to the play, not to the halo tail below: a spell with
+		# no halo returns before that tail, and it is still a cast to replay.
+		_echo_cast(member, id, ctx)
 	if not HALO_TINTS.has(id):
 		return
 	var tint: Color = HALO_TINTS[id]
@@ -1154,6 +1163,32 @@ func _play_cast(member: PartyMember, who: Ability, row: Dictionary, origin: Vect
 	if who.definition.id == id:
 		duration = who.effect_duration()
 	halo_time = duration
+
+## Tells the guests what this machine just staged, once per played cast. The
+## message is a picture, not a result: the guest replays the recipe and never
+## resolves it, so the host stays the one simulation. A run with no guests, a
+## transport that has not attached yet, or a finished run all cost nothing.
+func _echo_cast(member: PartyMember, id: String, ctx: Dictionary) -> void:
+	if member == null:
+		return
+	if coop_host == null or coop_host.transport == null:
+		return
+	if _finished:
+		return
+	cast_seq += 1
+	coop_host.transport.send(0, CoopProtocol.encode(CoopProtocol.cast_message(
+			cast_seq,
+			member.id,
+			id,
+			ctx["origin"],
+			ctx["aim"],
+			ctx["target"],
+			float(ctx["radius"]),
+			float(ctx["reach"]),
+			float(ctx["duration"]),
+			float(ctx["delay"]),
+			str(ctx["element"]),
+			clock.time)))
 
 ## Moves `body` `distance` metres along the planar `aim` and returns the arrival
 ## point. The landing is clamped exactly to `body.arena_limit` when the body has
