@@ -4,8 +4,28 @@ func test_face_uses_the_coarse_unit() -> void:
 	var card := {"kind": "stat", "stat": "Damage", "rarity": 2, "base": 6.0, "damage_typed": true}
 	assert_eq(CardText.face(card), "Damage +22.5%")
 
-func test_face_for_ability_uses_levels() -> void:
-	assert_eq(CardText.face({"kind": "ability", "ability_id": "arcane_bolt", "rarity": 2}), "Arcane Bolt +3 levels")
+func test_face_for_an_aspect_names_the_spell_and_the_aspect() -> void:
+	var card := {"kind": "aspect", "ability_id": "arcane_bolt", "ability_name": "Arcane Bolt", "aspect": Aspects.STRENGTH, "ranks": 2}
+	assert_eq(CardText.face(card), "Arcane Bolt · Strength +2")
+
+func test_face_for_learn_names_the_spell() -> void:
+	assert_eq(CardText.face({"kind": "learn", "ability_id": "meteor", "ability_name": "Meteor"}), "Learn Meteor")
+
+func test_face_for_replace_names_both_spells() -> void:
+	var card := {"kind": "replace", "ability_id": "meteor", "ability_name": "Meteor", "replaces": "mace", "replaces_name": "Mace"}
+	assert_eq(CardText.face(card), "Replace Mace with Meteor")
+
+func test_detail_for_an_aspect_prints_the_field_change() -> void:
+	var card := {"kind": "aspect", "ability_id": "arcane_bolt", "ability_name": "Arcane Bolt", "aspect": Aspects.STRENGTH, "ranks": 2, "rarity": 0, "field": "base", "before": 18.0, "after": 20.88, "scope": "self"}
+	assert_eq(CardText.detail(card, {}), "base 18 → 20.9 · applies to you")
+
+func test_detail_for_learn_prints_its_ranks() -> void:
+	var card := {"kind": "learn", "ability_id": "meteor", "ability_name": "Meteor", "aspect": Aspects.STRENGTH, "ranks": 2, "rarity": 3, "scope": "self"}
+	assert_eq(CardText.detail(card, {}), "New spell · 2 ranks")
+
+func test_detail_for_replace_prints_the_real_arrival() -> void:
+	var card := {"kind": "replace", "ability_id": "meteor", "ability_name": "Meteor", "replaces": "mace", "replaces_name": "Mace", "new_level": 9, "rarity": 2, "scope": "self"}
+	assert_eq(CardText.detail(card, {}), "Keeps 8 ranks · arrives at level 9 · 80% of the leaving spell")
 
 func test_face_for_imbue_names_the_element() -> void:
 	assert_eq(CardText.face({"kind": "imbue", "element": "Fire"}), "Imbue: Fire")

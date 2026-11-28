@@ -18,11 +18,13 @@ static func fmt(value: float) -> String:
 	return String.num(value, 1)
 
 static func face(card: Dictionary) -> String:
-	match card.get("kind", "stat"):
-		"ability":
-			var levels := int(card.get("levels_gained", Rarity.ability_levels(card.get("rarity", 0))))
-			var unit := "level" if levels == 1 else "levels"
-			return "%s +%d %s" % [_ability_name(card), levels, unit]
+	match str(card.get("kind", "stat")):
+		"aspect":
+			return "%s · %s +%d" % [_ability_name(card), Aspects.label(str(card.get("aspect", ""))), int(card.get("ranks", 0))]
+		"learn":
+			return "Learn " + _ability_name(card)
+		"replace":
+			return "Replace %s with %s" % [_leaving_name(card), _ability_name(card)]
 		"imbue":
 			var element := str(card.get("element", ""))
 			return "Imbue: " + (element if element != "" else "Unknown")
@@ -34,10 +36,16 @@ static func face(card: Dictionary) -> String:
 
 static func detail(card: Dictionary, context: Dictionary) -> String:
 	var scope := "party-wide" if card.get("scope", "self") == "party" else "applies to you"
-	if card.get("kind") == "imbue":
+	var kind := str(card.get("kind", "stat"))
+	if kind == "imbue":
 		return IMBUE_DETAILS.get(card.get("element", ""), "%s · %s" % [face(card), scope])
-	if card.get("kind") == "ability":
-		return "Level %d → %d · %s" % [context.get("ability_level", 1), card.get("new_level", 1), scope] if card.has("new_level") else "%s · %s" % [face(card), scope]
+	if kind == "aspect":
+		return "%s %s → %s · %s" % [str(card.get("field", "")), fmt(float(card.get("before", 0.0))), fmt(float(card.get("after", 0.0))), scope]
+	if kind == "learn":
+		return "New spell · %d ranks" % int(card.get("ranks", 0))
+	if kind == "replace":
+		var level := int(card.get("new_level", 1))
+		return "Keeps %d ranks · arrives at level %d · 80%% of the leaving spell" % [level - 1, level]
 	var before: float = context.get("stat_total", 0.0)
 	# `totals` is the whole map, so an absent stat means the build holds none of it -
 	# not that it holds whatever `stat_total` (one hardcoded stat) happens to be.
@@ -51,4 +59,16 @@ static func detail(card: Dictionary, context: Dictionary) -> String:
 	return "%s · %s%% → %s%% · %s" % [face(card), fmt(before), fmt(after), scope]
 
 static func _ability_name(card: Dictionary) -> String:
-	return {"arcane_bolt": "Arcane Bolt"}.get(card.get("ability_id"), str(card.get("ability_id", "Ability")))
+	var named := str(card.get("ability_name", ""))
+	if named != "":
+		return named
+	return {"arcane_bolt": "Arcane Bolt"}.get(str(card.get("ability_id", "")), str(card.get("ability_id", "Ability")))
+
+static func _leaving_name(card: Dictionary) -> String:
+	var named := str(card.get("replaces_name", ""))
+	if named != "":
+		return named
+	var id := str(card.get("replaces", ""))
+	if id == "":
+		return "Ability"
+	return {"arcane_bolt": "Arcane Bolt"}.get(id, id)

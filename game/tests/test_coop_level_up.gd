@@ -212,18 +212,22 @@ func test_the_guest_draws_from_its_own_class_kit() -> void:
 			cleric_ids[str(row.get("id", ""))] = true
 	assert_true(cleric_ids.has("mace") and not cleric_ids.has("meteor"),
 			"the fixture separates the two kits")
-	# One draw can land on a cleric upgrade by luck. Over many seeds the host's
-	# wizard pool would leak a wizard-only id, so every offer is inspected.
+	# Over many seeds the host's wizard pool would leak a wizard-only id, so
+	# every spell card is inspected; a full screen always carries two of them.
 	for i in 24:
 		main.rng.seed = i + 1
 		main.begin_party_pause()
-		var offered: Array[String] = []
+		var spells := 0
 		for card in main.pick_offers(2):
-			if str(card.get("kind", "")) == "ability":
-				offered.append(str(card.get("ability_id", "")))
-		assert_eq(offered.size(), 1, "one ability card per draw")
-		for id in offered:
+			var kind := str(card.get("kind", ""))
+			if not ["aspect", "learn", "replace"].has(kind):
+				continue
+			spells += 1
+			var id := str(card.get("ability_id", ""))
 			assert_true(cleric_ids.has(id), "guest offer %s is not a wizard-only ability" % id)
+			if kind == "replace":
+				assert_true(cleric_ids.has(str(card.get("replaces", ""))), "the leaving spell is cleric too")
+		assert_eq(spells, 2, "two spell cards per draw")
 	main.free()
 
 ## Fix 6: the live card screen's toolbox follows the host flag.

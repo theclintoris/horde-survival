@@ -2202,31 +2202,22 @@ func _draw_offers(context: Dictionary, member: PartyMember = null) -> Array[Dict
 	# cards it can never use. Player 1 is the host and keeps the alias pool.
 	var kinds: Array = ability.definition.event_kinds
 	var pool: Array = ability_pool
-	if member != null and member.id != 1:
-		pool = []
-		for row in ClassKit.rows_for(member.class_id):
-			if row is Dictionary and str(row.get("id", "")) != "":
-				pool.append(str(row["id"]))
-		if not member.abilities.is_empty():
-			var first := member.abilities[0] as Ability
-			if first != null and first.definition != null and not first.definition.event_kinds.is_empty():
-				kinds = first.definition.event_kinds
-	# Banished ids never come back this run; keep drawing until three land so a
-	# banish costs the card, not a slot on every later screen.
-	var offers: Array[Dictionary] = []
-	var seen := {}
-	var attempts := 0
-	while offers.size() < 3 and attempts < 20:
-		attempts += 1
-		for card in CardDeck.offers(context, rng, kinds, pool):
-			var id := str(card.get("id", ""))
-			if seen.has(id) or draft.is_banished(id):
-				continue
-			seen[id] = true
-			offers.append(card)
-			if offers.size() >= 3:
-				break
-	return offers
+	var draw_class := class_id
+	if member != null:
+		draw_class = member.class_id
+		if member.id != 1:
+			pool = []
+			for row in ClassKit.rows_for(member.class_id):
+				if row is Dictionary and str(row.get("id", "")) != "":
+					pool.append(str(row["id"]))
+			if not member.abilities.is_empty():
+				var first := member.abilities[0] as Ability
+				if first != null and first.definition != null and not first.definition.event_kinds.is_empty():
+					kinds = first.definition.event_kinds
+	# The deck owns the four-card rule and already excludes banished ids; the
+	# draw is not retried, so a banish costs that card instead of a slot on every
+	# later screen.
+	return CardDeck.level_up(context, rng, kinds, pool, draw_class, draft.banished_ids())
 
 func _reroll_offers() -> void:
 	if screen == null:

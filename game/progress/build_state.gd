@@ -62,9 +62,8 @@ func aspect_total(aspect: String) -> int:
 func is_full() -> bool:
 	return abilities.size() >= slots
 
-## Adds one spell to the build at `level - 1` Strength ranks. The rolled starting
-## level is the legacy seed a pre-aspect card carried; the draw rolls aspects
-## itself later (Task 6).
+## Adds one spell at `level - 1` Strength ranks, seeding the starting level of a
+## hand-built build. Cards never pass a level: a learn card carries ranks.
 func add_ability(id: String, level := 1) -> int:
 	var held := slot_of(id)
 	if held >= 0:
@@ -108,35 +107,13 @@ func apply(card: Dictionary) -> void:
 			if slot_of(on) >= 0:
 				add_ranks(on, str(card.get("aspect", "")), int(card.get("ranks", 0)))
 		"learn":
+			if finalised:
+				return
 			var learned := str(card.get("ability_id", ""))
 			if add_ability(learned) >= 0:
 				add_ranks(learned, str(card.get("aspect", "")), int(card.get("ranks", 0)))
 		"replace":
 			replace_ability(str(card.get("replaces", "")), str(card.get("ability_id", "")))
-		"ability":
-			# TODO(Task 6): delete once the draw emits aspect cards. The deck
-			# still rolls a derived level (`new_level`); this shim turns it into
-			# Strength ranks so the old draw keeps working until it is rewritten.
-			var id := str(card.get("ability_id", "arcane_bolt"))
-			if slot_of(id) < 0:
-				var replaces := str(card.get("replaces", ""))
-				if replaces != "":
-					if slot_of(replaces) >= 0:
-						replace_ability(replaces, id)
-				elif not finalised:
-					# A new-ability card (CardDeck marks these with an empty
-					# `replaces`) takes the next free slot at its rolled level,
-					# the same one the card face prints.
-					add_ability(id, int(card.get("new_level", 1)))
-				return
-			var target := level_of(id)
-			if card.has("new_level"):
-				target = int(card["new_level"])
-			else:
-				target += Rarity.ability_levels(int(card.get("rarity", 0)))
-			var missing := target - level_of(id)
-			if missing > 0:
-				add_ranks(id, Aspects.STRENGTH, missing)
 		"imbue":
 			if imbue == "":
 				imbue = str(card.get("element", ""))
@@ -149,6 +126,27 @@ func apply(card: Dictionary) -> void:
 			if stat_name == "Luck":
 				luck = int(stats[stat_name])
 
+## The aspect ranks a replacement carries: each aspect travels at
+## `floor(0.8 x rank)`, and an aspect that floors to zero is dropped. Pure and
+## static so a card can price the same arrival the build will deliver.
+static func transferred_aspects(entry: Dictionary) -> Dictionary:
+	var kept := {}
+	var aspects: Dictionary = entry.get("aspects", {})
+	for aspect in aspects:
+		if not Aspects.is_known(str(aspect)):
+			continue
+		var ranks := floori(0.8 * float(aspects[aspect]))
+		if ranks > 0:
+			kept[str(aspect)] = ranks
+	return kept
+
+## The level a replacement arrives at: one plus every rank that survived.
+static func arriving_level(entry: Dictionary) -> int:
+	var arriving := 1
+	for ranks in transferred_aspects(entry).values():
+		arriving += int(ranks)
+	return arriving
+
 ## Swaps one held spell for another in the same slot. Each aspect travels at
 ## `floor(0.8 x rank)`; the first imbue only survives an arriving level of ten
 ## and the second one of fifteen, both computed from the ranks that arrived.
@@ -159,16 +157,8 @@ func replace_ability(replaces: String, id: String) -> int:
 	if slot < 0 or slot_of(id) >= 0:
 		return -1
 	var old: Dictionary = abilities[slot]
-	var aspects := {}
-	for aspect in old.get("aspects", {}):
-		if not Aspects.is_known(str(aspect)):
-			continue
-		var kept := floori(0.8 * float(old["aspects"][aspect]))
-		if kept > 0:
-			aspects[str(aspect)] = kept
-	var arriving := 1
-	for rank in aspects.values():
-		arriving += int(rank)
+	var aspects := transferred_aspects(old)
+	var arriving := arriving_level(old)
 	var first := str(old.get("imbue", "")) if arriving >= 10 else ""
 	var second := str(old.get("second_imbue", "")) if arriving >= 15 else ""
 	abilities[slot] = {"ability_id": id, "aspects": aspects, "imbue": first, "second_imbue": second}
@@ -180,14 +170,10 @@ func as_context() -> Dictionary:
 	var totals := {}
 	for key in stats:
 		totals[key] = stat_total(key)
-	# TODO(Task 6): the deck still reads a per-entry `level`; mirror the derived
-	# level into copies here so the old draw offers the right upgrades until it
-	# is rewritten to read aspects.
+	# Entries are copied so a caller can read aspects without mutating the build.
 	var held: Array = []
 	for entry in abilities:
-		var mirror: Dictionary = (entry as Dictionary).duplicate(true)
-		mirror["level"] = level_of(str(entry["ability_id"]))
-		held.append(mirror)
+		held.append((entry as Dictionary).duplicate(true))
 	return {"stat_total": stat_total("Damage"), "totals": totals, "luck": luck,
 		"ability_id": str(abilities[0]["ability_id"]) if abilities.size() > 0 else "arcane_bolt",
 		"ability_level": ability_level, "ability_count": abilities.size(), "slots": slots,

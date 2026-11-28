@@ -15,35 +15,38 @@ func test_damage_card_moves_the_total_by_the_printed_value() -> void:
 	build.apply(card)
 	assert_almost_eq(build.stat_total("Damage"), 45.0, 0.001, "same stat accumulates")
 
-func test_ability_card_raises_level_without_a_ceiling() -> void:
+func _pool() -> Array:
+	var ids: Array = []
+	for row in ClassKit.rows_for("wizard"):
+		ids.append(str(row["id"]))
+	return ids
+
+func test_aspect_cards_raise_level_without_a_ceiling() -> void:
 	var build := BuildState.new()
 	build.add_ranks("arcane_bolt", Aspects.STRENGTH, 12)
-	build.apply({"kind": "ability", "ability_id": "arcane_bolt", "rarity": 3})
-	assert_eq(build.level_of("arcane_bolt"), 13 + Rarity.ability_levels(3), "the rarity's steps land")
-	build.apply({"kind": "ability", "ability_id": "arcane_bolt", "rarity": 4})
-	assert_eq(build.level_of("arcane_bolt"), 13 + Rarity.ability_levels(3) + Rarity.ability_levels(4),
-			"ranks have no ceiling")
+	build.apply({"kind": "aspect", "ability_id": "arcane_bolt", "aspect": Aspects.STRENGTH, "ranks": 3, "rarity": 2})
+	assert_eq(build.level_of("arcane_bolt"), 16, "the card's ranks land")
+	build.apply({"kind": "aspect", "ability_id": "arcane_bolt", "aspect": Aspects.SPEED, "ranks": 2, "rarity": 3})
+	assert_eq(build.level_of("arcane_bolt"), 18, "ranks have no ceiling")
 
 	# The shipped deck, not a hand-written dict, is what AutoPick and BuildState
-	# actually see; the real offer must carry both upgrade fields.
+	# actually see; its spell cards must name the held spell and carry its field.
 	var fresh := BuildState.new()
 	fresh.add_ranks("arcane_bolt", Aspects.STRENGTH, 2)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
-	var ability_offer: Dictionary = {}
-	for offer in CardDeck.offers(fresh.as_context(), rng):
-		if str(offer.get("kind", "")) == "ability":
-			ability_offer = offer
-			break
-	assert_true(not ability_offer.is_empty(), "the deck offers the ability upgrade")
-	assert_eq(str(ability_offer.get("replaces", "")), "arcane_bolt", "upgrade names the ability it replaces")
-	assert_eq(int(ability_offer.get("new_level", 0)), 3 + Rarity.ability_levels(int(ability_offer["rarity"])), "new level is the current level plus the rolled rarity step")
-	fresh.apply(ability_offer)
-	assert_true(fresh.ability_level > 3, "applying the real offer raises the level")
-	fresh.set_ranks("arcane_bolt", Aspects.STRENGTH, 13)
-	var last_upgrade := CardDeck.offers(fresh.as_context(), rng)[0]
-	assert_eq(last_upgrade["new_level"], 15, "the deck also caps upgrades")
-	assert_eq(CardText.face(last_upgrade), "Arcane Bolt +1 level", "the card prints the actual increase")
+	var aspects: Array[Dictionary] = []
+	for card in CardDeck.level_up(fresh.as_context(), rng, ["hit"], ["arcane_bolt"], "wizard"):
+		if str(card.get("kind", "")) == "aspect":
+			aspects.append(card)
+	assert_eq(aspects.size(), 2, "a closed pool still fills both spell slots")
+	for card in aspects:
+		assert_eq(str(card.get("ability_id", "")), "arcane_bolt", "the offer names the held spell")
+		assert_true(int(card.get("ranks", 0)) >= 1, "the offer grows at least one rank")
+		assert_true(str(card.get("field", "")) != "", "the offer carries the field it changes")
+	fresh.apply(aspects[0])
+	assert_true(fresh.level_of("arcane_bolt") > 3, "applying the real offer raises the level")
+	assert_eq(CardText.face(aspects[0]), "Arcane Bolt · %s +%d" % [Aspects.label(str(aspects[0]["aspect"])), int(aspects[0]["ranks"])], "the face names the spell and the aspect")
 
 func test_imbue_card_sets_the_element() -> void:
 	var build := BuildState.new()
@@ -61,13 +64,14 @@ func test_imbue_card_sets_the_element() -> void:
 	rng.seed = 42
 	var seen: Dictionary = {}
 	for i in 64:
-		for card in CardDeck.offers(fresh.as_context(), rng):
-			if card["kind"] == "imbue":
-				seen[card["element"]] = true
+		for card in CardDeck.level_up(fresh.as_context(), rng, ["hit"], _pool(), "wizard"):
+			if str(card.get("kind", "")) == "imbue":
+				seen[str(card["element"])] = true
 	assert_eq(seen.size(), 8, "all eight Arcane Bolt imbues can be drafted")
 	fresh.set_ranks("arcane_bolt", Aspects.STRENGTH, 8)
-	for card in CardDeck.offers(fresh.as_context(), rng):
-		assert_true(card["kind"] != "imbue", "imbues unlock at ten")
+	for i in 20:
+		for card in CardDeck.level_up(fresh.as_context(), rng, ["hit"], _pool(), "wizard"):
+			assert_true(str(card["kind"]) != "imbue", "imbues unlock at ten")
 
 func test_context_reports_current_totals() -> void:
 	var build := BuildState.new()

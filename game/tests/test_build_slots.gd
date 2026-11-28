@@ -54,11 +54,12 @@ func test_ability_level_is_slot_one() -> void:
 	assert_eq(build.level_of("zap"), 1 + Rarity.ability_levels(1), "the named ability grows")
 	assert_eq(build.level_of("arcane_bolt"), 9, "slot one is untouched")
 
-func test_ability_cards_raise_the_derived_level_through_ranks() -> void:
+func test_aspect_cards_raise_the_derived_level_through_ranks() -> void:
 	var build := BuildState.new()
 	build.add_ability("zap")
-	build.apply({"kind": "ability", "ability_id": "zap", "new_level": 6})
-	assert_eq(build.level_of("zap"), 6, "the card's printed level is the derived one")
-	assert_eq(build.rank_of("zap", Aspects.STRENGTH), 5, "the shim turns it into Strength ranks")
-	build.apply({"kind": "ability", "ability_id": "zap", "rarity": 4})
-	assert_eq(build.level_of("zap"), 6 + Rarity.ability_levels(4), "a rarity-only card keeps growing")
+	build.apply({"kind": "aspect", "ability_id": "zap", "aspect": Aspects.STRENGTH, "ranks": 5, "rarity": 2})
+	assert_eq(build.level_of("zap"), 6, "five Strength ranks are level six")
+	assert_eq(build.rank_of("zap", Aspects.STRENGTH), 5, "the rank is the truth")
+	build.apply({"kind": "aspect", "ability_id": "zap", "aspect": Aspects.SPEED, "ranks": 1, "rarity": 0})
+	assert_eq(build.level_of("zap"), 7, "a Speed rank also raises the derived level")
+	assert_eq(build.rank_of("zap", Aspects.SPEED), 1, "speed rank recorded")

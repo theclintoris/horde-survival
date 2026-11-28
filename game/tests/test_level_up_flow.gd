@@ -41,11 +41,12 @@ func test_pick_applies_and_resumes_once() -> void:
 	var before := main.build.ability_level
 	main.grant_xp(5.0)
 	var model := main.screen
-	var expected := int(model.offers[0]["new_level"])
+	assert_eq(str(model.offers[0].get("kind", "")), "aspect", "an aspect of the owned spell is first")
+	var expected := before + int(model.offers[0]["ranks"])
 	var view := main.get_children().filter(func(child): return child is CardScreen)[0] as CardScreen
 	var card := view.get_node("Offers").get_child(0) as CardView
 	card.pressed.emit()
-	assert_true(expected > before, "upgrade offered")
+	assert_true(expected > before, "an aspect always grows a rank")
 	assert_eq(main.build.ability_level, expected, "the displayed card applies")
 	assert_eq(main.get_tree().paused, false, "resumed")
 	assert_eq(main.clock.paused, false, "clock resumed")

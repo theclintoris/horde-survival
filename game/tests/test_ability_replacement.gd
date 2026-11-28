@@ -48,6 +48,23 @@ func test_a_finalised_build_refuses_replacement() -> void:
 	assert_eq(build.abilities[0]["ability_id"], "arcane_bolt", "unchanged")
 	assert_eq(build.abilities.size(), 4, "still four")
 
+func test_the_shared_arrival_helper_matches_what_the_swap_delivers() -> void:
+	assert_eq(BuildState.arriving_level({"aspects": {Aspects.STRENGTH: 5}}), 5, "level six arrives at five")
+	assert_eq(BuildState.arriving_level({"aspects": {Aspects.STRENGTH: 10}}), 9, "level eleven arrives at nine")
+	for level in range(1, 16):
+		var build := _full_build()
+		build.add_ranks("arcane_bolt", Aspects.STRENGTH, level - 1)
+		var expected := BuildState.arriving_level(build.abilities[0])
+		assert_eq(build.replace_ability("arcane_bolt", "nova"), expected, "level " + str(level))
+		assert_eq(build.level_of("nova"), expected, "held at the helper's level")
+
+func test_transferred_aspects_floor_each_rank_and_drop_zeroes() -> void:
+	var kept := BuildState.transferred_aspects({"aspects": {Aspects.STRENGTH: 10, Aspects.SPEED: 4, Aspects.MULTICAST: 1}})
+	assert_eq(int(kept.get(Aspects.STRENGTH, 0)), 8, "ten keeps eight")
+	assert_eq(int(kept.get(Aspects.SPEED, 0)), 3, "four keeps three")
+	assert_true(not kept.has(Aspects.MULTICAST), "one transfers nothing and is dropped")
+	assert_true(not kept.has("nonsense"), "unknown aspects never travel")
+
 func test_each_aspect_transfers_at_eighty_percent() -> void:
 	var build := _full_build()
 	build.add_ranks("arcane_bolt", Aspects.STRENGTH, 10)

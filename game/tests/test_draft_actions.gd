@@ -45,20 +45,32 @@ func test_finalise_flips_the_build() -> void:
 	draft.finalise(build)
 	assert_eq(build.finalised, true, "closed")
 
-func test_a_finalised_build_is_never_offered_a_replacement() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 23
+func test_banished_ids_are_a_sorted_snapshot() -> void:
+	var draft := DraftActions.new()
+	draft.banish_id("stat_Damage")
+	draft.banish_id("aspect_arcane_bolt_speed")
+	assert_eq(",".join(draft.banished_ids()), "aspect_arcane_bolt_speed,stat_Damage", "sorted, no duplicates")
+	draft.banish_id("stat_Damage")
+	assert_eq(draft.banished_ids().size(), 2, "banishing twice does not duplicate")
+
+func test_a_finalised_build_is_never_offered_a_new_spell() -> void:
 	var build := BuildState.new()
-	build.add_ability("zap")
-	build.add_ability("heal")
-	build.add_ability("guard")
-	var pool := ["arcane_bolt", "zap", "heal", "guard", "nova"]
-	var offers := CardDeck.offers(build.as_context(), rng, ["hit"], pool)
-	for card in offers:
-		if str(card.get("kind", "")) == "ability":
-			assert_eq(str(card["replaces"]), "arcane_bolt", "only an upgrade names what it replaces")
+	for id in ["arcane_blast", "mana_lance", "gravity_well"]:
+		build.add_ability(id)
+	var pool: Array = []
+	for row in ClassKit.rows_for("wizard"):
+		pool.append(str(row["id"]))
+	var offered_replace := false
+	for seed_value in range(0, 40):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = seed_value
+		for card in CardDeck.level_up(build.as_context(), rng, ["hit"], pool, "wizard"):
+			if str(card.get("kind", "")) == "replace":
+				offered_replace = true
+	assert_true(offered_replace, "an open full build can replace")
 	build.finalise()
-	offers = CardDeck.offers(build.as_context(), rng, ["hit"], pool)
-	for card in offers:
-		if str(card.get("kind", "")) == "ability":
-			assert_true(str(card["ability_id"]) != "nova", "a finalised build is never handed a new ability")
+	for seed_value in range(0, 40):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = seed_value
+		for card in CardDeck.level_up(build.as_context(), rng, ["hit"], pool, "wizard"):
+			assert_true(not ["learn", "replace"].has(str(card.get("kind", ""))), "no new spell after finalising")

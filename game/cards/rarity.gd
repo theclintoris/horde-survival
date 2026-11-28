@@ -6,6 +6,11 @@ const LUCK_K := [0.0, 0.05, 0.10, 0.16, 0.24]
 const MAGNITUDE := [1.0, 2.0, 3.0, 4.0, 5.0]
 const DISCRETE := [1, 1, 2, 2, 3]
 const LEVELS := [1, 2, 3, 4, 5]
+## Ranks one aspect card adds, and the starting ranks a newly learned spell
+## carries. Learning is free at common and uncommon because a new spell is
+## already the reward; from rare on it also seeds a rank.
+const ASPECT_RANKS := [1, 1, 2, 2, 3]
+const LEARN_RANKS := [0, 0, 1, 1, 2]
 const DAMAGE_CARD_BONUS := 1.25
 const DISCRETE_STATS := ["Reroll", "Banish", "Lock", "Revive Charges", "Luck"]
 
@@ -38,6 +43,12 @@ static func discrete(rarity: int) -> int:
 
 static func ability_levels(rarity: int) -> int:
 	return LEVELS[clampi(rarity, 0, 4)]
+
+static func aspect_ranks(rarity: int) -> int:
+	return ASPECT_RANKS[clampi(rarity, 0, 4)]
+
+static func learn_ranks(rarity: int) -> int:
+	return LEARN_RANKS[clampi(rarity, 0, 4)]
 
 static func value_for(card: Dictionary) -> float:
 	var rolled: int = card.get("rarity", 0)

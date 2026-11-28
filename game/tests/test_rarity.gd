@@ -39,6 +39,14 @@ func test_discrete_and_level_ladders() -> void:
 	for i in levels.size():
 		assert_eq(Rarity.ability_levels(i), levels[i], "level " + str(i))
 
+func test_aspect_and_learn_rank_ladders() -> void:
+	var aspect_ranks := [1, 1, 2, 2, 3]
+	var learn_ranks := [0, 0, 1, 1, 2]
+	for i in aspect_ranks.size():
+		assert_eq(Rarity.aspect_ranks(i), aspect_ranks[i], "aspect rank " + str(i))
+	for i in learn_ranks.size():
+		assert_eq(Rarity.learn_ranks(i), learn_ranks[i], "learn rank " + str(i))
+
 func test_damage_typed_value_carries_the_125_bonus() -> void:
 	var card := {"kind": "stat", "stat": "Damage", "rarity": 2, "base": 6.0, "damage_typed": true}
 	assert_almost_eq(Rarity.value_for(card), 22.5, 0.001, "rare damage")

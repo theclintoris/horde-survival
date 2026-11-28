@@ -71,7 +71,7 @@ func test_the_spawn_ring_follows_the_centroid() -> void:
 func test_a_drafted_card_reaches_only_the_picking_body() -> void:
 	var main := _host()
 	main.spawn_guest_body(2, "cleric")
-	main._apply_and_resume({"kind": "ability", "ability_id": "mend", "rarity": 0})
+	main._apply_and_resume({"kind": "learn", "ability_id": "mend", "aspect": Aspects.STRENGTH, "ranks": 0, "rarity": 0})
 	assert_true(main.build.level_of("mend") >= 1, "host took mend")
 	assert_eq(main.party.member(2).build.level_of("mend"), -1, "guest did not")
 	main.free()

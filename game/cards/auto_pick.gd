@@ -1,35 +1,28 @@
 extends RefCounted
 class_name AutoPick
 
-# The 30-second timeout fallback. Imbue cards deliberately land in no bucket:
-# the player may choose one, but an auto-pick may never spend a choice on an
-# element the run cannot take back.
+# The 30-second timeout fallback. An aspect card only grows a spell the build
+# already owns, so it is always safe. A learn is safe only with a free slot. A
+# replace or an imbue spends something the run cannot take back, so they land in
+# no bucket and an auto-pick never chooses one.
 static func choose(offers: Array[Dictionary], state: Dictionary) -> Dictionary:
-	var upgrades: Array[Dictionary] = []
-	var new_abilities: Array[Dictionary] = []
+	var aspects: Array[Dictionary] = []
+	var learns: Array[Dictionary] = []
 	var stats: Array[Dictionary] = []
-	var ability_id: String = str(state.get("ability_id", "arcane_bolt"))
-	var current_level: int = int(state.get("ability_level", 1))
 	var slots: int = int(state.get("slots", 4))
-	var count: int = int(state.get("ability_count", 1))
+	var count: int = int(state.get("ability_count", 0))
 
 	for offer in offers:
-		match offer.get("kind", "stat"):
-			"ability":
-				var replaces := str(offer.get("replaces", ""))
-				# Only an upgrade of the ability the build already owns is safe,
-				# and the card's new level must beat the build's level. A card
-				# trusted to report its own current level could otherwise smuggle
-				# a downgrade past this guard.
-				if replaces != "" and replaces == ability_id:
-					if int(offer.get("new_level", 1)) > current_level:
-						upgrades.append(offer)
-				elif replaces == "" and count < slots:
-					new_abilities.append(offer)
+		match str(offer.get("kind", "stat")):
+			"aspect":
+				aspects.append(offer)
+			"learn":
+				if count < slots:
+					learns.append(offer)
 			"stat":
 				stats.append(offer)
 
-	for bucket in [upgrades, new_abilities, stats]:
+	for bucket in [aspects, learns, stats]:
 		if not bucket.is_empty():
 			return _rarest_then_first(bucket)
 	return {}

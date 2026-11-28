@@ -77,7 +77,7 @@ func test_a_level_up_and_a_pick_are_announced() -> void:
 	main.grant_xp(14.0)
 	assert_true(_has(_history(), "level_up"), "the level-up stinger fires")
 	_clear()
-	main._apply_and_resume({"kind": "ability", "ability_id": "mace", "rarity": 0})
+	main._apply_and_resume({"kind": "aspect", "ability_id": "mace", "aspect": Aspects.STRENGTH, "ranks": 1, "rarity": 0})
 	assert_true(_has(_history(), "card_pick"), "taking a card clicks")
 	_done(main)
 

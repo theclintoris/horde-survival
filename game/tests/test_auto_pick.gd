@@ -1,45 +1,50 @@
 extends TestCase
 
+## The timeout fallback must only spend the choice on a card it can take back.
+## Aspect cards grow a spell the build already owns, so they are always safe; a
+## learn needs a free slot; a replace or an imbue costs a spell and is never
+## auto-picked. Rarest-then-first breaks ties inside a bucket.
+
 func _state() -> Dictionary:
 	return {"ability_level": 3, "ability_count": 1, "slots": 4}
 
-func test_prefers_ability_upgrade_over_stat() -> void:
+func test_prefers_an_aspect_over_a_learn_and_a_stat() -> void:
 	var offers: Array[Dictionary] = [
 		{"id": "s1", "kind": "stat", "stat": "Damage", "rarity": 4},
-		{"id": "a1", "kind": "ability", "ability_id": "arcane_bolt", "rarity": 0, "replaces": "arcane_bolt", "new_level": 5, "current_level": 3},
-		{"id": "n1", "kind": "ability", "ability_id": "ward", "rarity": 4, "new_level": 1},
+		{"id": "l1", "kind": "learn", "ability_id": "meteor", "rarity": 2},
+		{"id": "a1", "kind": "aspect", "ability_id": "arcane_bolt", "aspect": Aspects.STRENGTH, "ranks": 1, "rarity": 0},
 	]
-	assert_eq(AutoPick.choose(offers, _state())["id"], "a1", "upgrade wins even with a free slot")
+	assert_eq(AutoPick.choose(offers, _state())["id"], "a1", "a safe aspect wins")
 
-func test_never_returns_a_downgrade() -> void:
-	var offers: Array[Dictionary] = [{"id": "a1", "kind": "ability", "ability_id": "arcane_bolt", "rarity": 0, "replaces": "arcane_bolt", "new_level": 2, "current_level": 3}]
-	assert_eq(str(AutoPick.choose(offers, _state()).get("id", "")), "", "no pick")
-	# The card claims its own current_level so 1 -> 2 looks like an upgrade,
-	# but the build is already at 3. The build's level decides.
-	var lying: Array[Dictionary] = [{"id": "a2", "kind": "ability", "ability_id": "arcane_bolt", "rarity": 4, "replaces": "arcane_bolt", "new_level": 2, "current_level": 1}]
-	assert_eq(str(AutoPick.choose(lying, _state()).get("id", "")), "", "card cannot smuggle a downgrade")
-
-func test_never_returns_a_replacement() -> void:
-	var offers: Array[Dictionary] = [{"id": "r1", "kind": "ability", "ability_id": "other", "rarity": 4, "replaces": "arcane_bolt", "new_level": 1, "current_level": 3}]
-	var state := {"ability_level": 3, "ability_count": 1, "slots": 1}
-	assert_eq(str(AutoPick.choose(offers, state).get("id", "")), "", "replacement refused")
-	# A card naming an ability the build does not own must never be picked,
-	# even when it looks like a level-up of itself.
-	var foreign: Array[Dictionary] = [{"id": "r2", "kind": "ability", "ability_id": "frost_nova", "rarity": 4, "replaces": "frost_nova", "new_level": 4, "current_level": 1}]
-	assert_eq(str(AutoPick.choose(foreign, state).get("id", "")), "", "unowned ability is not auto-picked")
-
-func test_takes_new_ability_when_a_slot_is_free() -> void:
+func test_takes_a_learn_only_while_a_slot_is_free() -> void:
 	var offers: Array[Dictionary] = [
 		{"id": "s1", "kind": "stat", "stat": "Damage", "rarity": 4},
-		{"id": "n1", "kind": "ability", "ability_id": "ward", "rarity": 1, "new_level": 1},
+		{"id": "l1", "kind": "learn", "ability_id": "meteor", "rarity": 1},
 	]
-	assert_eq(AutoPick.choose(offers, _state())["id"], "n1", "new ability")
+	assert_eq(AutoPick.choose(offers, _state())["id"], "l1", "room exists")
 	var full := {"ability_level": 3, "ability_count": 4, "slots": 4}
-	var at_full: Array[Dictionary] = [
-		{"id": "n2", "kind": "ability", "ability_id": "blink", "rarity": 4, "new_level": 1},
-		{"id": "s3", "kind": "stat", "stat": "Max HP", "rarity": 1},
+	assert_eq(AutoPick.choose(offers, full)["id"], "s1", "no room, no learn")
+
+func test_never_returns_a_replacement_or_an_imbue() -> void:
+	var replace: Array[Dictionary] = [{"id": "r1", "kind": "replace", "ability_id": "meteor", "replaces": "mace", "new_level": 9, "rarity": 4}]
+	assert_eq(str(AutoPick.choose(replace, _state()).get("id", "")), "", "replace refused")
+	var imbue: Array[Dictionary] = [{"id": "i1", "kind": "imbue", "element": "Fire", "rarity": 4}]
+	assert_eq(str(AutoPick.choose(imbue, _state()).get("id", "")), "", "imbue refused")
+
+func test_aspect_bucket_takes_the_rarest() -> void:
+	var offers: Array[Dictionary] = [
+		{"id": "a1", "kind": "aspect", "ability_id": "arcane_bolt", "aspect": Aspects.STRENGTH, "ranks": 1, "rarity": 1},
+		{"id": "a2", "kind": "aspect", "ability_id": "arcane_bolt", "aspect": Aspects.SPEED, "ranks": 2, "rarity": 3},
+		{"id": "s1", "kind": "stat", "stat": "Damage", "rarity": 4},
 	]
-	assert_eq(AutoPick.choose(at_full, full)["id"], "s3", "no new ability at 4/4")
+	assert_eq(AutoPick.choose(offers, _state())["id"], "a2", "rarest aspect")
+
+func test_learn_bucket_takes_the_rarest() -> void:
+	var offers: Array[Dictionary] = [
+		{"id": "l1", "kind": "learn", "ability_id": "meteor", "rarity": 0},
+		{"id": "l2", "kind": "learn", "ability_id": "ward", "rarity": 3},
+	]
+	assert_eq(AutoPick.choose(offers, _state())["id"], "l2", "rarest learn")
 
 func test_falls_back_to_the_highest_rarity_stat() -> void:
 	var offers: Array[Dictionary] = [
@@ -53,6 +58,5 @@ func test_falls_back_to_the_highest_rarity_stat() -> void:
 	picked["rarity"] = 99
 	assert_eq(int(offers[1]["rarity"]), 3, "returned card is a copy")
 
-func test_imbue_is_ignored_by_auto_pick() -> void:
-	var offers: Array[Dictionary] = [{"id": "i1", "kind": "imbue", "element": "Fire", "rarity": 4}]
-	assert_eq(str(AutoPick.choose(offers, _state()).get("id", "")), "", "imbue skipped")
+func test_an_empty_hand_returns_no_pick() -> void:
+	assert_eq(str(AutoPick.choose([], _state()).get("id", "")), "", "nothing to take")

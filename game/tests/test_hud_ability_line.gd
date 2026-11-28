@@ -46,9 +46,8 @@ func test_a_card_refreshes_the_hud_line() -> void:
 	main.build.add_ability("mend")
 	main._sync_abilities()
 	assert_eq(main.hud.ability_text, "Mace 1 · Mend 1", "both slots held")
-	# The shape an upgrade to a held ability takes: no `new_level`, so `apply`
-	# adds the rarity's levels on top of the slot's own.
-	main._apply_and_resume({"kind": "ability", "ability_id": "mace", "rarity": 0})
+	# The shape a draft aspect card takes: one rank on the held spell.
+	main._apply_and_resume({"kind": "aspect", "ability_id": "mace", "aspect": Aspects.STRENGTH, "ranks": 1, "rarity": 0})
 	assert_eq(main.abilities[0].level, 2, "the card levelled the mace")
 	assert_eq(main.hud.ability_text, "Mace 2 · Mend 1", "and the hud followed")
 	main.free()
