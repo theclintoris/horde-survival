@@ -105,3 +105,37 @@ Classes of input a task's own tests must cover, or the reviewer will:
 - [ ] **Step 4: Run the suite** — expect `TESTS 827 passed 0 failed`, exit 0. Report the exact printed total (another session's tests move it; the gate is 0 failed).
 
 - [ ] **Step 5: Commit** — `git add game/combat/enemy.gd game/tests/test_enemy_modes.gd CODEX_HANDOFF.md docs/superpowers/specs/2026-11-28-boulder-thrower-design.md docs/superpowers/specs/2026-11-28-enemy-behaviours-design.md` then `git commit -m "feat: stand the stone guard off and throw"`.
+
+### Task 3: stop within range, throw, walk on
+
+**Why.** The first cut gated the throw on `Phase.HOLD`, which a guard only enters within `ARRIVE_RADIUS * 2.0` (0.8 m) of a slot that follows the player. A kiting player slides that slot away faster than the guard's 2.25 m/s, so the guard stays in `CLOSE` forever; the clock only ticked in `HOLD`, so it never even started counting. Reproduced headless: 720 frames with the player walking at 5 m/s and the guard ended with zero rocks thrown and `_throw_cd_left` frozen at 1.00. In a standing-still test it took eight seconds to throw. Owners' rule: *stop moving once close enough, stand until the rock is thrown, then move again.*
+
+**Files.** `game/combat/enemy.gd`, `game/tests/test_enemy_modes.gd`, `docs/superpowers/specs/2026-11-28-boulder-thrower-design.md`, `CODEX_HANDOFF.md`.
+
+**Interfaces.**
+- Consumes: the Task 2 throw fields, `_release_throw`, `_ring_velocity`, `_pursue`.
+- Produces: `_throw_stop := 6.0` (metres, distance to the player); the clock ticking in every walking phase; the `STOP` trigger; `_throw_range` deleted.
+
+- [ ] **Step 1: Write the failing tests first** — in `game/tests/test_enemy_modes.gd`:
+  - Replace `test_a_guard_short_of_its_ring_keeps_walking_with_a_ready_clock` with `test_a_guard_too_far_to_throw_keeps_walking_with_a_ready_clock`: guard 8.5 m from the player, clock ready, still off its slot; assert `_phase == Enemy.Phase.CLOSE`, it walks at `move_speed()` and never plants.
+  - Add `test_a_guard_stops_once_it_is_close_enough_to_throw`: guard in `CLOSE`, 5.5 m from the player, `_throw_cd_left = 0.0`; after one `_steer` it is in `THROW` with velocity ZERO.
+  - Add `test_a_guard_with_a_running_clock_keeps_walking_inside_the_stop_range`: same geometry, `_throw_cd_left = 0.5`; it stays walking and the clock runs down.
+  - Add `test_the_throw_clock_runs_while_the_guard_walks`: guard in `CLOSE` 12 m away with `_throw_cd_left = 1.0`; after 60 physics frames the clock is 0 and it is still walking (nothing to throw at yet).
+  - Add `test_a_planted_guard_throws_even_when_the_player_runs`: drive it into `THROW`, then move the player 8 m away and run the wind-up out; exactly one `Boulder` exists (a plant commits).
+  - Add `test_a_guard_walks_again_after_it_throws`: after the release, the next frames have it moving again (velocity length > 0) while `_throw_cd_left > 0`.
+  - Add `test_a_guard_eventually_throws_at_a_slower_kite`: player walking away at 2.0 m/s, guard chasing; within 6 s one `Boulder` exists.
+  - Run the suite; expect failures naming `_throw_stop` (or the old gating) and record the RED.
+
+- [ ] **Step 2: Implement in `game/combat/enemy.gd`**
+  - Delete `_throw_range` (field, configure reset, guard row). Add `_throw_stop := 0.0` to the field block and reset block, and set `_throw_stop = 6.0` in the guard row.
+  - Move the `_throw_cd_left = maxf(0.0, _throw_cd_left - step)` tick out of the `HOLD` branch and into the top of `_ring_velocity` so it runs in `CLOSE`, `HOLD` and `RECOVER` (but not in `THROW`, where the wind-up clock runs).
+  - After the tick, before the `match`: `if _throws and _throw_cd_left == 0.0 and offset.length() <= _throw_stop and (_phase == Phase.CLOSE or _phase == Phase.HOLD): _phase = Phase.THROW; _throw_left = _throw_windup; return Vector3.ZERO`. `_ring_velocity` needs the `offset` (not only the slot direction) — pass it in or recompute `_place(target) - _place(self)`.
+  - The `HOLD` branch keeps the re-close/stand logic but no longer triggers the throw; the `THROW` branch keeps its wind-up and returns to `HOLD` (the guard then walks back toward its slot, which is "moving again").
+  - Keep the committed plant: once in `THROW`, distance no longer matters; only the club (inside `strike_reaches`) cancels it.
+  - `_update_pose` and `_release_throw` are unchanged.
+
+- [ ] **Step 3: Docs** — the boulder spec already states the stop rule (numbers table and the `STOP` bullet); make sure the prose matches what the code does, and update `CODEX_HANDOFF.md` (guard bullet: stop at 6 m and throw from where it stands; suite count).
+
+- [ ] **Step 4: Run the suite** — expect exit 0 with 0 failed; report the printed total.
+
+- [ ] **Step 5: Commit** — `git add game/combat/enemy.gd game/tests/test_enemy_modes.gd CODEX_HANDOFF.md docs/superpowers/specs/2026-11-28-boulder-thrower-design.md` then `git commit -m "feat: stop the stone guard and throw from where it stands"`.

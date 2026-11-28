@@ -36,8 +36,8 @@ boulder at the player", and on close range: keep the ring, throw from the ring.
 | Thing | Value |
 | --- | --- |
 | Guard standoff (ring) | 5.0 m — unchanged |
-| Throw range | The ring's standoff (5.0 m) — no separate range gate |
-| First throw after reaching the ring | 1.0 s |
+| Stop range (distance to the player) | 6.0 m — inside it the guard plants and throws |
+| Throw clock | runs while the guard walks, so the first throw does not wait for a standstill |
 | Throw cadence | 3.0 s |
 | Wind-up (planted, facing locked at release) | 0.55 s |
 | Boulder speed | 11.0 m/s |
@@ -72,14 +72,20 @@ only, `reset_budget()`.
 
 `game/combat/enemy.gd` — the guard gains `_throws = true` and loses `_stalk`/`Phase.DART`;
 `Phase.THROW` is added (the hound keeps `WINDUP`/`LUNGE`/`SKID` for its charge).
-The guard's cycle becomes `CLOSE -> HOLD -> THROW -> HOLD`:
+The guard's cycle becomes `CLOSE -> HOLD -> THROW -> CLOSE`:
 
 - `CLOSE`: walk to the slot, as now.
-- `HOLD`: stand, watch, count `_throw_cd_left` down; the clock is the only gate, so a
-  guard on its ring always throws once it is ready. If the player is inside strike
-  reach, the existing club swing still happens — the melee is the last resort.
+- The throw clock (`_throw_cd_left`) runs in every walking phase, not only in `HOLD`.
+  This is the fix for the first cut: a guard that could not stand still (a kiting
+  player keeps sliding its slot away) never reached `HOLD` and so never threw at all.
+- `STOP`: a guard whose clock is ready and whose distance to the player is within the
+  **6.0 m stop range** plants where it stands — it does not need to reach its slot.
+  The plant is committed: it throws after the 0.55 s wind-up even if the player leaves
+  range, and only the club (a player inside strike reach) cancels it.
+- `HOLD`: stand on the ring, watch, and keep counting the clock down. If the player is
+  inside strike reach, the existing club swing still happens — melee is the last resort.
 - `THROW`: velocity ZERO; after the 0.55 s wind-up, release one boulder aimed at where
-  the player stands, set `_throw_cd_left = 3.0` and go back to `HOLD`.
+  the player stands, set `_throw_cd_left = 3.0` and go back to walking.
 
 The clock only runs in `HOLD`, so it is banked while the guard is re-closing: a guard
 whose clock has already run out and whose slot slid away walks back and plants on the
