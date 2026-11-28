@@ -1,4 +1,4 @@
-﻿extends TestCase
+extends TestCase
 
 func _rows() -> Array:
 	var all: Array = []
