@@ -315,3 +315,9 @@ Route it in `_on_coop_message`:
 - [ ] Update `CODEX_HANDOFF.md` header (sha, suite count) and `docs/testing-results.csv` with the new row.
 - [ ] Rebuild `builds/windows/HordeSurvival.exe` with `godot.cmd --headless --path game --export-release "Windows Desktop" <abs path>`.
 - [ ] Commit `docs: record the guest build mirror`.
+
+## Status: COMPLETE (2026-11-28)
+
+Implemented in 707fbbe (mirror) and 8315e69 (party-scaled horde, bundled here).
+Suite 605 -> 615. Files: game/net/coop_protocol.gd, game/progress/build_state.gd,
+game/net/coop_guest.gd, game/scenes/main.gd, game/tests/test_coop_build.gd, game/combat/spawner.gd.

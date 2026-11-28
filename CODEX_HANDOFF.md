@@ -1,10 +1,15 @@
-# Horde Survival — handoff (f9d8f23)
+# Horde Survival — handoff (8315e69)
 
 Present-tense status for anyone picking this up cold. Design history lives in `HANDOFF.md`;
 this file is "where the work is right now and what to do next".
 
 ## Since this milestone
-- **Level-ups are spell aspects now**: each spell authors the aspects it can grow (strength,
+- **A co-op guest sees its own build**: the host mirrors the guest member's rows over a reliable
+  `build` frame on every landed card and on join, so the guest's spell bar, levels and imbue
+  finally move on its own screen (`game/net/coop_guest.gd` `on_build`, `game/scenes/main.gd`
+  `_send_member_build` / `_load_member_build`).
+- **The horde scales with the party**: the spawn rate is multiplied by the living roster, so two
+  players walk a double wave (the 60-body alive cap still bounds the field).- **Level-ups are spell aspects now**: each spell authors the aspects it can grow (strength,
   speed, reach, multicast, plus shield/duration/reduction signatures); ranks raise the spell's
   derived level and every number it casts.
 - **A level-up shows four cards** — two spell aspects and two stats — with a **25%** roll for a
@@ -27,7 +32,7 @@ this file is "where the work is right now and what to do next".
 ## Run it
 - Godot **4.7.2** standard build at `D:\GameDev\bin\godot.cmd`.
 - Suite: `D:\GameDev\bin\godot.cmd --headless --path game --script res://tests/run_all.gd`
-  → **`TESTS 605 passed 0 failed`**. Three log lines is normal.
+  → **`TESTS 615 passed 0 failed`**. Three log lines is normal.
 - Boot probe: `... --script res://tests/boot_check.gd` → `BOOT OK title=... solo=true coop=true
   options=true quit=true` then `BOOT OK run hero_select=true player=true ability=true
   spawner=true hud=true gems=true`.
