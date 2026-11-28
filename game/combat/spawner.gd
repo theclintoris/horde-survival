@@ -13,10 +13,12 @@ const ELITE_MINUTE := 6.0
 const ELITE_SHARE := 1.0 / 12.0
 const ELEMENTS: Array[String] = ["Fire", "Water", "Lightning", "Poison", "Acid", "Ice", "Light", "Death"]
 
-## No ceiling on the field: the horde is bounded by what the player can kill,
-## not by a number. Tests that want no spawning set this to 0.
+## The field only ever holds this many bodies: a measured 300 keeps the frame
+## rate well clear of the 60 Hz floor while still letting a duo fill a screen.
+## Tests that want no spawning set this to 0; NO_CAP removes the ceiling.
 const NO_CAP := -1
-var alive_cap := NO_CAP
+const DEFAULT_CAP := 300
+var alive_cap := DEFAULT_CAP
 var enemy_scene: PackedScene
 var arena_center := Vector3.ZERO
 var player_relative_radius := 0.0
