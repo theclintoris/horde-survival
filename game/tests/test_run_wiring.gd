@@ -71,7 +71,7 @@ func test_duration_ranks_stretch_a_blessing() -> void:
 	var main := Main.new()
 	main.profile_path = "user://test_meta_run_wiring.json"
 	main.start_run("cleric")
-	var who := Ability.new()
+	var who: Ability = track(Ability.new())
 	who.definition = ClassKit.definition_for("cleric", "zeal")
 	who.ranks = {Aspects.DURATION: 2}
 	var member: PartyMember = main.party.members[0]

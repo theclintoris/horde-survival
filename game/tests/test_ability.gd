@@ -1,7 +1,7 @@
 extends TestCase
 
 func _ability() -> Ability:
-	var node := Ability.new()
+	var node: Ability = track(Ability.new())
 	node.definition = load("res://ability/arcane_bolt.tres")
 	return node
 

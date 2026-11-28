@@ -20,7 +20,7 @@ func test_hits_only_the_front_arc() -> void:
 	assert_eq(found.size(), 2, "front and raised targets")
 	assert_eq(found[0].name, "front", "the one in front")
 	assert_eq(found[1].name, "raised", "height is flattened away")
-	var ability := Ability.new()
+	var ability: Ability = track(Ability.new())
 	ability.definition = AbilityDef.new()
 	assert_eq(ability.emitter_kind(), "projectile", "default emitter is projectile")
 	assert_almost_eq(ability.definition.arc_degrees, 110.0, 0.001, "default arc is 110 degrees")

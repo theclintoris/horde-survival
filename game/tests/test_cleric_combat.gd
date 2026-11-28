@@ -11,7 +11,7 @@ func _mace() -> Ability:
 	def.base_1 = 9.0
 	def.area = 2.6
 	def.arc_degrees = 110.0
-	var ability := Ability.new()
+	var ability: Ability = track(Ability.new())
 	ability.definition = def
 	ability.last_damage = 20.0
 	return ability

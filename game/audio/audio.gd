@@ -29,6 +29,7 @@ var music_player: AudioStreamPlayer = null
 ## The cue ids played, newest last. A test reads this to prove a seam fires.
 var history: Array[String] = []
 var _music_duck := 0.0
+var _music_started := false
 
 func _ready() -> void:
 	_ensure()
@@ -41,6 +42,23 @@ func _ensure() -> void:
 	if _pool.is_empty():
 		_build_pool()
 	_apply_from_settings()
+
+## Releases every stream the director holds. Tests call this before quit so
+## the suite process exits without reporting resources still in use.
+func shutdown() -> void:
+	stop_music()
+	if music_player != null and is_instance_valid(music_player):
+		music_player.stop()
+		music_player.stream = null
+		music_player.free()
+	music_player = null
+	for player in _pool:
+		if is_instance_valid(player):
+			player.stop()
+			player.stream = null
+			player.free()
+	_pool.clear()
+	_cache.clear()
 
 func apply_settings() -> void:
 	_apply_from_settings()
@@ -131,7 +149,7 @@ func play(id: String, pitch: float = 1.0, volume_db: float = 0.0) -> AudioStream
 	# A cue asked for before the autoload joins the tree is recorded but not
 	# started; Godot refuses playback from outside the tree and the request is
 	# not worth an error line in a headless run.
-	if player.is_inside_tree():
+	if player.is_inside_tree() and not _silent_audio():
 		player.play()
 	record(id)
 	return player
@@ -155,7 +173,7 @@ func start_music(id: String = MUSIC_CUE) -> void:
 	_ensure()
 	if music_player == null:
 		return
-	if music_player.playing and music_player.stream != null:
+	if _music_started:
 		# A scene reload must not restart the bed; the stream is already right.
 		# The cue is still recorded, so a caller can tell the bed was wanted.
 		record(id)
@@ -164,17 +182,27 @@ func start_music(id: String = MUSIC_CUE) -> void:
 	if stream == null:
 		return
 	music_player.stream = stream
-	if music_player.is_inside_tree():
+	_music_started = true
+	if music_player.is_inside_tree() and not _silent_audio():
 		music_player.play()
 	record(id)
 
 func stop_music() -> void:
 	_ensure()
+	_music_started = false
 	if music_player != null:
 		music_player.stop()
 
 func music_playing() -> bool:
+	if _silent_audio():
+		return _music_started
 	return music_player != null and music_player.playing
+
+## Headless runs have no mixer, and a playback started under the Dummy driver is
+## never released - the engine then reports it as leaked at exit. The cue is
+## still recorded and the player still carries its stream and bus.
+func _silent_audio() -> bool:
+	return DisplayServer.get_name() == "headless"
 
 # --------------------------------------------------------------------------
 # assets

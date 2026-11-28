@@ -7,7 +7,7 @@ func _ability(display_name: String, level: int, emitter := "weapon") -> Ability:
 	def.display_name = display_name
 	def.emitter = emitter
 	def.cadence = 1.2
-	var ability := Ability.new()
+	var ability: Ability = track(Ability.new())
 	ability.definition = def
 	ability.level = level
 	return ability

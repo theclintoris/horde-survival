@@ -6,7 +6,7 @@ func _aura(duration: float) -> Ability:
 	def.cadence = 0.0
 	def.duration = duration
 	def.base_heal = 1.0
-	var ability := Ability.new()
+	var ability: Ability = track(Ability.new())
 	ability.definition = def
 	return ability
 

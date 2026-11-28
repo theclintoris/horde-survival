@@ -1,7 +1,7 @@
 extends TestCase
 
 func _ability(id: String, class_id := "wizard") -> Ability:
-	var made := Ability.new()
+	var made: Ability = track(Ability.new())
 	made.definition = ClassKit.definition_for(class_id, id)
 	return made
 

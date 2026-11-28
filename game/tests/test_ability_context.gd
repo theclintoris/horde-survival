@@ -6,7 +6,7 @@ func _ability(emitter: String, cadence: float, duration := 0.0) -> Ability:
 	def.cadence = cadence
 	def.duration = duration
 	def.base_1 = 10.0
-	var ability := Ability.new()
+	var ability: Ability = track(Ability.new())
 	ability.definition = def
 	return ability
 

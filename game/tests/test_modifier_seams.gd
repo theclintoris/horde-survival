@@ -17,7 +17,7 @@ func test_crit_add_applies_before_the_cap() -> void:
 func test_area_mult_scales_radius() -> void:
 	var def := AbilityDef.new()
 	def.area = 2.0
-	var a := Ability.new()
+	var a: Ability = track(Ability.new())
 	a.definition = def
 	var m := RunModifiers.new()
 	m.add_entry("area_mult", 1.3)
@@ -26,7 +26,7 @@ func test_area_mult_scales_radius() -> void:
 	a.free()
 
 func test_cast_speed_mult_scales_cadence() -> void:
-	var a := Ability.new()
+	var a: Ability = track(Ability.new())
 	assert_almost_eq(a.bonus_cast_speed(), 0.0, 0.0001, "no stack, no bonus")
 	var m := RunModifiers.new()
 	m.add_entry("cast_speed_mult", 1.25)
@@ -38,7 +38,7 @@ func test_cast_speed_mult_scales_cadence() -> void:
 func test_defaults_are_identity() -> void:
 	var def := AbilityDef.new()
 	def.area = 2.0
-	var a := Ability.new()
+	var a: Ability = track(Ability.new())
 	a.definition = def
 	assert_almost_eq(a.area(), 2.0, 0.0001, "no modifiers, no change")
 	assert_almost_eq(a.cadence(1.2), 1.2, 0.0001, "cadence untouched")
@@ -51,7 +51,7 @@ func test_defaults_are_identity() -> void:
 func test_stacked_mults_compose() -> void:
 	var def := AbilityDef.new()
 	def.area = 2.0
-	var a := Ability.new()
+	var a: Ability = track(Ability.new())
 	a.definition = def
 	var m := RunModifiers.new()
 	m.add_entry("area_mult", 1.3)

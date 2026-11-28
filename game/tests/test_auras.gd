@@ -72,7 +72,7 @@ func test_sanctuary_reduction_ranks_cut_more_damage() -> void:
 	rank_zero.free()
 
 	var rank_three := _cleric()
-	var who := Ability.new()
+	var who: Ability = track(Ability.new())
 	who.definition = ClassKit.definition_for("cleric", "sanctuary")
 	who.ranks = {Aspects.REDUCTION: 3}
 	rank_three._apply_aura(who.definition, rank_three.player.position,

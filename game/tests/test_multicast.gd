@@ -47,7 +47,7 @@ func _for(main: Main, seconds: float) -> void:
 		main.tick(RunClock.MAX_STEP)
 
 func test_two_firings_pick_two_enemies() -> void:
-	var made := Ability.new()
+	var made: Ability = track(Ability.new())
 	made.definition = ClassKit.definition_for("wizard", "arcane_bolt")
 	made.ranks = {Aspects.MULTICAST: 1}
 	made.origin = Vector3.ZERO
@@ -61,7 +61,7 @@ func test_two_firings_pick_two_enemies() -> void:
 	made.free()
 
 func test_one_enemy_is_fired_on_twice() -> void:
-	var made := Ability.new()
+	var made: Ability = track(Ability.new())
 	made.definition = ClassKit.definition_for("wizard", "arcane_bolt")
 	made.ranks = {Aspects.MULTICAST: 1}
 	made.origin = Vector3.ZERO
@@ -75,7 +75,7 @@ func test_one_enemy_is_fired_on_twice() -> void:
 	made.free()
 
 func test_no_multicast_still_fires_once() -> void:
-	var made := Ability.new()
+	var made: Ability = track(Ability.new())
 	made.definition = ClassKit.definition_for("wizard", "arcane_bolt")
 	made.origin = Vector3.ZERO
 	var foes := [_enemy(Vector3(2, 0, 0))]
@@ -94,7 +94,7 @@ func test_a_multicast_nova_fires_once_per_target() -> void:
 	var main := Main.new()
 	main.profile_path = "user://test_meta_multicast.json"
 	main.start_run("wizard")
-	var made := Ability.new()
+	var made: Ability = track(Ability.new())
 	made.definition = ClassKit.definition_for("wizard", "arcane_blast")
 	made.ranks = {Aspects.MULTICAST: 1}
 	made.origin = Vector3.ZERO
@@ -112,7 +112,7 @@ func test_a_nova_lands_at_the_second_target() -> void:
 	var main := Main.new()
 	main.profile_path = "user://test_meta_multicast.json"
 	main.start_run("wizard")
-	var made := Ability.new()
+	var made: Ability = track(Ability.new())
 	made.definition = ClassKit.definition_for("wizard", "arcane_blast")
 	made.ranks = {Aspects.MULTICAST: 1}
 	made.origin = Vector3.ZERO
@@ -127,7 +127,7 @@ func test_a_nova_lands_at_the_second_target() -> void:
 func test_a_duration_rank_extends_the_aura_and_its_rearm() -> void:
 	var main := _main("cleric")
 	var def := ClassKit.definition_for("cleric", "hymn_of_renewal")
-	var who := Ability.new()
+	var who: Ability = track(Ability.new())
 	who.definition = def
 	who.ranks = {Aspects.DURATION: 1}
 	who.origin = main.player.position
@@ -143,7 +143,7 @@ func test_a_duration_rank_extends_the_aura_and_its_rearm() -> void:
 func test_a_multicast_mend_heals_the_caster_twice() -> void:
 	var main := _main("cleric")
 	main.player.health = 50.0
-	var who := Ability.new()
+	var who: Ability = track(Ability.new())
 	who.definition = ClassKit.definition_for("cleric", "mend")
 	who.ranks = {Aspects.MULTICAST: 1}
 	main._nova(who, 0.0, null, main.player.position)
@@ -156,7 +156,7 @@ func test_a_multicast_mend_finds_another_wounded_body() -> void:
 	var ally: Wizard = main.spawn_guest_body(2, "cleric")
 	main.player.health = main.player.max_health
 	ally.health = ally.max_health - 40.0
-	var who := Ability.new()
+	var who: Ability = track(Ability.new())
 	who.definition = ClassKit.definition_for("cleric", "mend")
 	who.ranks = {Aspects.MULTICAST: 1}
 	main._nova(who, 0.0, null, main.player.position)
@@ -173,7 +173,7 @@ func test_a_multicast_mend_skips_a_downed_body() -> void:
 	var ally: Wizard = main.spawn_guest_body(2, "cleric")
 	main.apply_death(main.party.member(2))
 	main.player.health = 50.0
-	var who := Ability.new()
+	var who: Ability = track(Ability.new())
 	who.definition = ClassKit.definition_for("cleric", "mend")
 	who.ranks = {Aspects.MULTICAST: 1}
 	main._nova(who, 0.0, null, main.player.position)
@@ -190,7 +190,7 @@ func test_a_multicast_mend_breaks_a_missing_health_tie_by_id() -> void:
 	var earlier: Wizard = main.spawn_guest_body(2, "cleric")
 	later.health = later.max_health - 30.0
 	earlier.health = earlier.max_health - 30.0
-	var who := Ability.new()
+	var who: Ability = track(Ability.new())
 	who.definition = ClassKit.definition_for("cleric", "mend")
 	who.ranks = {Aspects.MULTICAST: 1}
 	main._nova(who, 0.0, null, main.player.position)
@@ -202,7 +202,7 @@ func test_a_multicast_mend_breaks_a_missing_health_tie_by_id() -> void:
 func test_a_multicast_hymn_pulses_the_heal_twice() -> void:
 	var main := _main("cleric")
 	main.player.health = 50.0
-	var who := Ability.new()
+	var who: Ability = track(Ability.new())
 	who.definition = ClassKit.definition_for("cleric", "hymn_of_renewal")
 	who.ranks = {Aspects.MULTICAST: 1}
 	main._apply_aura(who.definition, main.player.position, who.rank(Aspects.STRENGTH), who.rank(Aspects.MULTICAST), who)
@@ -221,7 +221,7 @@ func test_a_multicast_rune_burns_twice_per_pulse() -> void:
 
 func test_a_shield_ranked_barrier_uses_its_own_grown_values() -> void:
 	var main := _main("cleric")
-	var who := Ability.new()
+	var who: Ability = track(Ability.new())
 	who.definition = ClassKit.definition_for("cleric", "warding_light")
 	who.ranks = {Aspects.SHIELD: 1, Aspects.DURATION: 1}
 	main._cast_barrier(who.definition, null, who)
@@ -247,7 +247,7 @@ func test_a_multicast_bolt_fires_a_bolt_per_target() -> void:
 
 func test_resolve_cast_for_carries_the_emission_point() -> void:
 	var main := _main("wizard")
-	var who := Ability.new()
+	var who: Ability = track(Ability.new())
 	who.definition = ClassKit.definition_for("wizard", "arcane_blast")
 	who.ranks = {Aspects.MULTICAST: 1}
 	var member: PartyMember = main.party.members[0]

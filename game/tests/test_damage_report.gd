@@ -58,7 +58,7 @@ func test_a_weapon_hit_carries_the_casts_crit() -> void:
 	var def := AbilityDef.new()
 	def.area = 3.0
 	def.arc_degrees = 360.0
-	var ability := Ability.new()
+	var ability: Ability = track(Ability.new())
 	ability.definition = def
 	ability.last_damage = 10.0
 	ability.last_crit = true

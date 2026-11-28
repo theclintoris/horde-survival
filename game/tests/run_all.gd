@@ -42,7 +42,31 @@ func _run_all() -> void:
 					report.append("%s::%s %s" % [file, name, failure])
 			instance.failures.clear()
 			instance.assert_count = 0
+		# Hand-built nodes (Ability, Wizard, Main) are outside the tree, so the
+		# test's own bookkeeping has to release them or Godot reports them as
+		# leaked at exit and fails the process verdict.
+		if instance.has_method("cleanup"):
+			instance.call("cleanup")
+	var audio := root.get_node_or_null("Audio")
+	if audio != null and audio.has_method("shutdown"):
+		audio.call("shutdown")
+	_silence_audio(root)
+	# A stopped player releases its playback on the next audio mix, not on stop().
+	await process_frame
+	await process_frame
 	for line in report:
 		printerr("FAIL ", line)
 	print("TESTS %d passed %d failed" % [passed, failed])
 	quit(0 if failed == 0 else 1)
+
+
+## Stops every player in the tree and drops its stream. A playback object that
+## is still running at quit keeps its AudioStream (and the WAV behind it) alive,
+## which Godot reports as leaked.
+func _silence_audio(node: Node) -> void:
+	for child in node.get_children():
+		if child is AudioStreamPlayer:
+			var player := child as AudioStreamPlayer
+			player.stop()
+			player.stream = null
+		_silence_audio(child)
