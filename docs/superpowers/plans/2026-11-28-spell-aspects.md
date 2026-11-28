@@ -673,3 +673,22 @@ func test_an_aspect_card_applied_mid_run_moves_the_level() -> void:
 **Type consistency:** `level_of` returns `-1` for unheld (as today); `rank_of` returns 0; `replace_ability` returns the slot or `-1`; `cast_fired` has four parameters everywhere; `CardDeck.level_up` takes `(state, rng, event_kinds, pool, class_id, banished)` at every call site; `heal_mult(ability, member)` replaces `heal_mult(level, member)`.
 
 **Deliberate simplifications:** signatures only fold `shield`, `duration`, `reduction` (plus shared strength/speed/reach), so no new movement or pull systems; runes and auras capture their numbers at cast time; the second Mend firing heals another wounded body first, then the caster.
+
+---
+
+## Status: COMPLETE (2026-11-28)
+
+Landed on `main`, suite 518 -> **600 passed 0 failed** at `b75bb9f`, from the plan commit `0b81d7f`.
+
+- Task 1 aspect table and projection - `62916a7`
+- Task 2 author every row's aspects - `5f3513c`
+- Task 3 ranks, derived level and apply - `02d1267`
+- Task 4 every spell number from its aspects - `b16bbfb`
+- Task 5 multicast emits once per target - `594ca90` (heal honesty fix `9802f8a`)
+- Task 6 four-card draw - `37d30c8` (edge tests `2179070`, `fea7284`)
+- Task 7 keep 80% and the lock-in button - `8af6e8a`
+- Task 8 four columns, HUD level and run wiring - `b75bb9f`
+- Task 9 docs, results row and the Windows build - this commit
+
+Deferred on purpose: signatures only fold shield/duration/reduction (no movement or pull systems),
+runes and auras capture their numbers at cast time, and a replacement at rank 1 keeps nothing.
