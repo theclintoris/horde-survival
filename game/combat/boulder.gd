@@ -8,6 +8,8 @@ class_name Boulder
 ## Boulders are built in code and parented by whoever throws them; never under
 ## the spawner, whose child count is the living population.
 
+## Six guards throwing at the 3 s cadence is the worst realistic field; the cap
+## keeps the rock count invisible against the horde.
 const MAX_LIVE := 6
 const GRAVITY := 18.0
 const SPEED := 11.0
@@ -24,10 +26,12 @@ var _velocity := Vector3.ZERO
 var _lifetime := 0.0
 var _counted := false
 var _sweep: ShapeCast3D
+var _mesh: MeshInstance3D
 
 static func can_launch() -> bool:
 	return _live < MAX_LIVE
 
+## Tests only: the static counter outlives a freed run.
 static func reset_budget() -> void:
 	_live = 0
 
@@ -76,6 +80,7 @@ func _build_look() -> void:
 	body.mesh = rock.bake()
 	body.material_override = material
 	add_child(body)
+	_mesh = body
 
 func _build_sweep() -> void:
 	var sphere := SphereShape3D.new()
@@ -92,6 +97,10 @@ func _build_sweep() -> void:
 func _physics_process(delta: float) -> void:
 	if not travelling:
 		return
+	# Only the visible mesh tumbles. The sweep's target_position is in this
+	# actor's local space, so turning the actor would bend the flight path.
+	if _mesh != null:
+		_mesh.rotation.x -= SPEED * delta / RADIUS
 	_velocity.y -= GRAVITY * delta
 	var motion := _velocity * delta
 	if _sweep != null and not motion.is_zero_approx():

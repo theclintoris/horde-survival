@@ -48,12 +48,37 @@ func test_a_boulder_hits_a_wizard_it_sweeps() -> void:
 
 func test_a_boulder_ignores_an_enemy_in_its_path() -> void:
 	var main := await _run()
-	var enemy := _enemy(main, Vector3(0.0, 0.0, 2.5))
+	main.player.position = Vector3.ZERO
+	var unseen := _enemy(main, Vector3(0.0, 0.0, 2.5))
+	# The sweep masks layer 1, so this body is visible to it. A rock that only
+	# asked "is something there?" would stop dead on an enemy it is meant to pass.
+	var seen := _enemy(main, Vector3(0.0, 0.0, 3.5))
+	seen.collision_layer = 1
+	# A dead player body is still a Wizard on layer 1: without the health filter
+	# the rock would stop on the corpse and never reach the living player.
+	var dead := Main.WIZARD_SCENE.instantiate() as Wizard
+	dead.position = Vector3(0.0, 0.0, 1.5)
+	dead.health = 0.0
+	main.add_child(dead)
 	var before := main.player.health
 	_rock(main, Vector3(0.0, 1.2, 5.0), main.player.position, 12.0)
 	await _frames(45)
-	assert_eq(enemy.health, 100.0, "the rock passes through the raider")
-	assert_eq(main.player.health, before - 12.0, "and still lands on the player behind it")
+	assert_eq(unseen.health, 100.0, "the layer-2 raider is never swept")
+	assert_eq(seen.health, 100.0, "the swept layer-1 Enemy is rejected by the Wizard cast")
+	assert_eq(dead.health, 0.0, "the zero-health Wizard takes no damage")
+	assert_eq(main.player.health, before - 12.0, "and the rock still lands on the player behind them")
+	main.free()
+
+func test_the_rock_tumbles_without_turning_its_sweep_actor() -> void:
+	var main := await _run()
+	var rock := _rock(main, Vector3(0.0, 1.2, 5.0), Vector3(0.0, 0.0, 10.0), 0.0)
+	var mesh := rock.get_node("Mesh") as MeshInstance3D
+	var before := mesh.rotation
+	await _frames(2)
+	assert_true(not mesh.rotation.is_equal_approx(before), "the visible rock tumbles in flight")
+	# The sweep's target_position is local, so a turning actor would bend the
+	# flight path; only the MeshInstance3D child may rotate.
+	assert_true(rock.rotation.is_equal_approx(Vector3.ZERO), "the actor node itself never turns")
 	main.free()
 
 func test_a_landed_boulder_frees_itself() -> void:
@@ -93,8 +118,15 @@ func test_a_rock_does_not_follow_a_target_that_steps_aside() -> void:
 	var main := await _run()
 	main.player.position = Vector3.ZERO
 	var before := main.player.health
-	_rock(main, Vector3(0.0, 1.2, 5.0), main.player.position, 12.0)
+	var rock := Boulder.new()
+	main.add_child(rock)
+	# A launch that silently failed would leave the player unhurt for the wrong
+	# reason, so prove the rock is really in the air before the step aside.
+	assert_true(rock.launch(Vector3(0.0, 1.2, 5.0), main.player.position, 12.0),
+			"the rock really launches at where the player stood")
+	assert_true(rock.travelling, "and is in flight before the player steps aside")
 	main.player.position = Vector3(3.0, 0.0, 0.0)
 	await _frames(45)
+	assert_true(not is_instance_valid(rock), "the thrown rock flew and freed itself")
 	assert_eq(main.player.health, before, "the rock lands where the player stood")
 	main.free()
