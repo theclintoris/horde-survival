@@ -161,12 +161,14 @@ static func _gravity_well(ctx: Dictionary) -> Array:
 				"life": 0.4},
 	]
 	for i in 6:
-		# Orbs the size of the field on its rim, collapsing to a pinprick.
+		# Orbs around the field's rim, collapsing to a fist-sized spark. An orb's
+		# size is a multiplier on a 0.5 m-radius mesh, so this starts near a
+		# metre across; the row's field radius only places them.
 		beats.append({
 			"shape": "orb",
 			"at": _ring_point(origin, radius, i, 6) + Vector3.UP * radius * 0.35,
-			"size": radius,
-			"grow": 0.3 / radius,
+			"size": 0.9,
+			"grow": 0.5,
 			"life": 0.7,
 			"delay": 0.05 * float(i),
 		})
@@ -362,7 +364,9 @@ static func _sanctuary(ctx: Dictionary) -> Array:
 	return [
 		{"shape": "ring", "at": "feet", "size": 0.6, "grow": radius / 0.6,
 				"life": 0.4},
-		{"shape": "glyph", "at": "feet", "size": radius, "spin": 40.0, "life": 0.5},
+		# A rune turns under the caster; a glyph's size is its ring radius, so it
+		# stays a floor rune rather than growing into the dome's rim.
+		{"shape": "glyph", "at": "feet", "size": 1.4, "spin": 40.0, "life": 0.5},
 		{"shape": "dome", "at": "body", "size": radius, "alpha": 0.12, "life": 0.6},
 	]
 
