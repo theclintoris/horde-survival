@@ -21,7 +21,10 @@ D:\GameDev\bin\godot.cmd --path "D:\Deepseek Workspaces\horde survival\game"
 
 The game opens on the title screen: **Play solo**, **Co-op**, **Options** and **Quit**. Options
 hold window mode, music and sound volume, damage numbers, reset progress and quit. Co-op opens
-the hero screen with **Host** and **Join**; the lobby carries the room code or the typed address.
+the hero screen with **Host** and **Join**; the lobby carries the room code, or an address the
+guest types (`127.0.0.1:7777`, `192.168.88.2:7777`, or a tunnel name like
+`name.playit.gg:12345`). Playing with a friend on another network is described in
+`docs/INTERNET_PLAY.md`.
 
 Move with WASD, the arrow keys, or the left stick. Select cards with the mouse or focus a card
 and confirm. A draft auto-picks after 20 seconds. Select **Play again** after the run ends to

@@ -1,4 +1,4 @@
-# Horde Survival — handoff (5fa590c)
+# Horde Survival — handoff (1ab8809)
 
 Present-tense status for anyone picking this up cold. Design history lives in `HANDOFF.md`;
 this file is "where the work is right now and what to do next".
@@ -14,12 +14,14 @@ this file is "where the work is right now and what to do next".
 - **The field holds 300 bodies**: `Spawner.alive_cap` defaults to `DEFAULT_CAP` (300); `NO_CAP` (-1)
   still removes the ceiling and 0 still means "no spawning". A benchmark of the real arena measured
   1350 / 878 / 325 / 188 / 33.5 fps at 60 / 120 / 240 / 300 / 400 bodies on the RTX 4070, so 300
-  leaves roughly three times the headroom the 60 Hz floor needs.- **A co-op guest sees its own build**: the host mirrors the guest member's rows over a reliable
+  leaves roughly three times the headroom the 60 Hz floor needs.
+- **A co-op guest sees its own build**: the host mirrors the guest member's rows over a reliable
   `build` frame on every landed card and on join, so the guest's spell bar, levels and imbue
   finally move on its own screen (`game/net/coop_guest.gd` `on_build`, `game/scenes/main.gd`
   `_send_member_build` / `_load_member_build`).
 - **The horde scales with the party**: the spawn rate is multiplied by the living roster, so two
-  players walk a double wave (the 60-body alive cap still bounds the field).- **Level-ups are spell aspects now**: each spell authors the aspects it can grow (strength,
+  players walk a double wave, bounded by the 300-body ceiling.
+- **Level-ups are spell aspects now**: each spell authors the aspects it can grow (strength,
   speed, reach, multicast, plus shield/duration/reduction signatures); ranks raise the spell's
   derived level and every number it casts.
 - **A level-up shows four cards** — two spell aspects and two stats — with a **25%** roll for a
@@ -31,8 +33,13 @@ this file is "where the work is right now and what to do next".
   Quit. Options hold window mode, music/sound volume, damage numbers and reset progress
   (`game/core/settings.gd`, autoload `Settings`, saved to `user://settings.json`).
 - **Co-op over a forwarded port** is implemented (host-authoritative 20 Hz snapshots, party of
-  two, revives, three deaths each). It is proven in a two-process harness but **not yet run by
-  the owner** — see `PLAYTEST.md`.
+  two, revives, three deaths each). The owner ran the two-window test and it passed —
+  `PLAYTEST.md` records it.
+- **A friend can join over the internet without installing anything**: the lobby's address field
+  takes `name.playit.gg:12345`, a bare IPv4 or a code (`game/ui/lobby.gd` `parse_destination`),
+  and `EnetTransport.join` resolves names. Only the host sets up a tunnel (playit.gg, free);
+  the steps are in `docs/INTERNET_PLAY.md`. This provider sits behind CGNAT (two `100.6x` hops),
+  so a router port forward cannot work here at all.
 - **Sound is synthesised in the repo**: `tools/audio/build_audio.py` writes 29 WAV cues and a
   2:24 looping ambient bed; `game/audio/audio.gd` (autoload `Audio`) plays them on the Music
   and SFX buses. Esc in a run asks before leaving and lands back on the title.
@@ -42,7 +49,7 @@ this file is "where the work is right now and what to do next".
 ## Run it
 - Godot **4.7.2** standard build at `D:\GameDev\bin\godot.cmd`.
 - Suite: `D:\GameDev\bin\godot.cmd --headless --path game --script res://tests/run_all.gd`
-  → **`TESTS 627 passed 0 failed`**, and the process exits 0 with no leak warnings. Three
+  → **`TESTS 636 passed 0 failed`**, and the process exits 0 with no leak warnings. Three
   log lines is normal. Nodes a test builds by hand go through `TestCase.track(...)` so the
   runner can free them (`game/tests/test_case.gd` `cleanup`), and the audio director skips
   playback under the headless Dummy driver, which never releases a started stream.
@@ -57,7 +64,7 @@ this file is "where the work is right now and what to do next".
   or Windows holds a file lock).
 
 ## Where the work is
-Branch **`main`**, HEAD **`f34c004`**. It contains a playable
+Branch **`main`**, HEAD **`1ab8809`**. It contains a playable
 single-player run: choose Wizard or Cleric on the title screen, fight a horde in a looping
 meadow, collect XP gems, draft cards, hunt scrolls, meet minibosses at 5:00 and 10:00 and the
 boss at 15:00, bank gold, and (path exists) buy meta upgrades.
@@ -83,23 +90,20 @@ Built and wired this milestone:
   wide robe, mace; installed by `ActorVisual.set_model()` when the class is picked.
 
 ## What is NOT done (the actual next work)
-1. **Cleric healing is inert.** `Main.resolve_cast` dispatches only `weapon`, `blessing` and
-   the projectile default, so Mend, Absolution, Warding Light and Consecration fire nothing
-   useful, and the auras test nothing. `Healing.amount()`/`cleanses()` exist and are unused.
-   Targeting rule (owner, `HANDOFF.md` "Cleric sustain", commits `5b40362`, `7776928`):
-   with allies present a targeted heal **skips the cleric**; solo it heals him at **50%**;
-   inside his own aura he is healed at full; higher natural regen than other classes; a heal
-   is worth about one second of crowd contact damage on a several-second cooldown; late game
-   he **can** out-heal if `heal_mult` was drafted (crossover ≈ 2.2–2.6), never guaranteed.
-2. **Auras, barrier, placed rune** need emitters in `tick`, not casts.
-3. **Tenth cleric ability** — Rally was cut for solo; choose something that *spends* healing.
-4. **Probe** — `game/tests/run_probe.gd` is a diagnostic only. It drove `main.tick` alone and
-   reported `kills=0` because steering and projectiles live in `_physics_process`; pumping
-   physics frames makes a 900 s run take minutes. Split it: a short suite gate (60 s of run,
-   asserts kills > 0 and a scroll collected) plus a manual full-run tool.
-5. **`PLAYTEST.md`** and the build record (plan Task 26) are not written.
-6. **Co-op phase 2** — `RoomCode`, `Transport`/`EnetTransport`, `Snapshot`, `SessionModel`,
-   `RunHost` are built and tested with **no caller**; wiring them is its own short plan.
+1. **Tenth cleric ability** — Rally was cut for solo; the class still authors nine rows and
+   nothing was chosen to replace it.
+2. **A seeded end-to-end gate.** `game/tests/run_probe.gd` is still a manual diagnostic (it
+   pumps `main.tick`, so it reports `kills=0`). The suite needs a short gate — about 60 s of
+   run with physics frames, asserting kills > 0 and a scroll collected — plus the manual
+   full-run tool kept separate.
+3. **Damage over time is invisible.** Burn/poison ticks drain `Enemy.tick_statuses` directly and
+   print no number; only direct hits float damage numbers.
+4. **Aspect balance is untuned.** A focused single spell reaches roughly +124% by 15:00 while a
+   spread build falls behind, and the displayed spell level now overstates the damage curve.
+5. **Steam lobbies / relay** — the owner wants to release on Steam eventually; the datagram
+   layer is provider-shaped so a `Lobby` swap should slot in, but nothing is built.
+6. **Element depth** — bursts, chain bolts and status rings ship; per-element behaviour beyond
+   that (soak spread, acid pools, death explosions growing) is still rules-only.
 
 ## Project rules that keep biting
 - Test counts are a contract; the harness counts one pass per `test_*` method.
