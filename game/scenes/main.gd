@@ -861,8 +861,13 @@ func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target
 				facing = body.facing if body != null else Vector3.FORWARD
 			CombatWiring.resolve_weapon(who, spawner.get_children(), mods, origin, facing, _report_dealt)
 		"blessing":
-			blessing.apply(str(row.get("id", "")), float(row.get("duration", 0.0)),
-					blessing_entries(row))
+			# The row names the spell being cast; a live cast of that same spell
+			# owns the grown duration. The local slot-0 seam can pair a row with
+			# another ability, so only trust `who` when it is this spell.
+			var duration := float(row.get("duration", 0.0))
+			if who != null and who.definition != null and who.definition.id == str(row.get("id", "")):
+				duration = who.effect_duration()
+			blessing.apply(str(row.get("id", "")), duration, blessing_entries(row))
 		"barrier":
 			# Warding Light is a self-cast: the shield lands on the casting hero
 			# and the firing spell owns how strong and how long it is.
@@ -1028,7 +1033,7 @@ func _apply_aura(def: AbilityDef, at: Vector3, strength := 0, multicast := 0,
 		"duration": duration,
 		"interval": 1.0,
 		"heal": def.base_heal,
-		"reduction": def.reduction,
+		"reduction": who.reduction_value() if who != null else def.reduction,
 		"strength": strength,
 		"multicast": multicast,
 		"def": def,

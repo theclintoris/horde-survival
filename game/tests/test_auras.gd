@@ -61,3 +61,25 @@ func test_a_hymn_pulse_crosses_the_world_seam() -> void:
 	assert_almost_eq(main.player.health, 50.0 + 4.0 * main.heal_mult(0), 0.01,
 			"two metres apart across the seam are two metres, not a world apart")
 	main.free()
+
+func test_sanctuary_reduction_ranks_cut_more_damage() -> void:
+	var rank_zero := _cleric()
+	rank_zero._apply_aura(ClassKit.definition_for("cleric", "sanctuary"), rank_zero.player.position)
+	rank_zero.player.shield = 0.0
+	rank_zero.player.health = 100.0
+	rank_zero._damage_taken(20.0)
+	assert_almost_eq(rank_zero.player.health, 83.0, 0.01, "rank 0 keeps the authored 15%")
+	rank_zero.free()
+
+	var rank_three := _cleric()
+	var who := Ability.new()
+	who.definition = ClassKit.definition_for("cleric", "sanctuary")
+	who.ranks = {Aspects.REDUCTION: 3}
+	rank_three._apply_aura(who.definition, rank_three.player.position,
+			who.rank(Aspects.STRENGTH), who.rank(Aspects.MULTICAST), who)
+	rank_three.player.shield = 0.0
+	rank_three.player.health = 100.0
+	rank_three._damage_taken(20.0)
+	assert_almost_eq(rank_three.player.health, 84.2, 0.01, "three Reduction ranks add 6%, so 21% is cut")
+	rank_three.free()
+	who.free()

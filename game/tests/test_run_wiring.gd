@@ -67,6 +67,20 @@ func test_zeal_blesses_until_its_duration_runs_out() -> void:
 	assert_true(not main.blessing.has("zeal"), "and it expires")
 	main.free()
 
+func test_duration_ranks_stretch_a_blessing() -> void:
+	var main := Main.new()
+	main.profile_path = "user://test_meta_run_wiring.json"
+	main.start_run("cleric")
+	var who := Ability.new()
+	who.definition = ClassKit.definition_for("cleric", "zeal")
+	who.ranks = {Aspects.DURATION: 2}
+	var member: PartyMember = main.party.members[0]
+	main.resolve_cast_for(member, who, Vector3.ZERO, Vector3(0.0, 0.0, -1.0), 1.0)
+	assert_true(main.blessing.has("zeal"), "zeal is live")
+	assert_almost_eq(main.blessing.remaining("zeal"), 7.2, 0.001, "6.0 s x 1.2, not the row's 6.0")
+	main.free()
+	who.free()
+
 func test_the_wizard_kit_lists_ten_abilities() -> void:
 	var rows := ClassKit.rows_for("wizard")
 	assert_eq(rows.size(), 10, "the wizard has ten")

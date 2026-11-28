@@ -172,7 +172,7 @@ exactly four cards:
 
 At most one of the two spell cards can instead be a **new-spell card**, and only on a
 **25% roll** per level-up screen: `learn_<spell>` (a spell the hero's pool holds, unowned,
-with a free slot) while there is room, or `replace_<held>_with_<new>` once all four slots
+with a free slot) while there is room, or `replace_<leaving>_<arrival>` once all four slots
 are held. On the other 75% of screens both spell cards are aspects. The imbue card, when
 eligible (derived level ≥ 10, no imbue), takes one of the two spell-card slots and is the
 only spell card that screen.
@@ -193,9 +193,10 @@ locks the build for the rest of the run. After that no card ever offers Learn or
 ### UI
 
 - `CardScreen`'s `Offers` HBox takes four columns; the card face is unchanged in shape.
-- Faces: `Mace · Strength +2`, `Learn Meteor`, `Replace Mace · Meteor`, `Damage +6%`.
-- Details: `base 18.0 → 20.9 · applies to you`; for a learn card, `New spell · slot 3 of 4`;
-  for a replace card, `Meteor keeps 80% of Mace's ranks · Strength 3 → 2`;
+- Faces: `Mace · Strength +2`, `Learn Meteor`, `Replace Mace with Meteor`, `Damage +6%`.
+- Details: `base 18.0 → 20.9 · applies to you`; for a learn card with no ranks, `New spell`
+  (`New spell · N ranks` when the arrival carries ranks); for a replace card,
+  `Keeps N ranks · arrives at level M · 80% of the leaving spell`;
   multicast, `Extra target · legendary`.
 - The card screen's action row shows **"Lock in spells"** only while four spells are held
   and the build is open; after locking it disappears.
@@ -217,7 +218,7 @@ for v1.
 | Speed | −6% cadence, multiplicative | unbounded |
 | Reach | +8% range/area | unbounded |
 | Multicast | +1 extra target | legendary only |
-| Signature | per spell, e.g. Warding Shield +10%, Hymn Duration +0.7 s, Zeal Haste +2% | declared per row |
+| Signature | per spell, e.g. Warding Shield +10%, Hymn Duration +10% of its duration, Zeal Haste +2% | declared per row |
 
 ### Testing
 

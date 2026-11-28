@@ -672,7 +672,7 @@ func test_an_aspect_card_applied_mid_run_moves_the_level() -> void:
 
 **Type consistency:** `level_of` returns `-1` for unheld (as today); `rank_of` returns 0; `replace_ability` returns the slot or `-1`; `cast_fired` has four parameters everywhere; `CardDeck.level_up` takes `(state, rng, event_kinds, pool, class_id, banished)` at every call site; `heal_mult(ability, member)` replaces `heal_mult(level, member)`.
 
-**Deliberate simplifications:** signatures only fold `shield`, `duration`, `reduction` (plus shared strength/speed/reach), so no new movement or pull systems; runes and auras capture their numbers at cast time; the second Mend firing heals another wounded body first, then the caster.
+**Deliberate simplifications:** signatures only fold `shield`, `duration`, `reduction` (plus shared strength/speed/reach), so no new movement or pull systems; runes and auras capture their radius, duration and strength at cast time, while the heal multiplier is re-read on each pulse (`game/scenes/main.gd:1069-1071`, `:1123-1126`); the second Mend firing heals another wounded body first, then the caster.
 
 ---
 
@@ -691,4 +691,6 @@ Landed on `main`, suite 518 -> **600 passed 0 failed** at `b75bb9f`, from the pl
 - Task 9 docs, results row and the Windows build - this commit
 
 Deferred on purpose: signatures only fold shield/duration/reduction (no movement or pull systems),
-runes and auras capture their numbers at cast time, and a replacement at rank 1 keeps nothing.
+runes and auras capture their radius, duration and strength at cast time (the heal multiplier is
+re-read on each pulse, `game/scenes/main.gd:1069-1071`, `:1123-1126`), and a replacement at rank 1
+keeps nothing.

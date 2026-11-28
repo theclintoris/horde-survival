@@ -229,3 +229,22 @@ func test_a_learn_only_arrives_with_room_and_once_a_screen() -> void:
 	for seed_value in range(0, 60):
 		for card in _cards(full, seed_value):
 			assert_true(str(card.get("kind", "")) != "learn", "no learn without a free slot")
+
+func test_reach_previews_the_field_its_emitter_actually_reads() -> void:
+	var bolt := ClassKit.row("wizard", "arcane_bolt")
+	var bolt_values := CardDeck._aspect_values(bolt, Aspects.REACH, 0, 1)
+	assert_eq(str(bolt_values["field"]), "range", "a projectile grows its flat range, not its radius")
+	assert_almost_eq(float(bolt_values["before"]), 14.0, 0.001, "the auto-target reach")
+	assert_almost_eq(float(bolt_values["after"]), 15.12, 0.001, "14 x 1.08")
+	assert_eq(CardText.detail({"kind": "aspect", "field": bolt_values["field"],
+			"before": bolt_values["before"], "after": bolt_values["after"], "scope": "self"}, {}),
+			"range 14 → 15.1 · applies to you", "and the card prints that field")
+
+	var mace := ClassKit.row("cleric", "mace")
+	var mace_values := CardDeck._aspect_values(mace, Aspects.REACH, 0, 1)
+	assert_eq(str(mace_values["field"]), "area", "a weapon grows its arc area")
+	assert_almost_eq(float(mace_values["before"]), 2.6, 0.001, "the authored arc radius")
+	assert_almost_eq(float(mace_values["after"]), 2.808, 0.001, "2.6 x 1.08")
+	assert_eq(CardText.detail({"kind": "aspect", "field": mace_values["field"],
+			"before": mace_values["before"], "after": mace_values["after"], "scope": "self"}, {}),
+			"area 2.6 → 2.8 · applies to you", "and the card prints that field")

@@ -9,6 +9,10 @@ const CARDS_PER_SCREEN := 4
 const SPELL_CARDS := 2
 const NEW_SPELL_CHANCE := 0.25
 
+## These emitters read the grown circle, so Reach previews `radius` for them.
+## Every other row emits at `cast_range()`, whose default is the flat 14 m.
+const AREA_EMITTERS := ["weapon", "nova", "aura", "barrier", "placed_rune"]
+
 ## Draws one level-up screen: four cards, two of them spell cards (aspects of
 ## spells the build already holds, or one new-spell card on a 25% roll) and two
 ## distinct stat cards. Every offered card can be applied exactly as printed,
@@ -166,10 +170,11 @@ static func _aspect_values(row: Dictionary, aspect: String, before_rank: int, af
 			"before": 0.0 if cooldown <= 0.0 else maxf(0.05, cooldown * pow(step, float(before_rank))),
 			"after": 0.0 if cooldown <= 0.0 else maxf(0.05, cooldown * pow(step, float(after_rank)))}
 	if aspect == Aspects.REACH:
-		var area := float(row.get("radius", 0.0))
-		if area <= 0.0:
-			area = float(row.get("range", 0.0))
-		return {"field": "area", "before": area * _growth(aspect, before_rank), "after": area * _growth(aspect, after_rank)}
+		if str(row.get("emitter", "")) in AREA_EMITTERS:
+			var area := float(row.get("radius", 0.0))
+			return {"field": "area", "before": area * _growth(aspect, before_rank), "after": area * _growth(aspect, after_rank)}
+		var range_m := float(row.get("range", 14.0))
+		return {"field": "range", "before": range_m * _growth(aspect, before_rank), "after": range_m * _growth(aspect, after_rank)}
 	if aspect == Aspects.MULTICAST:
 		return {"field": "targets", "before": 1.0 + float(before_rank), "after": 1.0 + float(after_rank)}
 	if aspect == Aspects.SHIELD:

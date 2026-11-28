@@ -40,9 +40,13 @@ static func detail(card: Dictionary, context: Dictionary) -> String:
 	if kind == "imbue":
 		return IMBUE_DETAILS.get(card.get("element", ""), "%s · %s" % [face(card), scope])
 	if kind == "aspect":
-		return "%s %s → %s · %s" % [str(card.get("field", "")), fmt(float(card.get("before", 0.0))), fmt(float(card.get("after", 0.0))), scope]
+		var field := str(card.get("field", ""))
+		return "%s %s → %s · %s" % [field,
+				_aspect_amount(field, float(card.get("before", 0.0))),
+				_aspect_amount(field, float(card.get("after", 0.0))), scope]
 	if kind == "learn":
-		return "New spell · %d ranks" % int(card.get("ranks", 0))
+		var ranks := int(card.get("ranks", 0))
+		return "New spell" if ranks <= 0 else "New spell · %d ranks" % ranks
 	if kind == "replace":
 		var level := int(card.get("new_level", 1))
 		return "Keeps %d ranks · arrives at level %d · 80%% of the leaving spell" % [level - 1, level]
@@ -57,6 +61,13 @@ static func detail(card: Dictionary, context: Dictionary) -> String:
 	if card.get("stat", "") in Rarity.DISCRETE_STATS:
 		return "%s · %s → %s · %s" % [face(card), fmt(before), fmt(after), scope]
 	return "%s · %s%% → %s%% · %s" % [face(card), fmt(before), fmt(after), scope]
+
+static func _aspect_amount(field: String, value: float) -> String:
+	if field == "reduction":
+		return "%d%%" % int(roundf(value * 100.0))
+	if field in ["duration", "cooldown"]:
+		return "%.1f" % value
+	return fmt(value)
 
 static func _ability_name(card: Dictionary) -> String:
 	var named := str(card.get("ability_name", ""))
