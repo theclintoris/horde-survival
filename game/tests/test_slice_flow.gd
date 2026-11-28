@@ -68,3 +68,30 @@ func test_kill_grants_xp() -> void:
 	assert_true(main.get_tree().paused, "defeat stops the arena")
 	main.get_tree().paused = false
 	main.free()
+
+func test_the_run_clock_feeds_the_spawner() -> void:
+	var main := await _arena()
+	assert_true(main != null, "the default arena loads")
+	if main == null:
+		return
+	# A silenced room: the tick must not spawn, so the assertion is about the
+	# wire from the run clock into the spawner, not about the horde.
+	main.spawner.alive_cap = 0
+	# A jumped clock would fire the 3:00 scroll and the 5:00 miniboss; those
+	# timeline events are another test's subject, so the event cursor is parked.
+	main.clock.time = 185.0
+	main._last_event_at = 185.0
+	main.tick(0.016)
+	assert_almost_eq(main.spawner.minute, 185.016 / 60.0, 0.0001,
+			"the run clock's minute reaches the spawner")
+	# `_elite_chance()` read zero forever because `spawner.minute` was never
+	# assigned. 185 s is still before 6:00, where the roll is legitimately zero,
+	# so a clock past six minutes is what proves the roll is live.
+	main.clock.time = 361.0
+	main._last_event_at = 361.0
+	main.tick(0.016)
+	assert_almost_eq(main.spawner.minute, 361.016 / 60.0, 0.0001,
+			"and it moves with the clock")
+	assert_true(main.spawner._elite_chance() > 0.0,
+			"past 6:00 the elite roll is finally live")
+	main.free()
