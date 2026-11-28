@@ -83,6 +83,32 @@ func test_the_orbit_expires_and_the_orbs_go_away() -> void:
 	assert_true(not main.player.rig.orbit_visible(), "and the orbs with it")
 	main.free()
 
+func test_two_orbits_share_the_orbs_until_the_last_ends() -> void:
+	# The overlap is real, not contrived: Orbit's emission count is
+	# `multicast_targets()`, so a multicast-rank orbit emits one cast per nearby
+	# foe and two records follow the same caster. Both add calls turn the orbs
+	# on; the short record must not turn them off while the long one still
+	# pulses. Two direct records keep the two expiry times deterministic.
+	var main := _main()
+	var short := {
+		"follower": main.player, "radius": RADIUS, "time_left": 0.5,
+		"damage": DAMAGE, "element": "arcane", "member": null, "crit": false,
+		"tint": Color.WHITE,
+	}
+	var long := short.duplicate()
+	long["time_left"] = 1.0
+	main.spell_zones.add("orbit", short)
+	main.spell_zones.add("orbit", long)
+	assert_eq(main.spell_zones.count(), 2, "two records follow one caster")
+	_ticks(main, 0.6)
+	assert_eq(main.spell_zones.count(), 1, "the short record is gone")
+	assert_true(main.player.rig.orbit_visible(),
+			"the orbs stay lit for the record that is still alive")
+	_ticks(main, 0.6)
+	assert_eq(main.spell_zones.count(), 0, "the long record is gone too")
+	assert_true(not main.player.rig.orbit_visible(), "now the orbs go dark")
+	main.free()
+
 func test_the_orbit_reads_its_row() -> void:
 	var main := _main()
 	_cast(main)

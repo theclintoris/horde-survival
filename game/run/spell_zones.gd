@@ -101,7 +101,7 @@ func tick(delta: float, enemies: Array, bodies: Array) -> void:
 			_follow_center(record)
 		record["time_left"] = float(record["time_left"]) - step
 		if float(record["time_left"]) <= 0.0:
-			_release(record)
+			_release(record, i)
 			_records.remove_at(i)
 	_apply_slow(enemies)
 	for record in _records:
@@ -220,13 +220,37 @@ func _pull(record: Dictionary, enemies: Array) -> void:
 		else:
 			foe.position = moved
 
-func _release(record: Dictionary) -> void:
+## Takes a record out of the world. An orbit owns no node: its picture is the
+## body's orb ring, and the ring goes dark only when no other live orbit record
+## still follows the same body. A multicast-rank orbit emits one cast per nearby
+## foe, so two records can honestly share one caster; the first to expire must
+## leave the orbs alone for the second. `index` is the record's own slot in
+## `_records` — it is still there during `tick`'s release and during `clear()` —
+## so the scan can skip it without comparing dictionaries.
+func _release(record: Dictionary, index: int) -> void:
 	if str(record["kind"]) == "orbit":
-		var tint: Color = record.get("tint", Color.WHITE)
-		_set_orbit(record.get("follower"), float(record["radius"]), tint, false)
+		var follower := record.get("follower") as Node3D
+		# A freed follower has nothing left to hide; a live one keeps the orbs
+		# while another orbit record still follows it.
+		if is_instance_valid(follower) and not _orbit_still_live(follower, index):
+			var tint: Color = record.get("tint", Color.WHITE)
+			_set_orbit(follower, float(record["radius"]), tint, false)
 	var visual := record.get("node") as ZoneVisual
 	if is_instance_valid(visual):
 		visual.queue_free()
+
+## True while another orbit record still follows `follower`. `ending` is the
+## index of the record being released, which is still present in `_records`.
+func _orbit_still_live(follower: Node3D, ending: int) -> bool:
+	for i in range(_records.size()):
+		if i == ending:
+			continue
+		var entry := _records[i]
+		if str(entry["kind"]) != "orbit":
+			continue
+		if entry.get("follower") == follower:
+			return true
+	return false
 
 func count() -> int:
 	return _records.size()
@@ -239,8 +263,10 @@ func record(index: int) -> Dictionary:
 		return {}
 	return _records[index]
 
-## A restart leaves no field behind.
+## A restart leaves no field behind. Each record is released in place, so the
+## per-follower guard still sees the ones after it: the orbs go dark once, on
+## the last orbit record of that body.
 func clear() -> void:
-	for entry in _records:
-		_release(entry)
+	for i in range(_records.size()):
+		_release(_records[i], i)
 	_records.clear()
