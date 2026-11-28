@@ -123,12 +123,12 @@ func test_two_targets_spawn_two_bodies_per_batch() -> void:
 	spawner.free()
 	a.free()
 	b.free()
-func test_the_field_holds_three_hundred_bodies() -> void:
+func test_the_field_holds_two_hundred_and_forty_bodies() -> void:
 	var spawner := Spawner.new()
-	assert_eq(spawner.alive_cap, Spawner.DEFAULT_CAP, "the default ceiling is 300")
-	assert_eq(Spawner.DEFAULT_CAP, 300, "and the number is 300")
-	assert_true(not spawner.should_spawn(0.0, 300, 1.0), "a full field holds")
-	assert_true(spawner.should_spawn(0.0, 299, 1.0), "one slot left lets the wave in")
+	assert_eq(spawner.alive_cap, Spawner.DEFAULT_CAP, "the default ceiling is 240")
+	assert_eq(Spawner.DEFAULT_CAP, 240, "and the number is 240")
+	assert_true(not spawner.should_spawn(0.0, 240, 1.0), "a full field holds")
+	assert_true(spawner.should_spawn(0.0, 239, 1.0), "one slot left lets the wave in")
 	spawner.free()
 
 func test_a_ceiling_can_still_be_removed() -> void:

@@ -13,11 +13,13 @@ const ELITE_MINUTE := 6.0
 const ELITE_SHARE := 1.0 / 12.0
 const ELEMENTS: Array[String] = ["Fire", "Water", "Lightning", "Poison", "Acid", "Ice", "Light", "Death"]
 
-## The field only ever holds this many bodies: a measured 300 keeps the frame
-## rate well clear of the 60 Hz floor while still letting a duo fill a screen.
-## Tests that want no spawning set this to 0; NO_CAP removes the ceiling.
+## The field only ever holds this many bodies, and the horde spreads around the
+## player rather than stacking in one lane, so 240 reads as a crowd without
+## paying for the extra physics. The benchmark measured 325 fps at 240 bodies
+## (and 188 at 300). Tests that want no spawning set this to 0; NO_CAP removes
+## the ceiling.
 const NO_CAP := -1
-const DEFAULT_CAP := 300
+const DEFAULT_CAP := 240
 var alive_cap := DEFAULT_CAP
 var enemy_scene: PackedScene
 var arena_center := Vector3.ZERO

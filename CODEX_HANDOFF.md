@@ -11,16 +11,16 @@ this file is "where the work is right now and what to do next".
   `_imbue_of`).
 - **The mace swings**: a weapon or nova cast starts the body's attack pose, so the hero is not
   standing still while the horde dies around him.
-- **The field holds 300 bodies**: `Spawner.alive_cap` defaults to `DEFAULT_CAP` (300); `NO_CAP` (-1)
+- **The field holds 240 bodies**: `Spawner.alive_cap` defaults to `DEFAULT_CAP` (240); `NO_CAP` (-1)
   still removes the ceiling and 0 still means "no spawning". A benchmark of the real arena measured
-  1350 / 878 / 325 / 188 / 33.5 fps at 60 / 120 / 240 / 300 / 400 bodies on the RTX 4070, so 300
-  leaves roughly three times the headroom the 60 Hz floor needs.
+  1350 / 878 / 325 / 188 / 33.5 fps at 60 / 120 / 240 / 300 / 400 bodies on the RTX 4070, so 240
+  leaves roughly five times the headroom the 60 Hz floor needs.
 - **A co-op guest sees its own build**: the host mirrors the guest member's rows over a reliable
   `build` frame on every landed card and on join, so the guest's spell bar, levels and imbue
   finally move on its own screen (`game/net/coop_guest.gd` `on_build`, `game/scenes/main.gd`
   `_send_member_build` / `_load_member_build`).
 - **The horde scales with the party**: the spawn rate is multiplied by the living roster, so two
-  players walk a double wave, bounded by the 300-body ceiling.
+  players walk a double wave, bounded by the 240-body ceiling.
 - **Level-ups are spell aspects now**: each spell authors the aspects it can grow (strength,
   speed, reach, multicast, plus shield/duration/reduction signatures); ranks raise the spell's
   derived level and every number it casts.
