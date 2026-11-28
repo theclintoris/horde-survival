@@ -8,6 +8,7 @@ config/features=PackedStringArray("4.7", "Forward Plus")
 [autoload]
 
 Settings="*res://core/settings.gd"
+Audio="*res://audio/audio.gd"
 
 [display]
 window/size/viewport_width=1920
