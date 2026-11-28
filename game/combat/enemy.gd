@@ -37,6 +37,7 @@ static var _marker_mesh: QuadMesh
 static var _marker_material: ShaderMaterial
 var health := BASE_HEALTH
 var target: Node3D = null
+var _status_ring: MeshInstance3D = null
 ## The bodies this enemy is allowed to choose from. The run refreshes it when a
 ## member's alive state changes; an enemy that was handed a target directly (a
 ## boss, or the single-target hit checks) keeps it because the list stays empty.
@@ -325,3 +326,34 @@ func _update_status_tint() -> void:
 	if not statuses.is_empty():
 		tint = STATUS_COLORS.get(statuses.back(), Color.TRANSPARENT)
 	rig.set_status_tint(tint)
+	_show_status_ring(tint)
+
+## A ring of the element's colour at the feet while a status is on. The body
+## tint is subtle at this camera height; the ring is what tells you at a glance
+## that a raider is burning, soaked, poisoned, corroded or chilled.
+func _show_status_ring(tint: Color) -> void:
+	if _status_ring == null:
+		var mesh := CylinderMesh.new()
+		mesh.top_radius = 0.48
+		mesh.bottom_radius = 0.48
+		mesh.height = 0.04
+		mesh.radial_segments = 18
+		var material := StandardMaterial3D.new()
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		material.emission_enabled = true
+		material.emission_energy_multiplier = 1.6
+		_status_ring = MeshInstance3D.new()
+		_status_ring.mesh = mesh
+		_status_ring.material_override = material
+		_status_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_status_ring.position = Vector3(0.0, 0.03, 0.0)
+		add_child(_status_ring)
+	_status_ring.visible = tint.a > 0.0
+	var material := _status_ring.material_override as StandardMaterial3D
+	material.albedo_color = Color(tint.r, tint.g, tint.b, 0.85)
+	material.emission = tint
+
+func status_ring_visible() -> bool:
+	return _status_ring != null and _status_ring.visible

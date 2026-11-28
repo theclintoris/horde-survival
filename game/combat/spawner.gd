@@ -13,7 +13,10 @@ const ELITE_MINUTE := 6.0
 const ELITE_SHARE := 1.0 / 12.0
 const ELEMENTS: Array[String] = ["Fire", "Water", "Lightning", "Poison", "Acid", "Ice", "Light", "Death"]
 
-var alive_cap := 60
+## No ceiling on the field: the horde is bounded by what the player can kill,
+## not by a number. Tests that want no spawning set this to 0.
+const NO_CAP := -1
+var alive_cap := NO_CAP
 var enemy_scene: PackedScene
 var arena_center := Vector3.ZERO
 var player_relative_radius := 0.0
@@ -31,7 +34,8 @@ func spawn_count(kill_rate: float, delta: float, crowd := 1.0) -> int:
 	return clampi(int(ceil(rate * delta)), 0, MAX_PER_CALL)
 
 func should_spawn(kill_rate: float, alive: int, delta: float, crowd := 1.0) -> bool:
-	return alive < alive_cap and spawn_count(kill_rate, delta, crowd) > 0
+	var room := alive_cap < 0 or alive < alive_cap
+	return room and spawn_count(kill_rate, delta, crowd) > 0
 
 func elite_share(minute: float) -> float:
 	if minute < ELITE_MINUTE:
@@ -62,11 +66,13 @@ func tick(delta: float, kill_rate: float, paused: bool, hp_multiplier: float, ta
 		return 0
 	_interval_left = SPAWN_INTERVAL
 	var alive := get_child_count()
-	if player_relative_radius > 0.0 and alive == alive_cap and alive_cap > 0:
+	if player_relative_radius > 0.0 and alive_cap > 0 and alive >= alive_cap:
 		alive -= _retire_stragglers(at, spawn_count(kill_rate, SPAWN_INTERVAL, crowd))
 	if not should_spawn(kill_rate, alive, SPAWN_INTERVAL, crowd):
 		return 0
-	var count: int = mini(spawn_count(kill_rate, SPAWN_INTERVAL, crowd), alive_cap - alive)
+	var count: int = spawn_count(kill_rate, SPAWN_INTERVAL, crowd)
+	if alive_cap >= 0:
+		count = mini(count, alive_cap - alive)
 	var elite_chance := _elite_chance()
 	for i in count:
 		var enemy := enemy_scene.instantiate() as Enemy

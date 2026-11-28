@@ -21,8 +21,10 @@ func test_burst_is_bounded_per_call() -> void:
 
 func test_cap_and_pause_block_spawning() -> void:
 	var spawner := Spawner.new()
+	spawner.alive_cap = 60
 	assert_eq(spawner.should_spawn(100.0, 60, 1.0), false, "at cap")
 	assert_eq(spawner.should_spawn(100.0, 59, 1.0), true, "below cap")
+	spawner.alive_cap = Spawner.NO_CAP
 
 	var target := Node3D.new()
 	assert_eq(spawner.tick(1.0, 10.0, true, 1.0, null), 0, "paused, no target")
@@ -121,3 +123,14 @@ func test_two_targets_spawn_two_bodies_per_batch() -> void:
 	spawner.free()
 	a.free()
 	b.free()
+func test_the_field_has_no_ceiling_by_default() -> void:
+	var spawner := Spawner.new()
+	assert_eq(spawner.alive_cap, Spawner.NO_CAP, "no cap unless a caller sets one")
+	assert_true(spawner.should_spawn(0.0, 300, 1.0), "three hundred bodies still allows more")
+	spawner.free()
+
+func test_a_cap_of_zero_still_silences_the_horde() -> void:
+	var spawner := Spawner.new()
+	spawner.alive_cap = 0
+	assert_true(not spawner.should_spawn(0.0, 0, 1.0), "zero means no room")
+	spawner.free()

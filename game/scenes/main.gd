@@ -89,6 +89,7 @@ var hud: Hud
 ## The floating combat text for this machine's own hits and hurts. A guest runs
 ## one too: it draws what the guest deals and takes, never the host's blows.
 var numbers: DamageNumbers
+var fx: ElementFx
 var _rig_attached := false
 var _pending_drafts := 0
 ## The last alive count the enemy roster was refreshed for, so a death is one
@@ -524,6 +525,8 @@ func start_run(hero_id: String = "wizard") -> void:
 	add_child(rig)
 	numbers = DamageNumbers.new()
 	add_child(numbers)
+	fx = ElementFx.new()
+	add_child(fx)
 	_sync_abilities()
 	hud = HUD_SCENE.instantiate()
 	add_child(hud)
@@ -779,6 +782,25 @@ func _ability_line() -> String:
 func _tick_numbers(delta: float) -> void:
 	if is_instance_valid(numbers):
 		numbers.tick(delta)
+	if is_instance_valid(fx):
+		fx.tick(delta)
+
+## What this player's spells are imbued with; a weapon swing or a nova takes the
+## same element a projectile does, so Lightning chains off a mace too.
+func _imbue_of(member: PartyMember) -> String:
+	if member != null and member.build != null:
+		return str(member.build.imbue)
+	return str(build.imbue) if build != null else ""
+
+## A chain jumped between two bodies: draw the jump (the chain damage is instant).
+func _report_arc(from: Vector3, to: Vector3) -> void:
+	if is_instance_valid(fx):
+		fx.arc(from + Vector3.UP * BOLT_HEIGHT, to + Vector3.UP * BOLT_HEIGHT)
+
+## A hit landed: show the element's colour at the point of impact.
+func _report_burst(at: Vector3, element: String) -> void:
+	if is_instance_valid(fx):
+		fx.burst(at + Vector3.UP * BOLT_HEIGHT, element)
 
 ## Where a landed hit prints. Only this machine's own blows come through here,
 ## which is why a guest never sees the host's numbers on its screen.
@@ -888,10 +910,13 @@ func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target
 			who.last_damage = damage
 			var aim := at if at.is_finite() else target
 			var facing := aim - origin
+			var caster := _body_of(member)
 			if facing.is_zero_approx():
-				var body := _body_of(member)
-				facing = body.facing if body != null else Vector3.FORWARD
-			CombatWiring.resolve_weapon(who, spawner.get_children(), mods, origin, facing, _report_dealt)
+				facing = caster.facing if caster != null else Vector3.FORWARD
+			if caster != null:
+				caster.cast_at(facing)
+			CombatWiring.resolve_weapon(who, spawner.get_children(), mods, origin, facing,
+					_report_dealt, _report_arc, _report_burst, _imbue_of(member))
 		"blessing":
 			# The row names the spell being cast; a live cast of that same spell
 			# owns the grown duration. The local slot-0 seam can pair a row with
@@ -921,7 +946,10 @@ func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target
 			# The burst lands where this emission was aimed. A tick emits its own
 			# point; a direct call must not fall back to the last one.
 			who.origin = origin
-			_nova(who, damage, member, at)
+			var caster := _body_of(member)
+			if caster != null:
+				caster.cast_at(target - origin)
+			_nova(who, damage, member, at, _imbue_of(member))
 		_:
 			cast_at(origin, target, damage, _body_of(member), who.last_crit)
 
@@ -967,7 +995,7 @@ func nova_origin_for_test() -> Vector3:
 ## single-ability seams expect. `damage` is the number `cast_fired` carried, so a
 ## targetless heal cast arrives as 0 and never wounds anyone.
 func _nova(ability: Ability, damage: float, member: PartyMember = null,
-		at := Vector3.INF) -> void:
+		at := Vector3.INF, element := "") -> void:
 	if ability == null or ability.definition == null:
 		return
 	var def := ability.definition
@@ -978,8 +1006,8 @@ func _nova(ability: Ability, damage: float, member: PartyMember = null,
 				spawner.get_children())
 		for body in caught:
 			if body is Enemy:
-				CombatWiring.resolve_area(body, damage, "", "hit", effective_mods(),
-						ability.last_crit, _report_dealt)
+				CombatWiring.resolve_area(body, damage, element, "hit", effective_mods(),
+						ability.last_crit, _report_dealt, _report_arc, _report_burst)
 	var caster := _body_of(member)
 	if caster == null:
 		return
@@ -1154,7 +1182,7 @@ func _tick_runes(step: float) -> void:
 			for body in reported.get("damaged", []):
 				if body is Enemy:
 					CombatWiring.resolve_area(body, rune.damage, "", "hit", effective_mods(),
-							rune.crit, _report_dealt)
+							rune.crit, _report_dealt, _report_arc, _report_burst)
 			if bool(reported.get("owner_inside", false)) and rune.definition != null:
 				player.heal(HealMath.landing(rune.definition, heal_mult(rune.strength_ranks),
 						player.max_health - player.health, true, 0))
@@ -2387,7 +2415,7 @@ func _on_bolt_hit(victim: Enemy, impact: Vector3, damage: float, element: String
 		return
 	var origin := victim.global_position
 	_spawn_impact(impact, element)
-	var result := CombatWiring.resolve_hit(victim, damage, element, "hit", crit, _report_dealt)
+	var result := CombatWiring.resolve_hit(victim, damage, element, "hit", crit, _report_dealt, _report_arc, _report_burst)
 	for position: Vector3 in result.get("chain_targets", []):
 		position += Vector3.UP * BOLT_HEIGHT
 		_spawn_bolt(origin + Vector3.UP * BOLT_HEIGHT, position, 0.0, element)
