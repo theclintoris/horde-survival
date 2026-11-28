@@ -19,6 +19,9 @@ signal area_hit(center: Vector3, radius: float, damage: float, element: String,
 
 const TICK := 0.1
 const ORBIT_TICK := 0.5
+## A `0.1` step five times over is not `0.5` in binary; anything this small is
+## float dust from the decrement, not a real remainder.
+const CADENCE_EPSILON := 0.000001
 ## The four-orb ring is the same on and off, so the release finds the nodes the
 ## add built.
 const ORBIT_COUNT := 4
@@ -143,13 +146,18 @@ func _set_orbit(follower: Node3D, radius: float, tint: Color, on: bool) -> void:
 	body.rig.set_orbit(radius, ORBIT_COUNT, tint, on)
 
 ## One orbit pulse: the clock is the same decrement-then-reset the ground fields
-## use, but a full `ORBIT_TICK` is paid back, not `TICK`. The pulse itself leaves
-## through `area_hit`; the zone never reaches into `Main` to resolve damage.
+## use, but a full `ORBIT_TICK` is paid back, not `TICK`. A 0.1 s step cannot land
+## exactly on 0.5 s in binary — five subtractions leave ~2.8e-17 — so dust within
+## `CADENCE_EPSILON` counts as zero, and a real overshoot (a clamped long frame)
+## is carried into the reset so the cadence stays exact over a run. The pulse
+## itself leaves through `area_hit`; the zone never reaches into `Main` to
+## resolve damage.
 func _tick_orbit(record: Dictionary, step: float) -> void:
-	record["tick_left"] = float(record["tick_left"]) - step
-	if float(record["tick_left"]) > 0.0:
+	var left := float(record["tick_left"]) - step
+	record["tick_left"] = left
+	if left > CADENCE_EPSILON:
 		return
-	record["tick_left"] = ORBIT_TICK
+	record["tick_left"] = ORBIT_TICK + minf(left, 0.0)
 	var center: Vector3 = record["center"]
 	area_hit.emit(center, float(record["radius"]), float(record["damage"]),
 			str(record["element"]), record["member"], bool(record["crit"]))
@@ -263,10 +271,12 @@ func record(index: int) -> Dictionary:
 		return {}
 	return _records[index]
 
-## A restart leaves no field behind. Each record is released in place, so the
-## per-follower guard still sees the ones after it: the orbs go dark once, on
-## the last orbit record of that body.
+## A restart leaves no field behind. Release in reverse and remove each record as
+## it goes, exactly as `tick` does: the last record processed for a follower is
+## then the only one in `_records`, so the shared-orb guard hides its ring once.
+## Releasing forwards into the still-populated list would see itself in a later
+## slot on every pass and never hide anything.
 func clear() -> void:
-	for i in range(_records.size()):
+	for i in range(_records.size() - 1, -1, -1):
 		_release(_records[i], i)
-	_records.clear()
+		_records.remove_at(i)

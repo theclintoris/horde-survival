@@ -1251,6 +1251,8 @@ func _nova(ability: Ability, damage: float, member: PartyMember = null,
 ## this resolves them exactly like a nova's burst around that point.
 func _on_zone_area_hit(center: Vector3, radius: float, damage: float, element: String,
 		member, crit: bool) -> void:
+	if damage <= 0.0 or spawner == null:
+		return
 	for body in MeleeArc.hits(center, Vector3.RIGHT, radius, 360.0, spawner.get_children()):
 		if body is Enemy:
 			CombatWiring.resolve_area(body, damage, element, "hit", effective_mods(),
