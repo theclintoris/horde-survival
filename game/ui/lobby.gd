@@ -11,6 +11,7 @@ signal closed
 var _session: CoopSession = null
 var _mode := "host"
 var _class_id := "wizard"
+var _share: LineEdit = null
 
 func bind(session: CoopSession, mode: String, class_id: String) -> void:
 	_session = session
@@ -28,7 +29,9 @@ func bind(session: CoopSession, mode: String, class_id: String) -> void:
 	if hosting:
 		var code := _session.host_session()
 		$Code.text = code if code != "" else "No room code"
-		$Actions/Copy.disabled = code == ""
+		$Actions/Copy.disabled = false
+		$Actions/Copy.text = "Copy code" if code != "" else "Copy address"
+		_ensure_share_field()
 		$Instructions.text = _session.lobby_text()
 	else:
 		$Instructions.text = "Paste the address the host sent you (like 127.0.0.1:7777 or name.playit.gg:12345), or clear the address and paste their code."
@@ -43,9 +46,19 @@ func _wire() -> void:
 	if not $Actions/Back.pressed.is_connected(_on_back):
 		$Actions/Back.pressed.connect(_on_back)
 
+## One button, whatever the host actually has to send: the room code when the
+## router opened the port, or the tunnel address the host pasted in. A friend who
+## receives either can just paste it and press Join.
 func _on_copy() -> void:
+	if _share != null:
+		var shared := _share.text.strip_edges()
+		if shared != "":
+			DisplayServer.clipboard_set(shared)
+			$Instructions.text = "Address copied. Send it to your friend."
+			return
 	var code := _session.lobby.code()
 	if code == "":
+		$Instructions.text = "Type the address your tunnel gave you in the box, then press Copy."
 		return
 	DisplayServer.clipboard_set(code)
 	$Instructions.text = "Code copied. Share it with your friend."
@@ -69,6 +82,23 @@ func _on_join() -> void:
 		_session.start(_class_id, _class_id)
 	else:
 		$Instructions.text = _session.error
+
+## The host's share field only exists when the router refused to open the port:
+## the host pastes the tunnel address there, and Copy hands it to the friend.
+func _ensure_share_field() -> void:
+	if _share != null:
+		return
+	_share = LineEdit.new()
+	_share.placeholder_text = "Paste the tunnel address, then press Copy address"
+	_share.anchor_left = 0.5
+	_share.anchor_top = 0.5
+	_share.anchor_right = 0.5
+	_share.anchor_bottom = 0.5
+	_share.offset_left = -200.0
+	_share.offset_top = 6.0
+	_share.offset_right = 200.0
+	_share.offset_bottom = 42.0
+	add_child(_share)
 
 ## Reads the host's address the way a person copies it: `abc.playit.gg:12345`, a
 ## bare name, a bare IPv4, or `localhost`. A missing port falls back to the lobby

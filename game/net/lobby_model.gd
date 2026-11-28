@@ -7,7 +7,7 @@ const PORT := 7777
 
 const MANUAL_FALLBACK := "Open UDP %d on your router, forwarded to %s."
 const MANUAL_NO_LAN := "Open UDP %d on your router."
-const NO_GATEWAY := "Automatic port opening was refused. Forward UDP %d yourself, or use the tunnel in docs/INTERNET_PLAY.md."
+const NO_GATEWAY := "Automatic port opening was refused. Forward UDP %d, or use the tunnel in docs/INTERNET_PLAY.md."
 const CGNAT_WARNING := "Your ISP shares its address, so port forwarding cannot work. Use the tunnel in docs/INTERNET_PLAY.md and give your friend the address it shows."
 const SHARED := "%s Starts a run, then your friend opens Co-op, picks their class, and joins with that address."
 
