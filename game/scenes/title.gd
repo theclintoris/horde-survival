@@ -14,6 +14,7 @@ const MENU_SCENE := "res://scenes/title.tscn"
 
 var navigate := true
 var next_scene := ""
+var progress_path := "user://meta.json"
 
 func _ready() -> void:
 	next_scene = ARENA
@@ -140,6 +141,11 @@ func on_numbers(on: bool) -> void:
 	Settings.damage_numbers = on
 	Settings.save()
 
+## The reset button is armed once it has been pressed: the second press erases.
+func reset_armed() -> bool:
+	var button := get_node_or_null("Options/Rows/ResetRow/Reset") as Button
+	return button != null and button.text.begins_with("Erase")
+
 ## Two presses, so a misclick never erases a career. The first press arms the
 ## button and renames it; `confirm_reset` is the second press.
 func on_reset() -> void:
@@ -153,9 +159,8 @@ func on_reset() -> void:
 		button.text = "Erase all progress?"
 
 func confirm_reset() -> void:
-	var path := "user://meta.json"
-	if FileAccess.file_exists(path):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	if FileAccess.file_exists(progress_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(progress_path))
 	var label := get_node_or_null("Options/Rows/ResetRow/Status") as Label
 	if label != null:
 		label.text = "Progress erased."

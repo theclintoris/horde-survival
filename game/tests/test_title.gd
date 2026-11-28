@@ -79,6 +79,34 @@ func test_a_sound_slider_clamps_at_the_ends() -> void:
 	assert_almost_eq(Settings.sfx_volume, 1.0, 0.001, "over the top clamps")
 	_done(title)
 
+func test_resetting_progress_asks_before_it_erases() -> void:
+	var title := _title()
+	var progress := "user://test_title_progress.json"
+	var handle := FileAccess.open(progress, FileAccess.WRITE)
+	handle.store_string("{}")
+	handle.close()
+	title.progress_path = progress
+	title.on_reset()
+	assert_true(FileAccess.file_exists(progress), "the first press only arms")
+	assert_eq(title.reset_armed(), true, "the button is armed")
+	title.on_reset()
+	assert_true(not FileAccess.file_exists(progress), "the second press erases")
+	if FileAccess.file_exists(progress):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(progress))
+	_done(title)
+
+func test_a_window_mode_choice_is_saved() -> void:
+	var title := _title()
+	title.on_window_mode(1)
+	assert_eq(Settings.window_mode, "fullscreen", "the mode is recorded")
+	var probe := GameSettings.new()
+	probe.path = SCRATCH
+	probe.load_settings()
+	assert_eq(probe.window_mode, "fullscreen", "the mode reached disk")
+	probe.free()
+	title.on_window_mode(0)
+	_done(title)
+
 func test_damage_numbers_toggle_saves() -> void:
 	var title := _title()
 	title.on_numbers(false)
