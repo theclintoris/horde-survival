@@ -29,6 +29,9 @@ var definition: AbilityDef = null
 ## The casting spell's Strength ranks. The pulse heal derives its multiplier from
 ## them, so a Strength card picked mid-rune raises the next pulse.
 var strength_ranks := 0
+## The casting spell's Multicast ranks. Each rank repeats the pulse's burn and
+## heal; the rune itself stays one circle.
+var multicast_ranks := 0
 
 var _aura := Aura.new()
 

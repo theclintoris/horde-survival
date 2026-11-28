@@ -48,7 +48,7 @@ func test_kill_grants_xp() -> void:
 	enemy.health = 1.0
 	enemy.died.connect(func(at: Vector3): main.spawner.enemy_died.emit(at, 1.0))
 	main.spawner.add_child(enemy)
-	main.ability.cast_fired.emit(Vector3.ZERO, enemy.position, 10.0)
+	main.ability.cast_fired.emit(Vector3.ZERO, enemy.position, 10.0, enemy.position)
 	assert_almost_eq(main.xp.experience, 0.0, 0.001, "XP waits for the projectile")
 	for i in 12:
 		await (Engine.get_main_loop() as SceneTree).physics_frame

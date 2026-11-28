@@ -49,7 +49,7 @@ func test_a_heal_casts_with_no_enemy_present() -> void:
 	ability.definition.base_heal = 30.0
 	ability.character_dps = 5.0
 	var fired := []
-	ability.cast_fired.connect(func(o, t, d): fired.append([o, t, d]))
+	ability.cast_fired.connect(func(o, t, d, _at): fired.append([o, t, d]))
 	ability.tick(0.1, [], {"missing_hp": 40.0, "landing_heal": 18.0})
 	assert_eq(ability.casts, 1, "the heal fired")
 	assert_eq(fired.size(), 1, "and emitted")
@@ -104,7 +104,7 @@ func test_a_heal_only_nova_does_not_wound_an_enemy_in_range() -> void:
 	ability.character_dps = 5.0
 	var foe := Enemy.new()
 	foe.position = Vector3(2.0, 0.0, 0.0)
-	ability.cast_fired.connect(func(_origin, _target, damage):
+	ability.cast_fired.connect(func(_origin, _target, damage, _at):
 		CombatWiring.resolve_hit(foe, damage, "", "hit"))
 	ability.tick(0.1, [foe], {"missing_hp": 40.0, "landing_heal": 15.0})
 	assert_eq(ability.casts, 1, "the heal fired")

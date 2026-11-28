@@ -1,7 +1,11 @@
 extends Node
 class_name Ability
 
-signal cast_fired(origin: Vector3, target: Vector3, damage: float)
+## `at` is the point the emission lands on: the target's own ground position, a
+## self-cast's origin, or the casting body for a heal. `Main` repeats each
+## emitter's effect around it, so a Multicast rank is a real second firing
+## rather than one bigger number.
+signal cast_fired(origin: Vector3, target: Vector3, damage: float, at: Vector3)
 
 var definition: AbilityDef
 ## The displayed level (`1 + the build's ranks`). The HUD, co-op rows and the
@@ -37,9 +41,9 @@ func tick(delta: float, enemies: Array, context: Dictionary = {}) -> void:
 	_cooldown = maxf(0.0, _cooldown - minf(delta, 0.10))
 	if _cooldown > 0.0:
 		return
-	var target := _nearest(enemies)
+	var targets := _targets(enemies, _emission_count())
 	var probe := {
-		"enemy_in_range": target != null,
+		"enemy_in_range": not targets.is_empty(),
 		"missing_hp": float(context.get("missing_hp", 0.0)),
 		"landing_heal": float(context.get("landing_heal", 0.0)),
 	}
@@ -49,7 +53,7 @@ func tick(delta: float, enemies: Array, context: Dictionary = {}) -> void:
 	_cooldown = maxf(step, effect_duration()) if definition.cadence <= 0.0 else step
 	_rearm = _cooldown
 	casts += 1
-	if target == null:
+	if targets.is_empty():
 		# A persistent effect or a heal: it happens where the caster stands. The
 		# cast still carries its damage: a rune placed with nothing in sight
 		# burns for its aspect-scaled base with the same draft bonus and crit
@@ -57,15 +61,23 @@ func tick(delta: float, enemies: Array, context: Dictionary = {}) -> void:
 		# carries 0.
 		last_target = origin
 		last_damage = _cast_damage(step)
-		cast_fired.emit(origin, origin, last_damage)
+		cast_fired.emit(origin, origin, last_damage, origin)
 		return
-	last_target = _position_of(target)
-	last_damage = _cast_damage(step)
-	var aim := last_target
-	if target is Enemy:
-		var travel_time := minf(origin.distance_to(last_target) / Projectile.SPEED, 0.45)
-		aim += target.velocity * travel_time
-	cast_fired.emit(origin, aim, last_damage)
+	# One firing per target: the nearest body first, then the next, and a rank
+	# that asks for more firings than there are enemies fires again at the same
+	# body. Each firing rolls its own damage (and its own crit), because it is a
+	# separate cast, not a bigger one.
+	for target in targets:
+		last_target = _position_of(target)
+		last_damage = _cast_damage(step)
+		var aim := last_target
+		if target is Enemy:
+			var travel_time := minf(origin.distance_to(last_target) / Projectile.SPEED, 0.45)
+			aim += target.velocity * travel_time
+		# A heal lands on the party around the caster, so its point is the
+		# caster's ground even when an enemy was in range to arm the cast.
+		var at := origin if definition.base_heal > 0.0 else last_target
+		cast_fired.emit(origin, aim, last_damage, at)
 
 ## The number a cast carries: its aspect-scaled base, the draft's damage bonus
 ## and the crit roll, rolled once per cast. The character DPS term belongs to
@@ -159,15 +171,43 @@ func bonus_cast_speed() -> float:
 func _position_of(node: Node3D) -> Vector3:
 	return node.global_position if node.is_inside_tree() else node.position
 
-func _nearest(enemies: Array) -> Node3D:
-	var best: Node3D = null
+## How many times one ready cast fires. A persistent effect is a single record
+## whose pulse repeats, and a heal's extra landings are chosen by `Main` among
+## the party, so both fire once and let the resolver repeat the effect. A bolt,
+## swing or damaging nova fires once per target.
+func _emission_count() -> int:
+	if definition == null:
+		return 1
+	if CastRules.PERSISTENT.has(definition.emitter):
+		return 1
+	if definition.base_heal > 0.0:
+		return 1
+	return multicast_targets()
+
+## The bodies this cast fires at, nearest first, at most `count` firings. A
+## firing with more firings than bodies wraps back to the nearest body: a
+## Multicast rank is never wasted when only one enemy is in reach. Ties keep
+## the earlier enemy in the array, so the order is deterministic.
+func _targets(enemies: Array, count: int) -> Array[Node3D]:
+	var ranked: Array = []
 	var reach := cast_range()
-	var best_distance := reach * reach
-	for enemy in enemies:
+	var reach_squared := reach * reach
+	for index in enemies.size():
+		var enemy: Variant = enemies[index]
 		if not (enemy is Node3D) or enemy.is_queued_for_deletion():
 			continue
 		var distance: float = _position_of(enemy).distance_squared_to(origin)
-		if distance <= best_distance:
-			best_distance = distance
-			best = enemy
-	return best
+		if distance > reach_squared:
+			continue
+		ranked.append([distance, index, enemy])
+	ranked.sort_custom(func(a: Array, b: Array) -> bool:
+		if a[0] != b[0]:
+			return a[0] < b[0]
+		return a[1] < b[1]
+	)
+	var found: Array[Node3D] = []
+	if ranked.is_empty():
+		return found
+	for firing in count:
+		found.append(ranked[firing % ranked.size()][2])
+	return found

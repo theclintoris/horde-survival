@@ -119,6 +119,9 @@ var auras: Dictionary = {}
 ## Runes on the ground. One node each; Main resolves the hits they catch and
 ## frees them when their own clock runs out.
 var runes: Array[PlacedRune] = []
+## Where the last nova detonated. Multicast resolves one nova per target, so
+## the test seam can prove the second one landed at the second body.
+var _nova_origin := Vector3.ZERO
 var _hero_select: HeroSelect = null
 ## The co-op attempt that led to this run, or null for a solo run. It owns the
 ## socket, the host's streamer or the guest's replica for the whole run.
@@ -794,7 +797,10 @@ func apply_scroll(row: Dictionary) -> void:
 		mods.add(str(row.get("id", "")))
 	ability.apply_modifiers(effective_mods())
 
-func _on_ability_cast(origin: Vector3, target: Vector3, damage: float, who: Ability) -> void:
+## `at` is the emission's own landing point from `Ability.tick`. The host's
+## slot-0 seam still resolves through `resolve_cast`; a multicast rank simply
+## arrives here once per firing, each with its own point.
+func _on_ability_cast(origin: Vector3, target: Vector3, damage: float, at: Vector3, who: Ability) -> void:
 	if party != null:
 		for member in party.members:
 			if not member.abilities.has(who):
@@ -802,19 +808,20 @@ func _on_ability_cast(origin: Vector3, target: Vector3, damage: float, who: Abil
 			# The host keeps the exact old path: `kit_row` and the slot index are
 			# the seams the single-ability tests reach.
 			if member.id == 1:
-				resolve_cast(origin, target, damage, maxi(abilities.find(who), 0))
+				resolve_cast(origin, target, damage, maxi(abilities.find(who), 0), at)
 			else:
-				resolve_cast_for(member, who, origin, target, damage)
+				resolve_cast_for(member, who, origin, target, damage, at)
 			return
-	resolve_cast(origin, target, damage, maxi(abilities.find(who), 0))
+	resolve_cast(origin, target, damage, maxi(abilities.find(who), 0), at)
 
 ## The host's cast entry point. The meaning is unchanged: slot `index` of the
 ## local hero resolves through `kit_row` when it is slot 0.
-func resolve_cast(origin: Vector3, target: Vector3, damage: float, index: int = 0) -> void:
+func resolve_cast(origin: Vector3, target: Vector3, damage: float, index: int = 0,
+		at := Vector3.INF) -> void:
 	if _finished or abilities.is_empty():
 		return
 	var who: Ability = abilities[index] if index >= 0 and index < abilities.size() else ability
-	resolve_cast_for(_local_member(), who, origin, target, damage)
+	resolve_cast_for(_local_member(), who, origin, target, damage, at)
 
 func _local_member() -> PartyMember:
 	if party == null or party.members.is_empty():
@@ -824,7 +831,8 @@ func _local_member() -> PartyMember:
 ## Resolves one player's cast. The emitter switch is the only part that ever
 ## needed to know who cast: the kit row, the barrier, the nova's heal and the
 ## projectile's caster all follow `member`.
-func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target: Vector3, damage: float) -> void:
+func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target: Vector3,
+		damage: float, at := Vector3.INF) -> void:
 	if _finished or member == null or who == null or who.definition == null:
 		return
 	_cue(who.definition.id, 0.04)
@@ -838,8 +846,11 @@ func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target
 		"weapon":
 			# resolve_weapon reads the cast's damage from the ability, exactly as
 			# it was emitted; keep the direct call and the signal in agreement.
+			# A multicast swing faces its own emission's point, so the second arc
+			# lands on the second body instead of re-sweeping the first.
 			who.last_damage = damage
-			var facing := target - origin
+			var aim := at if at.is_finite() else target
+			var facing := aim - origin
 			if facing.is_zero_approx():
 				var body := _body_of(member)
 				facing = body.facing if body != null else Vector3.FORWARD
@@ -849,24 +860,26 @@ func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target
 					blessing_entries(row))
 		"barrier":
 			# Warding Light is a self-cast: the shield lands on the casting hero
-			# and the ability's own row owns how long it lasts.
-			_cast_barrier(who.definition, member)
+			# and the firing spell owns how strong and how long it is.
+			_cast_barrier(who.definition, member, who)
 		"aura":
 			# Hymn of Renewal and Sanctuary stand where the cast happened. The
-			# firing spell's Strength ranks ride along so a later pulse scales
-			# with the same heal curve the cast had.
-			_apply_aura(who.definition, origin, who.rank(Aspects.STRENGTH))
+			# firing spell's Strength, Multicast and grown radius/lifetime ride
+			# along so a later pulse matches the cast.
+			_apply_aura(who.definition, origin, who.rank(Aspects.STRENGTH),
+					who.rank(Aspects.MULTICAST), who)
 		"placed_rune":
 			# Consecration is a ground effect: the cast's own damage rides along
 			# and a targetless self-cast emits 0, which `_place_rune` fills in
-			# with the cast's aspect-scaled base.
+			# with the cast's aspect-scaled base. Its Multicast ranks repeat the
+			# pulse rather than place more runes.
 			_place_rune(who.definition, origin, damage, who.rank(Aspects.STRENGTH),
-					who.last_crit)
+					who.last_crit, who.rank(Aspects.MULTICAST), who)
 		"nova":
-			# The burst lands where the cast was aimed. A tick emits its own
-			# origin, but a direct call must not fall back to the last one.
+			# The burst lands where this emission was aimed. A tick emits its own
+			# point; a direct call must not fall back to the last one.
 			who.origin = origin
-			_nova(who, damage, member)
+			_nova(who, damage, member, at)
 		_:
 			cast_at(origin, target, damage, _body_of(member), who.last_crit)
 
@@ -900,16 +913,26 @@ func _refresh_enemy_targets() -> void:
 		if child is Enemy:
 			(child as Enemy).set_targets(bodies)
 
-## A nova is a burst around the caster: one hit on everything inside its radius,
-## then whatever its kit row heals or cleanses lands on the hero. `damage` is
-## the number `cast_fired` carried, so a targetless heal cast arrives as 0 and
-## never wounds anyone; a direct call must pass the number it means.
-func _nova(ability: Ability, damage: float, member: PartyMember = null) -> void:
+## The last place a nova detonated, so a test can prove a Multicast emission
+## resolved at its own point without reading a private field.
+func nova_origin_for_test() -> Vector3:
+	return _nova_origin
+
+## A nova is a burst around one point on the ground: one hit on everything
+## inside its radius, then whatever its kit row heals or cleanses. `at` is this
+## emission's own point (the second body for a Multicast firing); a direct call
+## that passes none falls back to the cast's origin, which is what the
+## single-ability seams expect. `damage` is the number `cast_fired` carried, so a
+## targetless heal cast arrives as 0 and never wounds anyone.
+func _nova(ability: Ability, damage: float, member: PartyMember = null,
+		at := Vector3.INF) -> void:
 	if ability == null or ability.definition == null:
 		return
 	var def := ability.definition
+	var center := at if at.is_finite() else ability.origin
+	_nova_origin = center
 	if damage > 0.0 and spawner != null:
-		var caught := MeleeArc.hits(ability.origin, Vector3.RIGHT, ability.area(), 360.0,
+		var caught := MeleeArc.hits(center, Vector3.RIGHT, ability.area(), 360.0,
 				spawner.get_children())
 		for body in caught:
 			if body is Enemy:
@@ -919,40 +942,84 @@ func _nova(ability: Ability, damage: float, member: PartyMember = null) -> void:
 	if caster == null:
 		return
 	if def.base_heal > 0.0:
-		caster.heal(HealMath.landing(def, heal_mult(ability.rank(Aspects.STRENGTH), member),
-				caster.max_health - caster.health, _in_own_zone(member), 0))
+		# One landing per firing: the caster first, then each extra firing finds
+		# another wounded body near the nova, and falls back to the caster when
+		# there is none. Every landing re-reads missing health, so a heal never
+		# overheals and a deep Multicast stack is not one giant heal.
+		var wounded := _nova_wounded(center, ability.area(), caster)
+		var extra := 0
+		for firing in ability.multicast_targets():
+			var body := caster
+			if firing > 0 and not wounded.is_empty():
+				body = wounded[extra % wounded.size()]
+				extra += 1
+			body.heal(HealMath.landing(def, heal_mult(ability.rank(Aspects.STRENGTH), member),
+					body.max_health - body.health, _in_own_zone(member), 0))
 	if not def.cleanse.is_empty():
 		caster.statuses.assign(Healing.cleanses(caster.statuses))
 
+## The party bodies other than the caster standing inside a nova with health
+## missing, most wounded first. A Multicast heal nova lands its extra firings
+## here before it falls back to the caster.
+func _nova_wounded(center: Vector3, radius: float, caster: Wizard) -> Array[Wizard]:
+	var found: Array[Wizard] = []
+	if party == null:
+		return found
+	var ranked: Array = []
+	for member in party.members:
+		var body := member.wizard
+		if body == null or body == caster or body.health >= body.max_health:
+			continue
+		if Torus.wrap_point(body.position - center).length() > radius:
+			continue
+		ranked.append([body.max_health - body.health, body])
+	ranked.sort_custom(func(a: Array, b: Array) -> bool:
+		return a[0] > b[0]
+	)
+	for entry in ranked:
+		found.append(entry[1])
+	return found
+
 ## Warding Light's shield: the stronger of what the hero already holds and the
-## row's value, never a sum. A second cast refreshes the clock and re-tops the
-## shield, so two overlapping barriers are one barrier.
-func _cast_barrier(def: AbilityDef, member: PartyMember = null) -> void:
+## spell's grown value, never a sum. A second cast refreshes the clock and
+## re-tops the shield, so two overlapping barriers are one barrier. The firing
+## spell owns both numbers; a direct call that hands no ability falls back to
+## the row, which is the seam the barrier tests use.
+func _cast_barrier(def: AbilityDef, member: PartyMember = null, who: Ability = null) -> void:
 	var caster := _body_of(member)
 	if def == null or caster == null:
 		return
-	caster.shield = maxf(caster.shield, def.shield)
+	var shield := who.shield_value() if who != null else def.shield
+	var clock := who.effect_duration() if who != null else def.duration
+	caster.shield = maxf(caster.shield, shield)
 	var owner := member if member != null else _local_member()
-	_shield_times[owner.id if owner != null else 0] = def.duration
+	_shield_times[owner.id if owner != null else 0] = clock
 
 ## Aura records: one per ability id, so a re-cast refreshes the timer and the
 ## centre rather than stacking. The record keeps the cast's Strength ranks
-## because every pulse scales its heal off them, and its own `Aura` owns the
-## pulse rhythm.
-func _apply_aura(def: AbilityDef, at: Vector3, strength := 0) -> void:
+## because every pulse scales its heal off them, its Multicast ranks because a
+## pulse repeats for each, and its own `Aura` owns the pulse rhythm. The grown
+## radius and lifetime are stored rather than the row's, so the record and the
+## zero-cadence re-arm agree on how long the effect lives.
+func _apply_aura(def: AbilityDef, at: Vector3, strength := 0, multicast := 0,
+		who: Ability = null) -> void:
 	if def == null:
 		return
+	var radius := who.cast_area() if who != null else def.area
+	var duration := who.effect_duration() if who != null else def.duration
 	var pulse := Aura.new()
-	pulse.configure(def.area, 1.0)
+	pulse.configure(radius, 1.0)
 	auras[def.id] = {
 		"id": def.id,
 		"center": at,
-		"radius": def.area,
-		"time_left": def.duration,
+		"radius": radius,
+		"time_left": duration,
+		"duration": duration,
 		"interval": 1.0,
 		"heal": def.base_heal,
 		"reduction": def.reduction,
 		"strength": strength,
+		"multicast": multicast,
 		"def": def,
 		"aura": pulse,
 	}
@@ -985,25 +1052,35 @@ func _tick_auras(step: float) -> void:
 			continue
 		if Torus.wrap_point(player.position - center).length() > float(record.get("radius", 0.0)):
 			continue
-		player.heal(HealMath.landing(def, heal_mult(int(record.get("strength", 0))),
-				player.max_health - player.health, true, 0))
+		# One pulse, one heal per firing: a Multicast rank repeats the pulse
+		# rather than placing a second aura. Each landing re-reads missing
+		# health, so a deep stack cannot overheal into wasted healing.
+		for _firing in 1 + int(record.get("multicast", 0)):
+			player.heal(HealMath.landing(def, heal_mult(int(record.get("strength", 0))),
+					player.max_health - player.health, true, 0))
 
 ## Consecration's rune: a ground circle that burns for the cast and restores the
 ## owner in full on each pulse while they stand in it. A direct caller passes the
 ## damage it means; a targetless cast emits 0 and the spell's aspect-scaled base
 ## fills in. `strength` is the casting spell's Strength ranks, carried so the
-## pulse heal uses the same curve the cast had.
-func _place_rune(def: AbilityDef, at: Vector3, damage := 0.0, strength := 0, crit := false) -> void:
+## pulse heal uses the same curve the cast had. `multicast` repeats each pulse,
+## and the firing spell's grown circle/lifetime are stored so the rune and its
+## re-arm agree.
+func _place_rune(def: AbilityDef, at: Vector3, damage := 0.0, strength := 0, crit := false,
+		multicast := 0, who: Ability = null) -> void:
 	if def == null:
 		return
+	var radius := who.cast_area() if who != null else def.area
+	var duration := who.effect_duration() if who != null else def.duration
 	var rune := PlacedRune.new()
 	rune.crit = crit
 	var burn := damage
 	if burn <= 0.0:
 		burn = def.base_1 * (1.0 + Aspects.per_rank(Aspects.STRENGTH) * float(maxi(strength, 0)))
-	rune.setup(def.area, def.duration, burn, def.base_heal)
+	rune.setup(radius, duration, burn, def.base_heal)
 	rune.definition = def
 	rune.strength_ranks = strength
+	rune.multicast_ranks = multicast
 	rune.position = at
 	add_child(rune)
 	# The rune's body is the ring it leaves on the ground; it is parented to the
@@ -1023,13 +1100,16 @@ func _tick_runes(step: float) -> void:
 			runes.remove_at(i)
 			continue
 		var reported := rune.tick(step, spawner.get_children(), player)
-		for body in reported.get("damaged", []):
-			if body is Enemy:
-				CombatWiring.resolve_area(body, rune.damage, "", "hit", effective_mods(),
-						rune.crit, _report_dealt)
-		if bool(reported.get("owner_inside", false)) and rune.definition != null:
-			player.heal(HealMath.landing(rune.definition, heal_mult(rune.strength_ranks),
-					player.max_health - player.health, true, 0))
+		# One pulse, one burn and one heal per firing: Multicast repeats what the
+		# pulse does rather than placing a second rune.
+		for _firing in 1 + rune.multicast_ranks:
+			for body in reported.get("damaged", []):
+				if body is Enemy:
+					CombatWiring.resolve_area(body, rune.damage, "", "hit", effective_mods(),
+							rune.crit, _report_dealt)
+			if bool(reported.get("owner_inside", false)) and rune.definition != null:
+				player.heal(HealMath.landing(rune.definition, heal_mult(rune.strength_ranks),
+						player.max_health - player.health, true, 0))
 		if rune.expired():
 			runes.remove_at(i)
 			rune.queue_free()
@@ -1063,7 +1143,9 @@ func _show_effects(body: Wizard) -> void:
 		if Torus.wrap_point(body.position - center).length() > float(aura.get("radius", 0.0)):
 			continue
 		var def: AbilityDef = aura.get("def")
-		var total := float(def.duration) if def != null else 1.0
+		# The record stores the firing spell's grown lifetime, so the dome's fill
+		# reads the same clock the aura expires on.
+		var total := float(aura.get("duration", float(def.duration) if def != null else 1.0))
 		if float(aura.get("radius", 0.0)) > radius:
 			radius = float(aura.get("radius", 0.0))
 			fraction = clampf(life / maxf(total, 0.001), 0.0, 1.0)

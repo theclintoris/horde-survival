@@ -82,7 +82,7 @@ func test_fire_applies_burn() -> void:
 	var victim := Main.ENEMY_SCENE.instantiate() as Enemy
 	victim.position.x = 4.0
 	main.spawner.add_child(victim)
-	main.ability.cast_fired.emit(Vector3.ZERO, victim.position, 10.0)
+	main.ability.cast_fired.emit(Vector3.ZERO, victim.position, 10.0, victim.position)
 	assert_true(not victim.statuses.has("burn"), "imbue waits for impact")
 	for i in 15:
 		await (Engine.get_main_loop() as SceneTree).physics_frame
