@@ -5,11 +5,21 @@ signal died(position: Vector3)
 
 enum Archetype { BONE_RAIDER, BRAMBLE_HOUND, BRIAR_GUARD }
 
+## A surrounder's place in its cycle: walk to the ring, wait on it, dart in,
+## fall back. A raider never leaves CLOSE.
+enum Phase { CLOSE, HOLD, DART, RECOVER }
+
 const BASE_HEALTH := 30.0
 const FOLLOW_THROUGH := 0.26
 ## How often a standing horde re-sorts itself. Looking twice a second is enough
 ## to follow a party swap without paying for a sort on every physics frame.
 const RETARGET_SECONDS := 0.5
+## The golden angle: consecutive spawns take bearings this far apart, so a batch
+## spreads around the player instead of stacking in one lane.
+const GOLDEN_ANGLE := 2.399963
+## How close counts as standing on the ring, and how far a body may drift off it
+## before it walks back.
+const ARRIVE_RADIUS := 0.4
 const STATUS_COLORS := {
 	"burn": Color(0.95, 0.32, 0.08, 0.86),
 	"poison": Color(0.28, 0.67, 0.29, 0.87),
@@ -29,6 +39,14 @@ var _strike_offset := 0.60
 var _strike_radius := 0.43
 var _windup := 0.32
 var _cooldown := 0.85
+var _surrounds := false
+var _standoff := 0.0
+var _stalk := 0.0
+var _retreat_scale := 1.0
+var _phase := Phase.CLOSE
+var _stalk_left := 0.0
+## The bearing this body takes around its target, in radians.
+var slot_angle := 0.0
 var _attack_elapsed := -1.0
 var _hurt_time := 0.0
 var _body: CollisionShape3D
@@ -97,6 +115,11 @@ func _pick_target() -> void:
 func _place(node: Node3D) -> Vector3:
 	return node.global_position if node.is_inside_tree() else node.position
 
+## The spawner's ordinal becomes a bearing. The golden angle plus a small jitter
+## keeps a batch spread around the circle without a table to keep in sync.
+func set_slot(ordinal: int) -> void:
+	slot_angle = fposmod(float(ordinal) * GOLDEN_ANGLE + randf_range(-0.12, 0.12), TAU)
+
 func configure(kind: int) -> void:
 	archetype = kind
 	match archetype:
@@ -109,6 +132,10 @@ func configure(kind: int) -> void:
 			_strike_radius = 0.42
 			_windup = 0.25
 			_cooldown = 0.64
+			_surrounds = true
+			_standoff = 4.5
+			_stalk = 0.25
+			_retreat_scale = 1.0
 		Archetype.BRIAR_GUARD:
 			family = "construct"
 			base_health = 53.0
@@ -118,6 +145,10 @@ func configure(kind: int) -> void:
 			_strike_radius = 0.61
 			_windup = 0.55
 			_cooldown = 1.15
+			_surrounds = true
+			_standoff = 5.0
+			_stalk = 0.60
+			_retreat_scale = 0.70
 
 func make_elite(element: String) -> void:
 	is_elite = true
@@ -194,28 +225,95 @@ func _pursue(step: float, speed: float, attack_rate: float) -> void:
 	var offset := target.global_position - global_position
 	offset.y = 0.0
 	if _attack_elapsed >= 0.0:
-		var previous := _attack_elapsed
-		_attack_elapsed += step * attack_rate
-		if previous < _windup and _attack_elapsed >= _windup:
-			if strike_reaches(offset, _facing) and target.has_method("take_damage"):
-				target.take_damage(_damage)
-		if _attack_elapsed >= _windup + FOLLOW_THROUGH:
-			_attack_elapsed = -1.0
-			_contact_cooldown = _cooldown
+		_advance_swing(offset, step, attack_rate)
 		return
 
 	_contact_cooldown = maxf(0.0, _contact_cooldown - step * attack_rate)
 	if not offset.is_zero_approx():
 		_facing = offset.normalized()
-	if strike_reaches(offset, _facing):
+	var desired := steer_velocity(offset, step, speed)
+	if desired == Vector3.ZERO and _contact_cooldown == 0.0 and strike_reaches(offset, _facing):
+		_attack_elapsed = 0.0
+	if desired == Vector3.ZERO or _attack_elapsed >= 0.0:
 		velocity = Vector3.ZERO
-		if _contact_cooldown == 0.0:
-			_attack_elapsed = 0.0
-	else:
-		velocity = _facing * speed
-		var start := global_position
-		move_and_slide()
-		velocity = (global_position - start) / step if step > 0.0 else Vector3.ZERO
+		return
+	velocity = desired
+	var start := global_position
+	move_and_slide()
+	velocity = (global_position - start) / step if step > 0.0 else Vector3.ZERO
+
+## The swing already in flight: advance it, land the hit at the wind-up boundary
+## and start the cooldown when the follow-through ends.
+func _advance_swing(offset: Vector3, step: float, attack_rate: float) -> void:
+	var previous := _attack_elapsed
+	_attack_elapsed += step * attack_rate
+	if previous < _windup and _attack_elapsed >= _windup:
+		if strike_reaches(offset, _facing) and target.has_method("take_damage"):
+			target.take_damage(_damage)
+	if _attack_elapsed >= _windup + FOLLOW_THROUGH:
+		_attack_elapsed = -1.0
+		_contact_cooldown = _cooldown
+		if _surrounds and not is_boss:
+			_phase = Phase.RECOVER
+
+## The velocity this body wants this frame. A body whose target is already in
+## reach never walks: the strike wins over the ring. The one exception is backing
+## out, which runs only while the swing is on cooldown and so cannot step away
+## from a strike the body is allowed to take. Split out of `_pursue` so a test can
+## ask without moving the body or owning a tree.
+func steer_velocity(offset: Vector3, step: float, speed: float) -> Vector3:
+	if offset.is_zero_approx():
+		return Vector3.ZERO
+	var to_target := offset.normalized()
+	if not _surrounds or is_boss:
+		if strike_reaches(offset, to_target):
+			return Vector3.ZERO
+		return to_target * speed
+	if _phase == Phase.RECOVER and _contact_cooldown > 0.0:
+		return _ring_velocity(offset, step, speed)
+	if strike_reaches(offset, to_target):
+		return Vector3.ZERO
+	return _ring_velocity(offset, step, speed)
+
+## Where this body would stand to be on its ring: its bearing, its standoff,
+## measured from whatever target it currently pursues.
+func _slot_point() -> Vector3:
+	return _place(target) + Vector3(cos(slot_angle), 0.0, sin(slot_angle)) * _standoff
+
+## The four-state cycle. CLOSE walks to the ring, HOLD waits out both the stalk
+## time and the strike cooldown, DART closes, RECOVER backs out. Falling back is
+## what keeps a surrounder off the pile; it is driven by the same cooldown that
+## gates the next strike, so a unit that has just swung is always the one leaving.
+func _ring_velocity(offset: Vector3, step: float, speed: float) -> Vector3:
+	var to_slot := _slot_point() - _place(self)
+	to_slot.y = 0.0
+	var to_target := offset.normalized()
+	match _phase:
+		Phase.HOLD:
+			_stalk_left -= step
+			if to_slot.length() > ARRIVE_RADIUS * 2.0:
+				_phase = Phase.CLOSE
+			elif _contact_cooldown == 0.0 and _stalk_left <= 0.0:
+				_phase = Phase.DART
+			if _phase == Phase.DART:
+				return to_target * speed
+			if _phase == Phase.CLOSE:
+				return to_slot.normalized() * speed
+			return Vector3.ZERO
+		Phase.DART:
+			return to_target * speed
+		Phase.RECOVER:
+			if to_slot.length() <= ARRIVE_RADIUS or _contact_cooldown == 0.0:
+				_phase = Phase.HOLD
+				_stalk_left = _stalk
+				return Vector3.ZERO
+			return to_slot.normalized() * speed * _retreat_scale
+		_:
+			if to_slot.length() <= ARRIVE_RADIUS:
+				_phase = Phase.HOLD
+				_stalk_left = _stalk
+				return Vector3.ZERO
+			return to_slot.normalized() * speed
 
 func strike_reaches(offset: Vector3, direction: Vector3) -> bool:
 	var reach := _strike_radius + Wizard.BODY_RADIUS

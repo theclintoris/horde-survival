@@ -1,0 +1,124 @@
+extends TestCase
+
+## The steering seam exists so a test can ask what a body would do this frame
+## without a physics step, a tree, or a rig. Everything below drives it directly.
+
+func _body(kind: int, at: Vector3, slot: int) -> Enemy:
+	var enemy := Main.ENEMY_SCENE.instantiate() as Enemy
+	enemy.configure(kind)
+	enemy.set_slot(slot)
+	enemy.position = at
+	track(enemy)
+	return enemy
+
+func _target(at: Vector3) -> Node3D:
+	var node := Node3D.new()
+	node.position = at
+	track(node)
+	return node
+
+func _steer(enemy: Enemy, speed := -1.0) -> Vector3:
+	var pace := enemy.move_speed() if speed < 0.0 else speed
+	return enemy.steer_velocity(enemy.target.position - enemy.position, 1.0 / 60.0, pace)
+
+func _slot_point(enemy: Enemy, at: Vector3) -> Vector3:
+	return at + Vector3(cos(enemy.slot_angle), 0.0, sin(enemy.slot_angle)) * enemy._standoff
+
+func test_a_raider_steers_straight_at_its_target() -> void:
+	var enemy := _body(Enemy.Archetype.BONE_RAIDER, Vector3(0.0, 0.0, 10.0), 0)
+	enemy.target = _target(Vector3.ZERO)
+	var velocity := _steer(enemy, 1.0)
+	assert_almost_eq(velocity.x, 0.0, 0.001, "no sideways drift")
+	assert_almost_eq(velocity.z, -1.0, 0.001, "one metre per second straight at the target")
+
+func test_a_raider_in_reach_stands_still() -> void:
+	var enemy := _body(Enemy.Archetype.BONE_RAIDER, Vector3(0.0, 0.0, 0.70), 0)
+	enemy.target = _target(Vector3.ZERO)
+	assert_eq(_steer(enemy), Vector3.ZERO, "in reach it holds for the swing")
+
+func test_a_target_on_top_of_a_raider_produces_no_velocity() -> void:
+	var enemy := _body(Enemy.Archetype.BONE_RAIDER, Vector3.ZERO, 0)
+	enemy.target = _target(Vector3.ZERO)
+	assert_eq(enemy.steer_velocity(Vector3.ZERO, 1.0 / 60.0, 1.0), Vector3.ZERO, "an overlapping target asks for no movement")
+
+func test_a_hound_waits_on_its_ring_while_the_cooldown_runs() -> void:
+	var enemy := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3.ZERO, 0)
+	enemy.target = _target(Vector3.ZERO)
+	enemy.position = _slot_point(enemy, Vector3.ZERO)
+	enemy._contact_cooldown = 1.0
+	assert_eq(_steer(enemy), Vector3.ZERO, "a hound on its ring waits out the cooldown")
+
+func test_a_hound_darts_once_its_cooldown_is_ready() -> void:
+	var enemy := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3.ZERO, 0)
+	enemy.target = _target(Vector3.ZERO)
+	enemy.position = _slot_point(enemy, Vector3.ZERO)
+	enemy._contact_cooldown = 0.0
+	var velocity := Vector3.ZERO
+	for i in 20:
+		velocity = _steer(enemy)
+	var at_target := (enemy.target.position - enemy.position).normalized()
+	assert_almost_eq(velocity.length(), enemy.move_speed(), 0.001, "a ready hound closes at full speed")
+	assert_almost_eq(velocity.normalized().dot(at_target), 1.0, 0.01, "straight at the target")
+
+func test_a_hound_falls_back_outward_after_a_swing() -> void:
+	var enemy := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3(2.0, 0.0, 0.0), 0)
+	enemy.target = _target(Vector3.ZERO)
+	enemy._phase = Enemy.Phase.RECOVER
+	enemy._contact_cooldown = 0.5
+	var velocity := _steer(enemy)
+	assert_almost_eq(velocity.length(), enemy.move_speed(), 0.001, "back out at full speed")
+	assert_true(velocity.dot(enemy.position) > 0.0, "away from the target, not toward it")
+
+func test_a_hound_falls_back_at_the_slower_speed_it_is_given() -> void:
+	var enemy := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3(2.0, 0.0, 0.0), 0)
+	enemy.target = _target(Vector3.ZERO)
+	enemy._phase = Enemy.Phase.RECOVER
+	enemy._contact_cooldown = 0.5
+	assert_almost_eq(_steer(enemy, 2.0).length(), 2.0, 0.001, "a chilled hound retreats at the speed it was given")
+
+func test_a_hound_in_reach_strikes_instead_of_falling_back() -> void:
+	var enemy := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3(0.6, 0.0, 0.0), 0)
+	enemy.target = _target(Vector3.ZERO)
+	enemy._phase = Enemy.Phase.RECOVER
+	enemy._contact_cooldown = 0.0
+	assert_eq(_steer(enemy), Vector3.ZERO, "the strike wins over the ring")
+
+func test_a_hound_backs_out_even_when_it_is_still_in_reach() -> void:
+	var enemy := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3(0.6, 0.0, 0.0), 0)
+	enemy.target = _target(Vector3.ZERO)
+	enemy._phase = Enemy.Phase.RECOVER
+	enemy._contact_cooldown = 0.3
+	var velocity := _steer(enemy)
+	assert_true(velocity.length() > 0.0, "a body mid-swing does not stand in reach")
+	assert_true(velocity.dot(enemy.position) > 0.0, "it leaves the pile while the cooldown runs")
+
+func test_a_hound_mid_dart_keeps_chasing_a_fleeing_target() -> void:
+	var enemy := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3(0.0, 0.0, 9.0), 0)
+	enemy.target = _target(Vector3.ZERO)
+	enemy._phase = Enemy.Phase.DART
+	var velocity := _steer(enemy)
+	var at_target := (enemy.target.position - enemy.position).normalized()
+	assert_almost_eq(velocity.length(), enemy.move_speed(), 0.001, "no stalling on an unreachable ring")
+	assert_almost_eq(velocity.normalized().dot(at_target), 1.0, 0.01, "still closing")
+
+func test_the_ring_moves_with_the_target() -> void:
+	var enemy := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3(4.5, 0.0, 0.0), 0)
+	enemy.target = _target(Vector3.ZERO)
+	var here := enemy._slot_point()
+	var elsewhere := _target(Vector3(10.0, 0.0, 0.0))
+	enemy.target = elsewhere
+	assert_almost_eq(enemy._slot_point().x - 10.0, here.x, 0.001, "the same bearing around the new player")
+
+func test_a_boss_hound_ignores_the_ring() -> void:
+	var enemy := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3.ZERO, 0)
+	enemy.make_boss("Warden", 8.0, "Fire")
+	enemy.target = _target(Vector3.ZERO)
+	enemy.position = _slot_point(enemy, Vector3.ZERO)
+	enemy._contact_cooldown = 1.0
+	assert_almost_eq(_steer(enemy).length(), enemy.move_speed(), 0.001, "a boss walks straight in, cooldown or not")
+
+func test_the_guard_holds_a_wider_ring_than_the_hound() -> void:
+	var hound := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3.ZERO, 0)
+	var guard := _body(Enemy.Archetype.BRIAR_GUARD, Vector3.ZERO, 0)
+	assert_true(guard._standoff > hound._standoff, "the guard waits farther out than the hound")
+	assert_true(hound._standoff > 2.0, "and both wait outside melee reach")
