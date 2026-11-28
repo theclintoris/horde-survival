@@ -1,4 +1,4 @@
-# Horde Survival — handoff (02c4cce)
+# Horde Survival — handoff (5fa590c)
 
 Present-tense status for anyone picking this up cold. Design history lives in `HANDOFF.md`;
 this file is "where the work is right now and what to do next".
@@ -11,9 +11,10 @@ this file is "where the work is right now and what to do next".
   `_imbue_of`).
 - **The mace swings**: a weapon or nova cast starts the body's attack pose, so the hero is not
   standing still while the horde dies around him.
-- **The field has no cap**: `Spawner.alive_cap` defaults to `NO_CAP` (-1); a benchmark of the real
-  arena measured 1350 / 878 / 325 / 33.5 fps at 60 / 120 / 240 / 400 bodies on the RTX 4070, so
-  roughly 240 is the comfortable ceiling if one ever needs to be set again.- **A co-op guest sees its own build**: the host mirrors the guest member's rows over a reliable
+- **The field holds 300 bodies**: `Spawner.alive_cap` defaults to `DEFAULT_CAP` (300); `NO_CAP` (-1)
+  still removes the ceiling and 0 still means "no spawning". A benchmark of the real arena measured
+  1350 / 878 / 325 / 188 / 33.5 fps at 60 / 120 / 240 / 300 / 400 bodies on the RTX 4070, so 300
+  leaves roughly three times the headroom the 60 Hz floor needs.- **A co-op guest sees its own build**: the host mirrors the guest member's rows over a reliable
   `build` frame on every landed card and on join, so the guest's spell bar, levels and imbue
   finally move on its own screen (`game/net/coop_guest.gd` `on_build`, `game/scenes/main.gd`
   `_send_member_build` / `_load_member_build`).
@@ -41,7 +42,7 @@ this file is "where the work is right now and what to do next".
 ## Run it
 - Godot **4.7.2** standard build at `D:\GameDev\bin\godot.cmd`.
 - Suite: `D:\GameDev\bin\godot.cmd --headless --path game --script res://tests/run_all.gd`
-  → **`TESTS 626 passed 0 failed`**. Three log lines is normal.
+  → **`TESTS 627 passed 0 failed`**. Three log lines is normal.
 - Boot probe: `... --script res://tests/boot_check.gd` → `BOOT OK title=... solo=true coop=true
   options=true quit=true` then `BOOT OK run hero_select=true player=true ability=true
   spawner=true hud=true gems=true`.
