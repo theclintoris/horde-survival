@@ -46,6 +46,47 @@ func test_an_out_of_range_choice_emits_nothing() -> void:
 	assert_eq(seen.size(), 0, "nothing emitted")
 	screen.free()
 
+func test_rows_is_a_two_column_grid_of_ten() -> void:
+	var screen := _screen()
+	screen.bind(_rows())
+	var rows: GridContainer = screen.get_node("Rows")
+	assert_true(rows != null, "rows is a grid")
+	assert_eq(rows.columns, 2, "two columns")
+	assert_eq(rows.get_child_count(), 10, "ten buttons")
+	screen.free()
+
+func test_detail_panel_names_the_selected_class_with_its_stat_line() -> void:
+	var screen := _screen()
+	screen.bind(_rows())
+	screen.choose(9)
+	assert_eq((screen.get_node("Detail/DetailName") as Label).text, "Warlock")
+	var line := (screen.get_node("Detail/DetailStats") as Label).text
+	assert_true(line.contains("HP 100"), line)
+	assert_true(line.contains("Cast 95"), line)
+	assert_true(line.contains("Crit 5%"), line)
+	assert_true(not line.contains("Armour"), line)
+	screen.free()
+
+func test_deferred_innates_are_marked_soon_and_live_ones_are_not() -> void:
+	var screen := _screen()
+	screen.bind(_rows())
+	screen.choose(2)
+	var labels := screen.get_node("Detail/DetailInnates")
+	assert_eq(labels.get_child_count(), 3, "three innates")
+	for label in labels.get_children():
+		assert_true((label as Label).text.ends_with("(soon)"), (label as Label).text)
+	screen.choose(0)
+	for label in screen.get_node("Detail/DetailInnates").get_children():
+		assert_true(not (label as Label).text.ends_with("(soon)"), (label as Label).text)
+	screen.free()
+
+func test_a_paladin_run_wears_the_paladin_body() -> void:
+	var main := Main.new()
+	main.start_run("paladin")
+	assert_eq(main.player.body_model, ActorVisual.Model.PALADIN, "the paladin silhouette")
+	assert_almost_eq(main.player.max_health, 125.0, 0.001, "paladin health")
+	main.free()
+
 func test_the_cleric_starts_with_a_mace_and_110_health() -> void:
 	var main := Main.new()
 	main.start_run("cleric")
