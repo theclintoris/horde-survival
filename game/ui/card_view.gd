@@ -1,11 +1,11 @@
 extends Panel
 class_name CardView
 
-## One level-up offer: the art first, the words on hover or focus.
+## One level-up offer: the art alone, and the words only when asked.
 ##
-## Rarity is the one thing that never waits for the pointer — it is the gamble —
-## so it lives in the border colour and a dot, and the three labels arrive
-## together over a scrim that keeps them readable on any icon.
+## There is no card face any more — the tile is transparent and the icon floats
+## on the world. Rarity is still carried — in its own colour, on the line that
+## only appears with the rest of the words; at rest a card is nothing but art.
 
 signal pressed
 
@@ -21,14 +21,10 @@ const COLOURS := [
 
 var card: Dictionary = {}
 var _hovered := false
-var _panel: StyleBoxFlat
 var _rarity := 0
 
 func bind(new_card: Dictionary, context: Dictionary) -> void:
 	card = new_card
-	if _panel == null:
-		_panel = get_theme_stylebox("panel").duplicate() as StyleBoxFlat
-		add_theme_stylebox_override("panel", _panel)
 	# Clamp the index: a malformed card must not index past the ladder, and a
 	# raw dictionary `rarity` is not type-checked by GDScript.
 	_rarity = clampi(int(new_card.get("rarity", 0)), 0, NAMES.size() - 1)
@@ -36,13 +32,11 @@ func bind(new_card: Dictionary, context: Dictionary) -> void:
 	var rarity_label: Label = get_node("Rarity")
 	var detail_label: Label = get_node("Detail")
 	var icon: TextureRect = get_node("Icon")
-	var dot: ColorRect = get_node("Dot")
 	name_label.text = CardText.face(new_card)
 	rarity_label.text = NAMES[_rarity]
+	rarity_label.add_theme_color_override("font_color", COLOURS[_rarity])
 	detail_label.text = CardText.detail(new_card, context)
 	icon.texture = IconSet.card_icon(new_card)
-	dot.color = COLOURS[_rarity]
-	_panel.border_color = COLOURS[_rarity]
 	_update_detail()
 
 func rarity_colour() -> Color:
@@ -68,10 +62,6 @@ func _on_mouse_exited() -> void:
 ## keyboard, and a player on a gamepad must be able to read what they are on.
 func _update_detail() -> void:
 	var active := _hovered or has_focus()
-	var scrim: ColorRect = get_node("Scrim")
-	scrim.visible = active
 	get_node("Name").visible = active
 	get_node("Rarity").visible = active
 	get_node("Detail").visible = active
-	if _panel != null:
-		_panel.border_color = COLOURS[_rarity].lightened(0.22) if active else COLOURS[_rarity]

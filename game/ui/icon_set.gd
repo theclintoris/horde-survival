@@ -52,6 +52,12 @@ static func slug(text: String) -> String:
 	return text.strip_edges().to_lower().replace(" ", "_").replace("-", "_")
 
 
+## Drops every cached texture. Only the test runner needs this: a static cache
+## is still holding art when Godot tears the process down, and a headless run
+## then reports those textures as leaked and fails its own verdict.
+static func forget() -> void:
+	_cache.clear()
+
 static func _texture(dir: String, id: String) -> Texture2D:
 	if id.is_empty():
 		return null

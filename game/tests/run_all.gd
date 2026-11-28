@@ -51,6 +51,9 @@ func _run_all() -> void:
 	if audio != null and audio.has_method("shutdown"):
 		audio.call("shutdown")
 	_silence_audio(root)
+	# The icon cache is static, so its textures outlive every test and would be
+	# reported as leaked resources at exit.
+	IconSet.forget()
 	# A stopped player releases its playback on the next audio mix, not on stop().
 	await process_frame
 	await process_frame

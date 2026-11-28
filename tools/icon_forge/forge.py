@@ -805,7 +805,14 @@ def render_badge(hue):
     return img
 
 
-def compose(emblem, hue):
+def compose(emblem, hue, bare=False):
+    """Emblem + ink outline + hue glow, optionally on a badge plate.
+
+    `bare` leaves the plate off and zooms the art up into the space the plate
+    used to occupy, because the UI draws its own backing where it needs one.
+    """
+    if bare:
+        return _compose_bare(emblem, hue)
     badge = render_badge(hue).resize((FINAL, FINAL), Image.LANCZOS)
     art = emblem.img.resize((FINAL, FINAL), Image.LANCZOS)
     alpha = art.getchannel("A")
@@ -821,6 +828,28 @@ def compose(emblem, hue):
 
     out = Image.alpha_composite(badge, glow)
     out = Image.alpha_composite(out, outline)
+    return Image.alpha_composite(out, art)
+
+
+def _compose_bare(emblem, hue):
+    # Any zoom above 1.0 starts eating the outermost sparks and rays, so the
+    # art keeps its authored 6% margin and the UI scales it up instead.
+    zoom = 1.0
+    big = emblem.img.resize((int(S * zoom), int(S * zoom)), Image.LANCZOS)
+    left = (big.width - S) // 2
+    top = (big.height - S) // 2
+    art = big.crop((left, top, left + S, top + S)).resize((FINAL, FINAL), Image.LANCZOS)
+    alpha = art.getchannel("A")
+
+    edge = ImageChops.subtract(alpha.filter(ImageFilter.MaxFilter(7)), alpha)
+    outline = Image.new("RGBA", (FINAL, FINAL), rgba(INK))
+    outline.putalpha(edge)
+
+    glow_alpha = alpha.filter(ImageFilter.GaussianBlur(9)).point(lambda v: int(v * 0.55))
+    glow = Image.new("RGBA", (FINAL, FINAL), rgba(light(hue, 0.25)))
+    glow.putalpha(glow_alpha)
+
+    out = Image.alpha_composite(glow, outline)
     return Image.alpha_composite(out, art)
 
 
@@ -881,6 +910,8 @@ def main():
     ap.add_argument("--only", default="", help="substring filter on icon id")
     ap.add_argument("--out", default=os.path.join("game", "ui", "icons"))
     ap.add_argument("--no-sheet", action="store_true")
+    ap.add_argument("--badge", action="store_true",
+                    help="keep the rounded plate behind the emblem")
     args = ap.parse_args()
 
     chosen = [row for row in ICONS if args.only.lower() in row[1].lower()]
@@ -891,7 +922,7 @@ def main():
     for folder, ident, hue, fn in chosen:
         emblem = Emblem()
         fn(emblem, hue)
-        img = compose(emblem, hue)
+        img = compose(emblem, hue, bare=not args.badge)
         target_dir = os.path.join(args.out, folder)
         os.makedirs(target_dir, exist_ok=True)
         img.save(os.path.join(target_dir, f"{ident}.png"))

@@ -2,6 +2,18 @@ extends TestCase
 
 const CARD := preload("res://ui/card_view.tscn")
 
+## Every card this case builds, so a test that forgets its own free() cannot
+## leave a node behind for Godot to report as leaked at exit.
+var _live: Array[CardView] = []
+
+func cleanup() -> void:
+	for view in _live:
+		if is_instance_valid(view):
+			if view.is_inside_tree():
+				view.get_parent().remove_child(view)
+			view.free()
+	_live.clear()
+
 func _card(rarity: int, extra := {}) -> Dictionary:
 	var card := {"kind": "stat", "stat": "Damage", "rarity": rarity, "base": 0.075}
 	card.merge(extra, true)
@@ -10,6 +22,7 @@ func _card(rarity: int, extra := {}) -> Dictionary:
 func _view(card: Dictionary, context := {}) -> CardView:
 	var view := CARD.instantiate() as CardView
 	view.bind(card, context)
+	_live.append(view)
 	return view
 
 func test_a_card_is_its_art_and_nothing_else() -> void:
@@ -17,7 +30,7 @@ func test_a_card_is_its_art_and_nothing_else() -> void:
 	assert_true(view.get_node("Name").visible == false, "no name until asked")
 	assert_true(view.get_node("Rarity").visible == false, "no rarity word either")
 	assert_true(view.get_node("Detail").visible == false, "no numbers")
-	assert_true(view.get_node("Scrim").visible == false, "and no scrim")
+	assert_true(view.get_node_or_null("Plate") == null, "and nothing behind the art")
 	assert_true(view.get_node("Icon").texture != null, "but the art is showing")
 	view.free()
 
@@ -35,12 +48,14 @@ func test_the_art_is_the_card_s_own_icon() -> void:
 	assert_true(learn.get_node("Icon").texture == IconSet.ability_icon("meteor"), "the new spell's art")
 	learn.free()
 
-## Rarity is the only unasked information: the border tone and the dot.
-func test_rarity_is_read_without_hovering() -> void:
+## Rarity rides on the word, in its own tone; the art itself is never framed.
+func test_rarity_is_written_in_its_own_tone() -> void:
 	var common := _view(_card(0))
 	var mythic := _view(_card(4))
 	assert_true(common.rarity_colour() != mythic.rarity_colour(), "two rungs, two tones")
-	assert_true((common.get_node("Dot") as ColorRect).color == common.rarity_colour(), "the dot matches the border")
+	var label: Label = common.get_node("Rarity")
+	assert_true(label.text == "Common", "the rung is spelled out")
+	assert_true(label.get_theme_color("font_color") == common.rarity_colour(), "and coloured to match")
 	common.free()
 	mythic.free()
 
@@ -50,10 +65,16 @@ func test_hovering_reveals_the_words() -> void:
 	assert_true(view.get_node("Name").visible, "the name arrives")
 	assert_true(view.get_node("Rarity").visible, "with its rung")
 	assert_true(view.get_node("Detail").visible, "and what it does")
-	assert_true(view.get_node("Scrim").visible, "over a scrim, so it stays readable")
 	assert_true((view.get_node("Name") as Label).text.contains("Damage"), "the face text")
 	view._on_mouse_exited()
 	assert_true(not view.get_node("Name").visible, "and leaves again")
+	view.free()
+
+## The tile must not draw a face: no plate, no scrim, no border of its own.
+func test_the_card_is_only_art() -> void:
+	var view := _view(_card(1))
+	assert_true(view.get_node_or_null("Plate") == null, "no plate")
+	assert_true(view.get_node("Icon").texture != null, "just the art")
 	view.free()
 
 func test_a_click_is_the_pick() -> void:
