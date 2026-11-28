@@ -3,7 +3,12 @@ class_name Spawner
 
 signal enemy_died(position: Vector3, xp_value: float)
 
-const IDLE_RATE := 4.0
+const ALIVE_AT_MINUTE_ONE := 10
+const RAMP_HOLD_MINUTES := 2.0
+const FILL_SECONDS := 20.0
+## `ramp_room` shifts by the minute, so a wild minute is capped before the shift
+## can overflow the int.
+const RAMP_MAX_STEPS := 8
 const KILL_WEIGHT := 1.2
 const MAX_PER_CALL := 30
 const SPAWN_RADIUS := 22.0
@@ -27,19 +32,42 @@ var player_relative_radius := 0.0
 var minute := 0.0
 var elite_chance_override := -1.0
 var _interval_left := 0.0
+## Bodies earned but not yet spawned. A 0.5/s trickle accrues 0.125 per interval
+## and spends one body every eighth interval instead of rounding up to a wall.
+var _fill_credit := 0.0
 var _spawned := 0
 var _element_index := 0
 
-## One player walks a 1x wave and two walk a 2x one: the living roster is the
-## only thing that decides how hard the horde is fed. The alive cap still
-## bounds the field, so a crowd fills it faster rather than raising it.
-func spawn_count(kill_rate: float, delta: float, crowd := 1.0) -> int:
-	var rate := maxf(IDLE_RATE, KILL_WEIGHT * kill_rate) * maxf(1.0, crowd)
-	return clampi(int(ceil(rate * delta)), 0, MAX_PER_CALL)
+## What the minute has unlocked: ten bodies at minute one, then a doubling every
+## RAMP_HOLD_MINUTES until the field's hard ceiling. Pure, so the table can be
+## read straight off the minute without a tick.
+func ramp_room(minute_now: float, players := 1) -> int:
+	var steps := mini(RAMP_MAX_STEPS, int(floor(maxf(0.0, minute_now - 1.0) / RAMP_HOLD_MINUTES)))
+	var room := ALIVE_AT_MINUTE_ONE << steps
+	return room * maxi(1, players)
 
-func should_spawn(kill_rate: float, alive: int, delta: float, crowd := 1.0) -> bool:
-	var room := alive_cap < 0 or alive < alive_cap
-	return room and spawn_count(kill_rate, delta, crowd) > 0
+## What the field may hold right now. Zero silences the horde, NO_CAP lets the
+## ramp run past the hard ceiling, and anything else clamps the ramp to it.
+func room_now(players := 1) -> int:
+	if alive_cap == 0:
+		return 0
+	if alive_cap < 0:
+		return ramp_room(minute, players)
+	return mini(alive_cap, ramp_room(minute, players))
+
+## Bodies per second: the trickle that opens a new room over FILL_SECONDS, or the
+## kill-driven refill when the player is cutting faster than that. Co-op
+## multiplies the room, never the feed; `kill_rate` already aggregates the party.
+func fill_rate(kill_rate: float, players := 1) -> float:
+	if alive_cap == 0:
+		return 0.0
+	return maxf(float(ramp_room(minute, players)) / FILL_SECONDS, KILL_WEIGHT * kill_rate)
+
+func should_spawn(kill_rate: float, alive: int, delta: float, players := 1) -> bool:
+	var room := room_now(players)
+	if room <= 0:
+		return false
+	return alive < room and fill_rate(kill_rate, players) > 0.0
 
 func elite_share(minute: float) -> float:
 	if minute < ELITE_MINUTE:
@@ -64,19 +92,26 @@ func tick(delta: float, kill_rate: float, paused: bool, hp_multiplier: float, ta
 	if roster.is_empty():
 		return 0
 	var at := _centroid(roster)
-	var crowd := maxf(1.0, float(roster.size()))
+	var players := maxi(1, roster.size())
 	_interval_left = maxf(0.0, _interval_left - minf(delta, 0.10))
 	if _interval_left > 0.0:
 		return 0
 	_interval_left = SPAWN_INTERVAL
+	_fill_credit += fill_rate(kill_rate, players) * SPAWN_INTERVAL
+	var credit_count := int(floor(_fill_credit))
 	var alive := get_child_count()
+	# At the hard ceiling the retirement frees a slot for a body the credit is
+	# already paying for; retiring more than that would drain the field.
 	if player_relative_radius > 0.0 and alive_cap > 0 and alive >= alive_cap:
-		alive -= _retire_stragglers(at, spawn_count(kill_rate, SPAWN_INTERVAL, crowd))
-	if not should_spawn(kill_rate, alive, SPAWN_INTERVAL, crowd):
+		alive -= _retire_stragglers(at, mini(credit_count, MAX_PER_CALL))
+	var count := mini(credit_count, MAX_PER_CALL)
+	count = mini(count, room_now(players) - alive)
+	if count <= 0:
+		# A full room must not bank a burst (or it would burst when it opens):
+		# hold at most one body of credit until a slot frees up.
+		_fill_credit = minf(_fill_credit, 1.0)
 		return 0
-	var count: int = spawn_count(kill_rate, SPAWN_INTERVAL, crowd)
-	if alive_cap >= 0:
-		count = mini(count, alive_cap - alive)
+	_fill_credit -= float(count)
 	var elite_chance := _elite_chance()
 	for i in count:
 		var enemy := enemy_scene.instantiate() as Enemy
