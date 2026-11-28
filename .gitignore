@@ -4,3 +4,4 @@ game/.godot/
 
 __pycache__/
 *.pyc
+builds/shots/
