@@ -1,18 +1,18 @@
 extends TestCase
 
 ## Every body owns its halo clock: the rig is handed the blessing's seconds and its
-## own `pose` counts them down. Before this, `Main.halo_time` faded the local hero
-## alone, so a halo on a remote body never hid (on the host, member 2) and every
-## replayed halo on a guest screen stayed lit forever.
+## own `pose` counts them down. The tests drive the production drivers — `Main.tick`
+## for the guest's bodies and `Wizard.move` for the host's remote one — because a
+## clock that rides `pose` only runs where the body is actually posed.
 
 func test_a_rig_counts_its_own_halo_down() -> void:
 	var main := _host()
 	var rig := main.player.rig
 	rig.set_halo(Color.GOLD, 0.5)
 	assert_true(rig.halo_visible(), "the halo is lit")
-	_tick(rig, 4)
+	_step(main.player, 4)
 	assert_true(rig.halo_visible(), "four tenths of a second is not half")
-	_tick(rig, 2)
+	_step(main.player, 2)
 	assert_true(not rig.halo_visible(), "and six tenths takes it away")
 	main.free()
 
@@ -31,7 +31,7 @@ func test_a_replayed_halo_on_the_guests_own_body_fades() -> void:
 	main._replay_cast(member, "zeal", Vector3.ZERO, Vector3(0.0, 0.0, -5.0),
 			Vector3(0.0, 0.0, -5.0), 2.0, 9.0, 6.0, 0.0, "")
 	assert_true(main.player.rig.halo_visible(), "the replay lights the guest's own body")
-	_tick(main.player.rig, 61)
+	_run(main, 61)
 	assert_true(not main.player.rig.halo_visible(), "and the wire duration takes it away")
 	main.free()
 
@@ -44,8 +44,23 @@ func test_a_hosts_halo_on_a_remote_body_fades() -> void:
 			Vector3(0.0, 0.0, -5.0), 2.0, 9.0, 6.0, 0.0, "")
 	assert_true(body.rig.halo_visible(), "the halo is on the guest's body")
 	assert_true(not main.player.rig.halo_visible(), "the host's own body stays dark")
-	_tick(body.rig, 61)
+	_step(body, 61)
 	assert_true(not body.rig.halo_visible(), "and its own clock hides it")
+	main.free()
+
+## The body the host owns is only placed on a guest screen, so its halo clock runs
+## only on the frames the guest poses it. Before that driver existed, a replayed
+## 6 s zeal on member 1 stayed lit for ever on the guest.
+func test_a_hosts_halo_on_the_guests_view_fades() -> void:
+	var main := _guest()
+	var body := _stage_host_body(main)
+	assert_true(body != null and body.rig != null, "the host's body is replicated")
+	var member := main.party.member(1)
+	main._replay_cast(member, "zeal", Vector3.ZERO, Vector3(0.0, 0.0, -5.0),
+			Vector3(0.0, 0.0, -5.0), 2.0, 9.0, 6.0, 0.0, "")
+	assert_true(body.rig.halo_visible(), "the replay lights the host's body")
+	_run(main, 61)
+	assert_true(not body.rig.halo_visible(), "and the guest's own frames take it away")
 	main.free()
 
 func test_a_dropped_replay_does_not_eat_its_seq() -> void:
@@ -56,9 +71,11 @@ func test_a_dropped_replay_does_not_eat_its_seq() -> void:
 	var unknown := CoopProtocol.cast_message(3, 1, "not_a_spell", origin, aim, aim, 2.0, 9.0, 0.5, 0.0, "", 0.0)
 	guest.on_cast(main, unknown)
 	assert_eq(main.spell_fx.active_effects(), 0, "an unknown ability draws nothing")
+	assert_eq(guest.last_cast_seq, -1, "and it does not spend its seq")
 	var zeal := CoopProtocol.cast_message(3, 1, "zeal", origin, aim, aim, 2.0, 9.0, 0.5, 0.0, "", 0.0)
 	guest.on_cast(main, zeal)
 	assert_true(main.spell_fx.active_effects() > 0, "and the seq it did not spend still replays")
+	assert_eq(guest.last_cast_seq, 3, "and now the cursor is on it")
 	main.free()
 
 func _host() -> Main:
@@ -83,10 +100,24 @@ func _guest() -> Main:
 	main.start_run("wizard")
 	return main
 
-## One frame of a body's own pose: the halo clock rides it.
-func _tick(rig: ActorVisual, count: int) -> void:
+## The host's body as the guest's own state stream makes one: a player row creates
+## the member, registers it as a remote body and remembers where it is.
+func _stage_host_body(main: Main) -> Wizard:
+	var row := CoopProtocol.player_row(1, "wizard", Vector3.ZERO, 100.0, 100.0, 0.0,
+			1, 0.0, PartyMember.State.ALIVE, 0, 0.0, "")
+	main.guest.apply({"players": [row]})
+	var member := main.party.member(1)
+	return member.wizard if member != null else null
+
+## One local frame: the body walks and poses itself, as `Main.tick` drives it.
+func _step(body: Wizard, count: int) -> void:
 	for i in count:
-		rig.pose(Vector3.FORWARD, 0.0, 0.1, -1.0, "")
+		body.move(Vector2.ZERO, 0.1)
+
+## One guest frame: the local body walks and every replicated body is posed.
+func _run(main: Main, count: int) -> void:
+	for i in count:
+		main.tick(0.1)
 
 func _clear(path: String) -> void:
 	if FileAccess.file_exists(path):

@@ -318,7 +318,9 @@ func _apply_gems(rows: Array) -> void:
 
 ## One frame of catch-up for every visible replicated body. The weight is the
 ## exponential approach the latency budget wants: at twenty hertz a body crosses
-## roughly a third of its remaining gap per state, so 100 ms reads as motion.
+## roughly a third of its remaining gap per state, so 100 ms reads as motion. The
+## step that placement takes is also what poses the body, so a host body walks,
+## turns and plays out a replay on the guest's own frames.
 func interpolate(delta: float) -> void:
 	if delta > 0.0:
 		for id in _missing_for.keys():
@@ -332,7 +334,21 @@ func interpolate(delta: float) -> void:
 			var pose: Dictionary = posers[key]
 			var to: Vector3 = pose.get("to", _place(body))
 			pose["at"] = float(pose.get("at", 0.0)) + delta
-			_set_place(body, _place(body).lerp(to, weight))
+			var before := _place(body)
+			_set_place(body, before.lerp(to, weight))
+			var after := _place(body)
+			# The step the place just took is the only motion this machine knows
+			# about a replicated body, so it is what the body's own pose runs on:
+			# a host body turns as it walks and plays out a replayed cast here.
+			var moved := after.distance_to(before)
+			var speed := moved / delta if delta > 0.0 else 0.0
+			var heading := Vector3.ZERO
+			if moved > 0.001:
+				var flat := Vector3(after.x - before.x, 0.0, after.z - before.z)
+				if not flat.is_zero_approx():
+					heading = flat.normalized()
+			if body is Wizard:
+				(body as Wizard).tick_remote(delta, speed, heading)
 	# The frame clock is what expires a hidden enemy, so a body disappears even
 	# when no new state arrives to run the check.
 	_expire_missing()

@@ -78,6 +78,21 @@ func move(direction: Vector2, delta: float) -> void:
 		rig.pose(facing, velocity.length(), delta, attack, _cast_move)
 		rig.set_hit_flash(_hurt_time / 0.18)
 
+## Poses a body this machine does not simulate. `move` walks the hero and poses it;
+## a replicated body only knows the step its place just took, so the caller hands
+## that in and this runs the performance and the halo clock without touching the
+## body's position. A casting body does not turn: the host owns that heading.
+func tick_remote(delta: float, speed := 0.0, heading := Vector3.ZERO) -> void:
+	if delta <= 0.0 or rig == null:
+		return
+	_cast_time = maxf(0.0, _cast_time - delta)
+	_hurt_time = maxf(0.0, _hurt_time - delta)
+	if heading != Vector3.ZERO and _cast_time <= 0.0:
+		facing = heading
+	var attack := 1.0 - _cast_time / _cast_length if _cast_time > 0.0 else -1.0
+	rig.pose(facing, speed, delta, attack, _cast_move)
+	rig.set_hit_flash(_hurt_time / 0.18)
+
 func cast_at(direction: Vector3, move: String = "") -> void:
 	_cast_move = move
 	_cast_length = MovePerformance.length_for(move) if move != "" else 0.34
