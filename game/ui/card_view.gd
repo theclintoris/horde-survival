@@ -4,8 +4,8 @@ class_name CardView
 ## One level-up offer: the art alone, and the words only when asked.
 ##
 ## There is no card face any more — the tile is transparent and the icon floats
-## on the world. Rarity is still carried — in its own colour, on the line that
-## only appears with the rest of the words; at rest a card is nothing but art.
+## on the world. Rarity stays readable without hovering as a row of pips under
+## the art: one per rung, in that rung's colour, no frame around anything.
 
 signal pressed
 
@@ -18,6 +18,11 @@ const COLOURS := [
 	Color(0.76, 0.56, 0.97),
 	Color(0.97, 0.72, 0.34),
 ]
+const PIP_SIZE := 9.0
+const PIP_GAP := 9.0
+const PIPS_Y := 182.0
+## A dark rim keeps a grey Common pip visible over bright grass.
+const PIP_RIM := Color(0.02, 0.04, 0.05, 0.8)
 
 var card: Dictionary = {}
 var _hovered := false
@@ -37,10 +42,25 @@ func bind(new_card: Dictionary, context: Dictionary) -> void:
 	rarity_label.add_theme_color_override("font_color", COLOURS[_rarity])
 	detail_label.text = CardText.detail(new_card, context)
 	icon.texture = IconSet.card_icon(new_card)
+	queue_redraw()
 	_update_detail()
 
 func rarity_colour() -> Color:
 	return COLOURS[_rarity]
+
+func pip_count() -> int:
+	return _rarity + 1
+
+## The pips are drawn rather than built, because five nodes that never change
+## and never take input are five nodes too many.
+func _draw() -> void:
+	var count := pip_count()
+	var total := count * PIP_SIZE + (count - 1) * PIP_GAP
+	var x := (size.x - total) * 0.5 + PIP_SIZE * 0.5
+	for i in count:
+		var centre := Vector2(x + i * (PIP_SIZE + PIP_GAP), PIPS_Y)
+		draw_circle(centre, PIP_SIZE * 0.5 + 1.5, PIP_RIM, true, -1.0, true)
+		draw_circle(centre, PIP_SIZE * 0.5, COLOURS[_rarity], true, -1.0, true)
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:

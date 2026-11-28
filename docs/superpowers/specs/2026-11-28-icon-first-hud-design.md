@@ -148,3 +148,23 @@ ender_badge() drew the rounded plate, the rim
 - Two test-hygiene fixes fell out of the leak hunt: IconSet.forget() clears the
   static texture cache before the runner quits, and test_card_view.gd tracks
   every view it builds so a test that errors mid-body cannot leave a node behind.
+
+## Rarity pips (third slice)
+
+Rarity had to stay readable at rest without a frame, so each tile carries one
+pip per rung under the art: 1 for Common through 5 for Mythic, drawn in the
+rung's own colour, `PIP_SIZE` 9 with a 1.5 px dark rim (`PIP_RIM`
+Color(0.02, 0.04, 0.05, 0.8)) because a grey Common pip on bright grass is
+otherwise invisible. The pips are painted in `CardView._draw()` rather than
+built as nodes — five controls that never change and never take input are five
+controls too many.
+
+The old border palette is reused verbatim, so a Mythic card still reads amber
+and a Rare card still reads blue, just at 9 px instead of 2 px of frame. The
+tile grew to 200x282 to hold the pips between the art and the words, and
+`card_screen.tscn` Actions moved to 152/190 to clear it.
+
+`game/tests/capture_icon_hud.gd` gained `_capture_rarity_row()`, which renders
+one tile per rung side by side into `builds/shots/icon_cards_rarity.png`: a
+random draft deals whatever it likes, so the ladder needs a deterministic
+screenshot to be judged as a set.

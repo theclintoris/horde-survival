@@ -62,8 +62,32 @@ func _capture() -> void:
 			_save(root, "icon_cards_hover.png")
 	main._resolve_party_pause()
 	await _settle(2)
+	await _capture_rarity_row()
 	print("captured")
 	quit(0)
+
+## One row of every rung side by side, so the pip ladder can be judged as a set
+## instead of hoping a random draft happens to deal three different rarities.
+func _capture_rarity_row() -> void:
+	var layer := CenterContainer.new()
+	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(layer)
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", 18)
+	layer.add_child(box)
+	for rung in CardView.NAMES.size():
+		var view: CardView = load("res://ui/card_view.tscn").instantiate()
+		box.add_child(view)
+		view.bind({
+			"kind": "stat",
+			"stat": "Damage",
+			"rarity": rung,
+			"magnitude": 0.075,
+		}, {})
+	await _settle(4)
+	_save(root, "icon_cards_rarity.png")
+	layer.queue_free()
 
 func _settle(frames := 6) -> void:
 	for _i in frames:

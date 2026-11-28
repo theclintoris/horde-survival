@@ -48,14 +48,16 @@ func test_the_art_is_the_card_s_own_icon() -> void:
 	assert_true(learn.get_node("Icon").texture == IconSet.ability_icon("meteor"), "the new spell's art")
 	learn.free()
 
-## Rarity rides on the word, in its own tone; the art itself is never framed.
-func test_rarity_is_written_in_its_own_tone() -> void:
+## Rarity rides on the word, in its own tone, and on one pip per rung.
+func test_rarity_is_written_and_pipped() -> void:
 	var common := _view(_card(0))
 	var mythic := _view(_card(4))
 	assert_true(common.rarity_colour() != mythic.rarity_colour(), "two rungs, two tones")
 	var label: Label = common.get_node("Rarity")
 	assert_true(label.text == "Common", "the rung is spelled out")
 	assert_true(label.get_theme_color("font_color") == common.rarity_colour(), "and coloured to match")
+	assert_eq(common.pip_count(), 1, "Common wears one pip")
+	assert_eq(mythic.pip_count(), 5, "Mythic wears five")
 	common.free()
 	mythic.free()
 
