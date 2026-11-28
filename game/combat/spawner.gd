@@ -23,12 +23,15 @@ var _interval_left := 0.0
 var _spawned := 0
 var _element_index := 0
 
-func spawn_count(kill_rate: float, delta: float) -> int:
-	var rate := maxf(IDLE_RATE, KILL_WEIGHT * kill_rate)
+## One player walks a 1x wave and two walk a 2x one: the living roster is the
+## only thing that decides how hard the horde is fed. The alive cap still
+## bounds the field, so a crowd fills it faster rather than raising it.
+func spawn_count(kill_rate: float, delta: float, crowd := 1.0) -> int:
+	var rate := maxf(IDLE_RATE, KILL_WEIGHT * kill_rate) * maxf(1.0, crowd)
 	return clampi(int(ceil(rate * delta)), 0, MAX_PER_CALL)
 
-func should_spawn(kill_rate: float, alive: int, delta: float) -> bool:
-	return alive < alive_cap and spawn_count(kill_rate, delta) > 0
+func should_spawn(kill_rate: float, alive: int, delta: float, crowd := 1.0) -> bool:
+	return alive < alive_cap and spawn_count(kill_rate, delta, crowd) > 0
 
 func elite_share(minute: float) -> float:
 	if minute < ELITE_MINUTE:
@@ -53,16 +56,17 @@ func tick(delta: float, kill_rate: float, paused: bool, hp_multiplier: float, ta
 	if roster.is_empty():
 		return 0
 	var at := _centroid(roster)
+	var crowd := maxf(1.0, float(roster.size()))
 	_interval_left = maxf(0.0, _interval_left - minf(delta, 0.10))
 	if _interval_left > 0.0:
 		return 0
 	_interval_left = SPAWN_INTERVAL
 	var alive := get_child_count()
 	if player_relative_radius > 0.0 and alive == alive_cap and alive_cap > 0:
-		alive -= _retire_stragglers(at, spawn_count(kill_rate, SPAWN_INTERVAL))
-	if not should_spawn(kill_rate, alive, SPAWN_INTERVAL):
+		alive -= _retire_stragglers(at, spawn_count(kill_rate, SPAWN_INTERVAL, crowd))
+	if not should_spawn(kill_rate, alive, SPAWN_INTERVAL, crowd):
 		return 0
-	var count: int = mini(spawn_count(kill_rate, SPAWN_INTERVAL), alive_cap - alive)
+	var count: int = mini(spawn_count(kill_rate, SPAWN_INTERVAL, crowd), alive_cap - alive)
 	var elite_chance := _elite_chance()
 	for i in count:
 		var enemy := enemy_scene.instantiate() as Enemy

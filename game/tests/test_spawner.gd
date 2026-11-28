@@ -102,3 +102,22 @@ func test_meadow_spawns_near_the_player_at_the_edge() -> void:
 	assert_eq(deaths[0], 0, "recycling does not award kills")
 	target.free()
 	spawner.free()
+
+func test_a_crowd_doubles_the_wave() -> void:
+	var spawner := Spawner.new()
+	assert_eq(spawner.spawn_count(0.0, 1.0, 2.0), 8, "two players spawn twice the idle trickle")
+	assert_eq(spawner.spawn_count(10.0, 1.0, 2.0), 24, "and twice the kill pressure")
+	assert_eq(spawner.spawn_count(0.0, 1.0, 0.5), 4, "a fraction never slows the floor")
+	spawner.free()
+
+func test_two_targets_spawn_two_bodies_per_batch() -> void:
+	var spawner := Spawner.new()
+	spawner.arena_center = Vector3(50.0, 0.0, 0.0)
+	spawner.enemy_scene = load("res://combat/enemy.tscn")
+	var a := Node3D.new()
+	var b := Node3D.new()
+	assert_eq(spawner.tick(0.25, 0.0, false, 1.0, [a, b]), 2, "a pair walks a double wave")
+	assert_eq(spawner.get_child_count(), 2, "both spawned")
+	spawner.free()
+	a.free()
+	b.free()
