@@ -150,8 +150,13 @@ func tick(delta: float, fraction: float) -> void:
 	# The fade-in and the last 0.4 s of the field's life share one alpha, so the
 	# cast blooms in and the expiry dims out instead of popping.
 	var fade_in := clampf(_age / FADE_IN, 0.0, 1.0)
-	var fade_out := clampf(fraction * _duration / FADE_OUT, 0.0, 1.0)
-	_apply_alpha(minf(fade_in, fade_out))
+	if _kind == "delayed":
+		# A promise is at its loudest when it lands: no generic fade-out, or the
+		# final tick would erase the band `set_urgency` just woke up.
+		_apply_alpha(fade_in)
+	else:
+		var fade_out := clampf(fraction * _duration / FADE_OUT, 0.0, 1.0)
+		_apply_alpha(minf(fade_in, fade_out))
 	_ring.rotation.y = _spin
 	if _kind == "slow":
 		_tick_slow()

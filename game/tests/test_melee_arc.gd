@@ -62,6 +62,20 @@ func test_arc_edge_is_inside_at_54_and_outside_at_56() -> void:
 	mirror.free()
 	outside.free()
 
+## A full circle reaches its own antipode. `Vector3` is single precision, so
+## `angle_to` answers a float32 PI for the exact antipode while the 360 degree
+## half-angle is a double PI; without the slack the last ray of the circle falls
+## out and a 360 degree area hit (meteor, orbit) misses a body exactly behind.
+func test_a_full_circle_reaches_its_own_antipode() -> void:
+	var ahead := _enemy("ahead", Vector3(0, 0, -2.0))
+	var behind := _enemy("behind", Vector3(0, 0, 2.0))
+	var found := MeleeArc.hits(Vector3.ZERO, Vector3.FORWARD, 3.0, 360.0, [ahead, behind])
+	assert_eq(found.size(), 2, "a full circle includes its antipode")
+	assert_eq(found[0].name, "ahead", "in front")
+	assert_eq(found[1].name, "behind", "and exactly behind")
+	ahead.free()
+	behind.free()
+
 func test_empty_list_returns_empty() -> void:
 	var found := MeleeArc.hits(Vector3.ZERO, Vector3.FORWARD, 2.6, 110.0, [])
 	assert_eq(found.size(), 0, "no enemies in, none out")

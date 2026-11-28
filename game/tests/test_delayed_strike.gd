@@ -11,12 +11,14 @@ extends TestCase
 ## mid-measurement, and spawning is switched off so the test foe is the only body.
 ##
 ## `main.tick` clamps every call to `RunClock.MAX_STEP`, so the tests step at
-## exactly that: 11 steps is 1.1 s (not yet) and 13 steps is 1.3 s (the 12th step
-## reaches 1.2 s and expires, so the land has already happened).
+## exactly that: 11 steps is 1.1 s (not yet), the 12th step reaches 1.2 s and
+## lands, and a 13th step must not land twice.
 
 const RADIUS := 4.0
 const DELAY := 1.2
-const DAMAGE := 60.0
+## Deliberately not the row's `base` (60), so the record's damage provably comes
+## from the cast argument and not from the row.
+const DAMAGE := 42.0
 const HEALTH := 400.0
 
 func _main() -> Main:
@@ -65,8 +67,13 @@ func test_the_meteor_lands_after_the_delay() -> void:
 	var main := _main()
 	var foe := _foe(main, Vector3(1.0, 0.0, 0.0))
 	_cast(main, Vector3(2.0, 0.0, 0.0))
-	_steps(main, 13)
-	assert_true(foe.health < HEALTH, "the promised rock fell on the promised point")
+	_steps(main, 11)
+	assert_almost_eq(foe.health, HEALTH, 0.001, "1.1 s is not 1.2 s")
+	_steps(main, 1)
+	assert_almost_eq(foe.health, HEALTH - DAMAGE, 0.001,
+			"the twelfth step reaches 1.2 s and the rock lands")
+	_steps(main, 1)
+	assert_almost_eq(foe.health, HEALTH - DAMAGE, 0.001, "and a promise lands only once")
 	main.free()
 
 func test_a_body_outside_the_radius_is_missed() -> void:
@@ -84,7 +91,7 @@ func test_a_second_meteor_does_not_cancel_the_first() -> void:
 	_cast(main, Vector3(8.0, 0.0, 0.0))
 	assert_eq(main.spell_zones.count(), 2, "two promises stand")
 	_steps(main, 13)
-	assert_true(foe.health < HEALTH, "the first meteor still lands")
+	assert_almost_eq(foe.health, HEALTH - DAMAGE, 0.001, "the first meteor still lands")
 	assert_eq(main.spell_zones.count(), 0, "and both records are gone")
 	main.free()
 
@@ -92,8 +99,11 @@ func test_clearing_cancels_the_strike() -> void:
 	var main := _main()
 	var foe := _foe(main, Vector3(1.0, 0.0, 0.0))
 	_cast(main, Vector3(2.0, 0.0, 0.0))
+	var node := main.spell_zones.record(0).get("node") as Node3D
 	main.spell_zones.clear()
 	assert_eq(main.spell_zones.count(), 0, "a restart leaves no promise behind")
+	assert_true(not is_instance_valid(node) or node.is_queued_for_deletion(),
+			"and takes the telegraph with it")
 	_steps(main, 13)
 	assert_almost_eq(foe.health, HEALTH, 0.001, "a cancelled meteor never lands")
 	assert_eq(main.spell_zones.count(), 0, "and the zone stays empty")
@@ -127,4 +137,22 @@ func test_the_telegraph_is_drawn() -> void:
 	assert_eq(main.spell_zones.count(), 0, "the record is gone after the land")
 	assert_true(not is_instance_valid(node) or node.is_queued_for_deletion(),
 			"and the telegraph is released with it")
+	main.free()
+
+func test_the_telegraph_brightens_until_it_lands() -> void:
+	var main := _main()
+	_cast(main, Vector3(2.0, 0.0, 0.0))
+	var node := main.spell_zones.record(0).get("node") as Node3D
+	# The delayed telegraph builds a disc and one band, in that order, so the
+	# band is the child `set_urgency` drives.
+	var band := node.get_child(1) as MeshInstance3D
+	var material := band.material_override as StandardMaterial3D
+	var first_energy := material.emission_energy_multiplier
+	_steps(main, 11)
+	var late_energy := material.emission_energy_multiplier
+	# What the camera actually sees: the material's alpha after the instance's
+	# own fade is applied.
+	var visible := material.albedo_color.a * (1.0 - band.transparency)
+	assert_true(late_energy > first_energy, "the band brightens as the promise comes due")
+	assert_true(visible > 0.5, "and is still on the ground on the eve of the land")
 	main.free()

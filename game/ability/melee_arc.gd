@@ -11,9 +11,9 @@ class_name MeleeArc
 ## `Vector3` is single precision, so an exact 360-degree sweep cannot reach its
 ## own antipode: `angle_to` answers a float32 PI (3.14159274) while the half-angle
 ## is a double (3.14159265), and the last ray of the circle falls out. The slack
-## keeps a full circle closed without widening a real arc by more than a
-## ten-thousandth of a radian.
-const ANGLE_SLACK := 0.0001
+## is a millionth of a radian — about eleven times that 8.7e-8 float32 error —
+## which closes a full circle without widening a real arc perceptibly.
+const ANGLE_SLACK := 0.000001
 
 static func hits(origin: Vector3, facing: Vector3, reach: float, arc_degrees: float, enemies: Array) -> Array:
 	var flat_facing := Vector3(facing.x, 0.0, facing.z)

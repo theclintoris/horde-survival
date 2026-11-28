@@ -23,6 +23,10 @@ const ORBIT_TICK := 0.5
 ## A `0.1` step five times over is not `0.5` in binary; anything this small is
 ## float dust from the decrement, not a real remainder.
 const CADENCE_EPSILON := 0.000001
+## The same dust rule for the promise's own clock: 1.2 s is twelve `0.1` steps
+## only in decimal, and the leftover +2.8e-17 must not buy the meteor an extra
+## tick. Only a `delayed` record uses this; the pull and the slow keep `<= 0.0`.
+const LAND_EPSILON := 0.000001
 ## The four-orb ring is the same on and off, so the release finds the nodes the
 ## add built.
 const ORBIT_COUNT := 4
@@ -111,7 +115,13 @@ func tick(delta: float, enemies: Array, bodies: Array) -> void:
 				telegraph.set_urgency(1.0 - float(record["time_left"])
 						/ float(record["duration"]))
 		record["time_left"] = float(record["time_left"]) - step
-		if float(record["time_left"]) <= 0.0:
+		var expired := float(record["time_left"]) <= 0.0
+		if not expired and str(record["kind"]) == "delayed":
+			# 1.2 s is not a whole number of 0.1 s steps in binary: twelve
+			# subtractions leave +2.8e-17. The promise lands on that dust, on
+			# the twelfth step, not one tick later.
+			expired = float(record["time_left"]) <= LAND_EPSILON
+		if expired:
 			# A delayed strike lands once, here, before the visual is released.
 			# The generic pulse loop never sees it: the record is removed below.
 			if str(record["kind"]) == "delayed":
