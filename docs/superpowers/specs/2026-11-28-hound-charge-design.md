@@ -89,7 +89,7 @@ The ring is now owned by guards only, so the ring tests that used to build a
 hound now build a guard (the CLOSE/HOLD/DART tests,
 `test_a_guard_backs_out_even_when_it_is_still_in_reach`,
 `test_a_finished_swing_sends_a_guard_back_out_to_its_ring`,
-`test_a_retreating_guard_turns_to_walk_away`). The hound suite is these fifteen
+`test_a_retreating_guard_turns_to_walk_away`). The hound suite is these sixteen
 tests:
 
 - `test_a_hound_closes_at_charger_speed_out_of_charge_range` — at 9 m it hunts
@@ -112,7 +112,9 @@ tests:
   crouch;
 - `test_the_charge_cooldown_is_armed_at_commit_and_holds_off_the_next_wind_up` —
   the commit frame arms 1.2 s; 1.1 s later 0.1 s is left and there is no crouch;
-  at 1.2 s the next crouch starts;
+  five frames past the end of the skid it is still chasing, and six frames
+  later — 1.283 s after the commit — the next crouch is up. The test asserts
+  the first crouch frame after 1.2 s, not the instant the clock expires;
 - `test_a_landed_charge_arms_the_bite_cooldown` — a landed charge sets the 0.64 s
   bite cooldown;
 - `test_the_lunge_lands_one_hit_through_pursue` — one `_pursue` frame during
@@ -122,11 +124,15 @@ tests:
   walks into 0.76 m during WINDUP cancels the crouch and the hound bites for
   5.5 instead;
 - `test_the_hound_charge_numbers_are_the_spec_numbers` — pins every number in
-  the table above, and that a hound no longer owns a place on the ring
+  the table above (8.25 is pinned as a literal in the landed-lunge test), and
+  that a hound no longer owns a place on the ring
   (`_surrounds == false`);
 - `test_a_boss_hound_chases_and_never_winds_up` — a hound reconfigured with
   `make_boss` keeps the direct chase at 5.4 m/s, at 5.0 m and for 30 frames, and
-  never enters WINDUP.
+  never enters WINDUP;
+- `test_a_hound_promoted_mid_skid_starts_clean_and_bites` — a hound promoted by
+  `make_boss` while in SKID drops the stale phase, the charge clocks, the locked
+  heading and the in-flight swing, then chases and bites again.
 
 ## Open questions for the human
 
@@ -161,3 +167,8 @@ for 0.6 s / 1.5x / 0.5 s / 1.2 s. Decisions made while building:
 - `_facing` is re-locked to `_charge_dir` each lunge frame in `_pursue`, so the
   strike marker and rig point down the committed line while the hit test uses
   that same line.
+- `make_boss` resets the transient state: `_phase` to CLOSE, `_attack_elapsed`
+  to -1.0, the charge clock, cooldown, skid clock and locked heading to zero. A
+  boss never runs the charge branch, and the SKID guard refuses to bite, so a
+  hound promoted mid-skid would otherwise sit in SKID forever with the skid
+  clock never ticked — no charge to finish and no bite to escape it.

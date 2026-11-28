@@ -250,6 +250,7 @@ func test_a_lunge_in_reach_hits_once_and_skids() -> void:
 	assert_true(enemy._land_charge(offset), "the lunge lands")
 	assert_eq(counter.hits, 1, "exactly one hit")
 	assert_almost_eq(counter.total, enemy._damage * 1.5, 0.001, "for one and a half bites")
+	assert_almost_eq(counter.total, 8.25, 0.001, "1.5 x the hound's 5.5 bite is the table's 8.25")
 	assert_eq(enemy._phase, Enemy.Phase.SKID, "and the hound skids past")
 	assert_true(not enemy._land_charge(offset), "the skid cannot land a second time")
 	assert_eq(counter.hits, 1, "so the second call deals nothing")
@@ -341,6 +342,30 @@ func test_a_landed_charge_arms_the_bite_cooldown() -> void:
 	assert_almost_eq(enemy._contact_cooldown, enemy._cooldown, 0.001, "and the bite cooldown starts")
 	assert_almost_eq(enemy._contact_cooldown, 0.64, 0.001, "for the hound's 0.64 s")
 
+## The bite clock is what lets one body bite twice: without the per-frame tick a
+## body takes one bite and then stands in reach forever.
+func test_the_bite_cooldown_ticks_down_on_the_frames() -> void:
+	var enemy := _body(Enemy.Archetype.BONE_RAIDER, Vector3.ZERO, 0)
+	var counter := BiteCounter.new()
+	counter.position = Vector3(0.0, 0.0, 10.0)
+	track(counter)
+	enemy.target = counter
+	enemy._contact_cooldown = 0.3
+	# A zero pace keeps this body in place: the tick is all this test watches,
+	# and the target is out of reach so no swing can swallow the tick.
+	for i in 60:
+		enemy._pursue(1.0 / 60.0, 0.0, 1.0)
+	assert_almost_eq(enemy._contact_cooldown, 0.0, 0.0001, "one second of frames burns the 0.3 s bite cooldown")
+	assert_true(enemy._attack_elapsed < 0.0, "out of reach there was nothing to bite")
+	# With the clock at zero the very next frame starts the bite.
+	counter.position = Vector3.ZERO
+	enemy.position = Vector3(0.0, 0.0, 0.7)
+	enemy._pursue(1.0 / 60.0, 0.0, 1.0)
+	assert_almost_eq(enemy._attack_elapsed, 0.0, 0.001, "the next bite starts as soon as the clock is off")
+	for i in 25:
+		enemy._pursue(1.0 / 60.0, 0.0, 1.0)
+	assert_eq(counter.hits, 1, "and the bite lands")
+
 func test_the_lunge_lands_one_hit_through_pursue() -> void:
 	var enemy := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3(0.0, 0.0, 0.7), 0)
 	var counter := BiteCounter.new()
@@ -410,3 +435,42 @@ func test_a_boss_hound_chases_and_never_winds_up() -> void:
 	for i in 30:
 		_steer(enemy)
 	assert_eq(enemy._phase, Enemy.Phase.CLOSE, "not even with the target inside charge range")
+
+## A promotion can land on any frame, including the skid. The boss must start
+## from a clean cycle: a stale SKID would refuse the bite start forever, because
+## a boss never runs the charge branch that would tick the skid out.
+func test_a_hound_promoted_mid_skid_starts_clean_and_bites() -> void:
+	# Every transient charge field is live on the promotion frame.
+	var stale := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3.ZERO, 0)
+	stale.target = _target(Vector3.ZERO)
+	stale._phase = Enemy.Phase.SKID
+	stale._skid_left = 0.4
+	stale._charge_left = 0.2
+	stale._charge_cd_left = 0.9
+	stale._charge_dir = Vector3(0.0, 0.0, -1.0)
+	stale._attack_elapsed = 0.1
+	stale.make_boss("Pack Alpha", 8.0, "Fire")
+	assert_eq(stale._phase, Enemy.Phase.CLOSE, "promotion drops the stale skid")
+	assert_almost_eq(stale._skid_left, 0.0, 0.001, "and its clock")
+	assert_almost_eq(stale._charge_left, 0.0, 0.001, "the charge clock")
+	assert_almost_eq(stale._charge_cd_left, 0.0, 0.001, "the charge cooldown")
+	assert_eq(stale._charge_dir, Vector3.ZERO, "and the locked heading")
+	assert_almost_eq(stale._attack_elapsed, -1.0, 0.001, "a swing in flight is dropped")
+	# A promoted hound still chases, and bites once it reaches its target.
+	var boss := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3(0.0, 0.0, 4.0), 1)
+	var counter := BiteCounter.new()
+	counter.position = Vector3.ZERO
+	track(counter)
+	boss.target = counter
+	boss._phase = Enemy.Phase.SKID
+	boss._skid_left = boss._skid_time
+	boss.make_boss("Pack Alpha", 8.0, "Fire")
+	var velocity := boss.steer_velocity(counter.position - boss.position, 1.0 / 60.0, boss.move_speed())
+	assert_almost_eq(velocity.length(), boss.move_speed(), 0.001, "the promoted hound closes at its hunt speed")
+	assert_almost_eq(velocity.z, -boss.move_speed(), 0.001, "straight at the target instead of freezing in the skid")
+	boss.position = Vector3(0.0, 0.0, 0.7)
+	boss._pursue(1.0 / 60.0, 0.0, 1.0)
+	assert_almost_eq(boss._attack_elapsed, 0.0, 0.001, "and in reach it bites again")
+	for i in 20:
+		boss._pursue(1.0 / 60.0, 0.0, 1.0)
+	assert_eq(counter.hits, 1, "the bite lands")

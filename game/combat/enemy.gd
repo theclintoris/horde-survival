@@ -208,6 +208,16 @@ func make_boss(boss_name: String, multiplier: float, element: String) -> void:
 	base_health = BASE_HEALTH * multiplier
 	max_health = base_health
 	health = max_health
+	# A promotion can land mid-cycle. A boss never runs the charge branch that
+	# would tick a stale skid out, and the bite start is refused while SKID, so
+	# none of the old body's transient cycle may carry in: the boss would stand
+	# in a skid that never ends and never bite again.
+	_phase = Phase.CLOSE
+	_attack_elapsed = -1.0
+	_charge_left = 0.0
+	_charge_cd_left = 0.0
+	_skid_left = 0.0
+	_charge_dir = Vector3.ZERO
 
 func move_speed() -> float:
 	return _move_speed
