@@ -7,6 +7,9 @@ signal lock_requested
 signal finalise_requested
 
 const CARD_VIEW := preload("res://ui/card_view.tscn")
+## The shared Finalise button locks the spell build once all four slots are
+## held: it stops Learn and Replace for the rest of the run.
+const LOCK_LABEL := "Lock in spells"
 
 var model: CardScreenModel = null
 var hovered_index := -1
@@ -23,6 +26,33 @@ func bind(new_model: CardScreenModel) -> void:
 	model.timed_out.connect(_close)
 	_connect_actions()
 	_build_offers()
+	refresh_actions()
+
+## True only while the build can still change shape: every slot held and the
+## run not yet locked in. Reads the screen's own state, so a rebind keeps it
+## honest, and a locked build hides the button for good.
+func lock_visible() -> bool:
+	if model == null:
+		return false
+	var state := model.state
+	if bool(state.get("finalised", false)):
+		return false
+	var held: Array = state.get("abilities", [])
+	# A guest's context may carry only the count; the array is preferred when
+	# it is there because the model does not trust the caller to keep the two
+	# in sync.
+	var count := held.size() if not held.is_empty() else int(state.get("ability_count", 0))
+	return count >= int(state.get("slots", 4))
+
+## Points the shared Finalise button at the lock-in. Safe on every draw and
+## after a finalise: it only re-states the label and visibility, so it never
+## adds children or leaves a stale button behind.
+func refresh_actions() -> void:
+	if not has_node("Actions/Finalise"):
+		return
+	var button: Button = get_node("Actions/Finalise")
+	button.text = LOCK_LABEL
+	button.visible = lock_visible()
 
 ## A guest only picks: the draft actions change the offer set, which the host
 ## owns in co-op. Hiding the row leaves the buttons connected but unreachable.

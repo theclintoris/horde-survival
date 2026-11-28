@@ -77,4 +77,4 @@ text = "Lock"
 
 [node name="Finalise" type="Button" parent="Actions"]
 mouse_filter = 0
-text = "Finalise"
+text = "Lock in spells"
