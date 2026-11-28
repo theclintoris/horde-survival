@@ -1,0 +1,128 @@
+# Enemy behaviours — design (short)
+
+Date: 2026-11-28. Status: proposed; awaiting the owner's approval.
+
+## Intent
+
+The horde currently reads as one grinding blob because every body steers to the
+same point — the player's centre. The owner wants skeletons to stay mindless
+(straight chase) and the other units to *attempt to surround*: the fight should
+read as many separate threats, not one mass. The owner also set the field
+ceiling to **240** alive at a time.
+
+## Goals
+
+- `BONE_RAIDER` (skeleton) keeps exactly today's behaviour: walk straight at the
+  nearest standing player, wind up, swing, repeat.
+- `BRAMBLE_HOUND` and `BRIAR_GUARD` take up a bearing around their target, hold
+  outside melee range, then dart in to strike and fall back — so they appear as
+  distinct silhouettes at distinct distances and different angles.
+- The field holds 240 bodies instead of 300.
+
+## Non-goals
+
+- No pathfinding or obstacle avoidance (the meadow is open ground).
+- No ranged attacks, no new archetypes, no changes to damage numbers.
+- Bosses keep the direct chase (a promoted body is meant to be inescapable).
+- Skeletons do not spread; their pile is the contrast the surrounders read
+  against.
+
+## Constraints
+
+- Up to 240 bodies at 60 Hz: steering must stay O(1) per enemy with no
+  neighbour queries.
+- Deterministic enough to test headlessly; the suite counts one pass per
+  `test_*` method and treats a `SCRIPT ERROR` as a failure.
+- Behaviour only runs when the enemy has a valid `target`; bodies a test builds
+  without one stay still, as they do today.
+
+## Approaches considered
+
+- **A — bearing slots at melee range.** Each surrounder walks to its bearing at
+  strike distance. Cheapest (~30 lines), but every slot sits at melee range, so
+  collision still packs the ring into a dense mass. Chosen against: it produces
+  "surrounded pile", not "many threats".
+- **B — standoff and dart.** Bearing plus a per-archetype standoff ring; the
+  unit holds on the ring, darts in to strike, and recovers. Chosen: it is the
+  only one of the three that puts units at visibly different distances.
+- **C — separation steering.** Repulsion from nearby bodies spreads the crowd
+  fluidly, but needs neighbour lookups over 240 bodies per frame and reads as a
+  soft blob, not separate threats. Chosen against.
+
+## Design (B)
+
+### Split
+
+`configure()` decides the mode:
+
+| Archetype | Mode | Standoff | Stalk | Retreat |
+|---|---|---|---|---|
+| `BONE_RAIDER` | chase (unchanged) | — | — | — |
+| `BRAMBLE_HOUND` | surround | 4.5 m | 0.25 s | 1.0× speed |
+| `BRIAR_GUARD` | surround | 5.0 m | 0.60 s | 0.70× speed |
+
+A boss (`is_boss`) always chases. Elites keep their archetype's mode.
+
+### Bearing
+
+The spawner hands each spawned enemy its spawn ordinal; the enemy derives a
+bearing `fposmod(ordinal * 2.399963, TAU)` (the golden angle, so consecutive
+spawns land far apart on the circle) plus a small random jitter. The bearing is
+relative to whichever target the enemy currently pursues, so a co-op party swap
+does not need to reassign it. A hand-built enemy (tests, arena mode) defaults to
+bearing 0.
+
+### Cycle
+
+1. **Approach** — walk to `target + bearing × standoff`.
+2. **Hold** — stand at the slot for `stalk` seconds, facing the target.
+3. **Dart** — walk straight at the target; the existing strike begins when
+   `strike_reaches` says so.
+4. **Recover** — after the swing's follow-through, walk back toward the slot at
+   `retreat × speed` while `_contact_cooldown` runs, then hold again.
+
+Two invariants keep it honest:
+
+- **The player always wins the interaction.** If the target is in strike reach
+  in any state, the unit strikes. Nobody ignores you while walking to a slot.
+- **A unit never walks away from a target it can already hit.** Retreat only
+  happens in Recover, and only while the cooldown runs.
+
+The attack timer, wind-up, follow-through, status handling and death are
+untouched; only the movement decision before a strike changes. `_facing`
+follows the movement direction while moving and the target while standing, so a
+withdrawing hound faces where it is going and a stalking one faces you.
+
+### Cap
+
+`Spawner.DEFAULT_CAP` becomes `240`. The existing benchmark already measured 240
+bodies (325 fps on the owner's machine), so the headroom claim survives; the
+comment and the `CODEX_HANDOFF.md` bullet move to 240.
+
+## What is left to the builder
+
+- Exact thresholds (`at-slot` tolerance, the "dart gave up" distance) and
+  whether `_facing` should blend rather than snap.
+- Whether the ring values above survive a playtest; they are starting numbers,
+  stored as per-archetype vars so they can be tuned without re-deriving them.
+- Test seams: the movement decision should be callable without
+  `move_and_slide` (e.g. a `steer_velocity(step, speed) -> Vector3` split), so a
+  headless test can assert a hound walks outward during Recover and a raider
+  walks at the player.
+
+## Tests to add
+
+- A raider heads straight at the target; a hound at its slot does not close
+  while its cooldown runs.
+- A hound whose cooldown is ready moves at the target, then recovers outward.
+- Two guards spawned consecutively get bearings that are far apart.
+- A boss hound ignores the cycle and chases.
+- `Spawner.DEFAULT_CAP` is 240 and the cap predicate uses it.
+
+## Files
+
+- `game/combat/enemy.gd` — mode, bearing, cycle, steering split.
+- `game/combat/spawner.gd` — cap 240, spawn ordinal passed to the enemy.
+- `game/tests/test_enemy_modes.gd` — new.
+- `game/tests/test_spawner.gd` — cap assertions.
+- `CODEX_HANDOFF.md` — the 300-body bullet becomes 240.

@@ -10,9 +10,20 @@ static var _shadow_material: ShaderMaterial
 static var _shadow_mesh: QuadMesh
 static var _dome_mesh: SphereMesh
 static var _shell_mesh: SphereMesh
+static var _halo_mesh: TorusMesh
+static var _orb_mesh: SphereMesh
 static var _aura_surface: StandardMaterial3D
 static var _barrier_surface: StandardMaterial3D
 static var _ring_surface: StandardMaterial3D
+
+## How many orbs the arcane orbit ring can show. `set_orbit` takes the count the
+## record paid for and hides the rest.
+const ORBIT_ORBS := 4
+## The halo floats above both head-pieces: the wizard's cone reaches 2.47 m and
+## the cleric's mitre 2.14 m, so a ring at 2.55 never sinks into either.
+const HALO_Y := 2.55
+## The gold a blessing halo starts as, until `set_halo` names its own colour.
+const HALO_TINT := Color(1.0, 0.86, 0.45, 0.78)
 
 ## The colour the cleric's ground effects read as: green for what heals, gold
 ## for what protects.
@@ -35,6 +46,17 @@ var _tail: Node3D
 var _pose_root: Node3D
 var _aura_dome: MeshInstance3D
 var _barrier_shell: MeshInstance3D
+## The blessing halo and the arcane orbit: built with the body, hidden until a
+## cast says otherwise. Their colours live on a material of their own because
+## two bodies can carry two different blessings at once.
+var _halo: MeshInstance3D
+var _halo_surface: StandardMaterial3D
+var _halo_color := Color.WHITE
+var _orbit: Node3D
+var _orbit_surface: StandardMaterial3D
+var _orbit_orbs: Array[MeshInstance3D] = []
+var _orbit_radius := 0.0
+var _orbit_count := 0
 
 func _ready() -> void:
 	_prepare_materials()
@@ -105,6 +127,35 @@ func _ready() -> void:
 	_barrier_shell.visible = false
 	add_child(_barrier_shell)
 
+	# A blessing halo above the head and a ring of orbit orbs around the body.
+	# Both are built once with the rig and hidden, so a body that never casts one
+	# pays two hidden nodes and no allocation at cast time.
+	_halo = MeshInstance3D.new()
+	_halo.name = "Halo"
+	_halo.mesh = _halo_mesh
+	_halo_surface = _glass(HALO_TINT)
+	_halo.material_override = _halo_surface
+	_halo.position = Vector3(0.0, HALO_Y, 0.0)
+	_halo.rotation.x = -0.16
+	_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_halo.visible = false
+	add_child(_halo)
+	_orbit = Node3D.new()
+	_orbit.name = "Orbit"
+	_orbit.position = Vector3(0.0, 0.95, 0.0)
+	_orbit.visible = false
+	add_child(_orbit)
+	_orbit_surface = _glass(Color(0.62, 0.52, 1.0, 0.9))
+	_orbit_orbs.clear()
+	for i in ORBIT_ORBS:
+		var orb := MeshInstance3D.new()
+		orb.mesh = _orb_mesh
+		orb.material_override = _orbit_surface
+		orb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		orb.visible = false
+		_orbit.add_child(orb)
+		_orbit_orbs.append(orb)
+
 func pose(heading: Vector3, speed: float, delta: float, attack: float = -1.0,
 		move: String = "") -> void:
 	if _pose_root == null:
@@ -173,6 +224,14 @@ func pose(heading: Vector3, speed: float, delta: float, attack: float = -1.0,
 		_body.rotation += torso * w
 		_head.rotation += neck * w
 		_pose_root.position += root_offset * w
+	# A live halo turns slowly and breathes with the idle bob so it reads as
+	# something the body carries, not a decal; the orbit only ever spins. Both
+	# are skipped for every body that has neither, which is most of the horde.
+	if _halo != null and _halo.visible:
+		_halo.rotation.y += delta * 0.9
+		_halo.position.y = HALO_Y + sin(_idle_time * 2.2) * 0.025
+	if _orbit != null and _orbit.visible:
+		_orbit.rotation.y += delta * 1.2
 
 func set_status_tint(color: Color) -> void:
 	for part: MeshInstance3D in _parts.values():
@@ -206,6 +265,44 @@ func set_aura(radius: float, fraction: float) -> void:
 func set_barrier(on: bool) -> void:
 	if _barrier_shell != null:
 		_barrier_shell.visible = on
+
+## Lights the blessing halo above the head. `Main` owns when it goes on and when
+## it fades (it knows the blessing's clock); the rig only owns how it looks, so
+## a gold zeal and a teal swiftness read apart at a glance.
+func set_halo(color: Color, on := true) -> void:
+	if _halo == null:
+		return
+	_halo_color = color
+	_halo_surface.albedo_color = Color(color.r, color.g, color.b, HALO_TINT.a)
+	_halo.visible = on
+
+func halo_visible() -> bool:
+	return _halo != null and _halo.visible
+
+func halo_color() -> Color:
+	return _halo_color
+
+## The arcane orbit's ring of orbs: `count` of them, `radius` metres out, in
+## `color`. The ring is laid out here and only spun by `pose`, so the record
+## owns its life and this owns the picture. A zero count or `on = false` hides
+## the whole ring.
+func set_orbit(radius: float, count: int, color: Color, on := true) -> void:
+	if _orbit == null:
+		return
+	_orbit_radius = maxf(radius, 0.2)
+	_orbit_count = clampi(count, 0, ORBIT_ORBS)
+	_orbit_surface.albedo_color = Color(color.r, color.g, color.b, _orbit_surface.albedo_color.a)
+	for i in _orbit_orbs.size():
+		var orb := _orbit_orbs[i]
+		var live := i < _orbit_count
+		orb.visible = live
+		if live:
+			var angle := TAU * float(i) / float(_orbit_count)
+			orb.position = Vector3(cos(angle), 0.0, sin(angle)) * _orbit_radius
+	_orbit.visible = on and _orbit_count > 0
+
+func orbit_visible() -> bool:
+	return _orbit != null and _orbit.visible
 
 ## A thin ring for a ground effect, flat in XZ and sized to the effect's radius.
 ## `Main` parents one to each rune; the rune's own lifetime frees the ring.
@@ -241,6 +338,16 @@ static func _prepare_effects() -> void:
 	_shell_mesh.rings = 8
 	_aura_surface = _glass(AURA_TINT)
 	_barrier_surface = _glass(BARRIER_TINT)
+	_halo_mesh = TorusMesh.new()
+	_halo_mesh.inner_radius = 0.27
+	_halo_mesh.outer_radius = 0.35
+	_halo_mesh.rings = 28
+	_halo_mesh.ring_segments = 6
+	_orb_mesh = SphereMesh.new()
+	_orb_mesh.radius = 0.085
+	_orb_mesh.height = 0.17
+	_orb_mesh.radial_segments = 8
+	_orb_mesh.rings = 4
 
 static func _glass(tint: Color) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()

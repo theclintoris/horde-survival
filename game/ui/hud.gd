@@ -28,6 +28,9 @@ var ability_text := ""
 var abilities: Array = []
 ## The spell bar, built on first push so `hud.tscn` keeps only the fixed readouts.
 var spell_bar: SpellBar = null
+## The `?` box, mounted on the first push for the same reason. `hud.tscn` stays
+## a fixed readout and both the button and the panel are code.
+var spell_help: SpellHelp = null
 var boss_name := ""
 var _arrow: Polygon2D = null
 var _arrow_label: Label = null
@@ -39,6 +42,7 @@ var boss_fraction := 0.0
 
 func _ready() -> void:
 	_ensure_partner_labels()
+	_ensure_help()
 	# The bar now carries the equipped names, so the old one-line readout in the
 	# stats stack is retired. Its text stays available for the tests and for the
 	# unsynced fallback a bare HUD still prints.
@@ -68,6 +72,22 @@ func _ensure_bar() -> SpellBar:
 func set_abilities(next: Array, imbue := "") -> void:
 	abilities = next.duplicate()
 	_ensure_bar().refresh(abilities, imbue)
+	refresh_help()
+
+## Mounts the `?` box once and points it at the bound build.
+func _ensure_help() -> SpellHelp:
+	if is_instance_valid(spell_help):
+		return spell_help
+	spell_help = SpellHelp.mount(self)
+	return spell_help
+
+## Re-reads the build, so a spell learned or ranked in this run shows up the
+## next time the box is opened. A HUD driven without a build (a test) keeps the
+## button hidden rather than explaining nothing.
+func refresh_help() -> void:
+	if build == null:
+		return
+	_ensure_help().show_context(build.as_context())
 
 ## Builds the partner labels inside the normal stats stack, so the scene needs
 ## no new node and a test-driven HUD can create them off-tree too.
@@ -146,6 +166,8 @@ func _process(_delta: float) -> void:
 
 func show_result(survived: bool, kills: int) -> void:
 	_process(0.0)
+	if is_instance_valid(spell_help):
+		spell_help.set_available(false)
 	result_title.text = "Run complete" if survived else "Wizard defeated"
 	result_detail.text = "%s %s  ·  %d enemies defeated" % [
 		clock_label.text, "survived" if survived else "fell", kills]
