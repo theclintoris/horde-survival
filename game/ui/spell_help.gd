@@ -59,7 +59,7 @@ func refresh() -> void:
 	else:
 		for entry in held:
 			if entry is Dictionary:
-				_rows.add_child(_make_row(entry))
+				_rows.add_child(row_for(entry))
 	_reflow()
 
 func toggle() -> void:
@@ -130,6 +130,11 @@ func _place(panel: Control, top: float) -> void:
 	panel.offset_bottom = top
 	panel.custom_minimum_size = Vector2(PANEL_WIDTH, 0.0)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	style_panel(panel)
+
+## The one panel skin the spell readouts share: the `?` box and the bar's hover
+## tip, so a spell's words look the same wherever they surface.
+static func style_panel(target: PanelContainer) -> void:
 	var style := StyleBoxFlat.new()
 	style.bg_color = PANEL_BG
 	style.border_color = BORDER
@@ -139,7 +144,7 @@ func _place(panel: Control, top: float) -> void:
 	style.content_margin_right = 14.0
 	style.content_margin_top = 12.0
 	style.content_margin_bottom = 14.0
-	panel.add_theme_stylebox_override("panel", style)
+	target.add_theme_stylebox_override("panel", style)
 
 func _place_button(target: Button) -> void:
 	target.anchor_left = 1.0
@@ -165,7 +170,7 @@ func _style(target: Button) -> void:
 	target.add_theme_stylebox_override("pressed", pressed)
 	target.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 
-func _make_row(entry: Dictionary) -> HBoxContainer:
+static func row_for(entry: Dictionary) -> HBoxContainer:
 	var id := str(entry.get("ability_id", ""))
 	var ranks: Dictionary = entry.get("aspects", {})
 	var row := HBoxContainer.new()
@@ -226,7 +231,7 @@ func _make_row(entry: Dictionary) -> HBoxContainer:
 	return row
 
 ## One muted 12 px line that wraps inside the panel's text column.
-func _make_line(body: String, colour: Color) -> Label:
+static func _make_line(body: String, colour: Color) -> Label:
 	var label := _make_plain(body, colour)
 	label.custom_minimum_size = Vector2(TEXT_WIDTH, 0.0)
 	return label
@@ -234,14 +239,14 @@ func _make_line(body: String, colour: Color) -> Label:
 ## A wrapping label with no width of its own: it takes the column it is given,
 ## so a row's name and level can share one line and the effect text can wrap
 ## under them without widening the panel.
-func _make_plain(body: String, colour: Color) -> Label:
+static func _make_plain(body: String, colour: Color) -> Label:
 	var label := _make_solid(body, colour)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return label
 
 ## A label that keeps its natural width — names and levels must never break
 ## mid-word, and an HBox would otherwise squeeze a wrapping label to nothing.
-func _make_solid(body: String, colour: Color) -> Label:
+static func _make_solid(body: String, colour: Color) -> Label:
 	var label := Label.new()
 	label.text = body
 	label.add_theme_color_override("font_color", colour)

@@ -97,3 +97,74 @@ already its own formatting and must not be duplicated.
 - `game/tests/test_spell_help.gd` still green: the `?` box is untouched.
 - Full suite green, plus screenshots at 1920×1080 of the level-up screen at rest
   and under a hover, and the HUD bar at rest and hovered.
+
+## What was built (and where it differs)
+
+- **Bar:** game/ui/spell_bar.gd now holds SpellSlot children. slot_text()
+  is gone; the API is slot_count(), slot_id(), slot_icon(), slot_level(),
+  slot_imbue() and slot_fraction(). The bar no longer prints anything, and
+  hud.gd moved it up from -136/-60 (bottom offsets) to clear the 80 px discs.
+- **Slot:** game/ui/spell_slot.gd draws the disc, the imbue ring, the icon
+  (dimmed to 55% while cooling) and the cooldown arc in _draw(). Its tip is a
+  real child, so the words are laid out by the same SpellHelp.row_for() that
+  the "?" box uses — one renderer, two entry points.
+- **Cards:** game/ui/card_view.tscn is 176x196 with a 92 px icon, a 10 px
+  rarity dot and a 2 px rarity border. Name / rarity / detail and a scrim are
+  revealed together on hover or focus; the scrim is inset by 2 px so it never
+  swallows the border that carries the rarity.
+- **Rarity palette** lives in CardView.COLOURS: Common grey-teal, Uncommon
+  green, Rare blue, Legendary violet, Mythic amber. 
+arity.gd still owns the
+  weights; colour is a view concern.
+- **Deviations from the sketch:** cards are 176x196 (not 176x176 — the detail
+  line needed a third row), the icon is 92 px, and CardView keeps pressed
+  rather than the old click-through, so card_screen.gd connects pressed.
+- **Capture:** game/tests/capture_icon_hud.gd shoots all four states over a
+  live arena run at 1920x1080.
+
+## Boxless pass (second slice)
+
+The owner asked for the cards to be nothing but art, larger, with the words on
+hover and no frame of any kind. That meant changing the art, not only the tile:
+
+- **The badge was in the PNG.** 
+ender_badge() drew the rounded plate, the rim
+  and the inner glint into every icon, so a borderless tile still showed a box.
+  compose(..., bare=True) now skips the plate, keeps the ink outline and the
+  hue glow, and the art is authored with its own 6% margin — zooming it to the
+  frame edge clips the outermost sparks, so zoom stays at 1.0 and the UI scales
+  instead. The old look is still one flag away: python tools/icon_forge/forge.py
+  --badge.
+- **Cards are 200x260 of nothing.** card_view.tscn uses StyleBoxEmpty so the
+  Panel draws no face, the icon fills 200x182, and the three labels sit under it
+  with a 5 px ink outline instead of a plate behind them. At rest a card is the
+  icon alone; hover or focus adds the words. Rarity is no longer a dot in the
+  corner — it is the colour of the rarity word, which only exists when the words
+  do.
+- **The bar keeps its disc.** The 76 px disc is what the cooldown arc is drawn
+  against and what keeps a bare emblem legible over grass; the emblem inside it
+  is now the bare art, so the two screens share one icon set.
+- **Actions row** moved to 146..184 to clear the taller tiles.
+- Two test-hygiene fixes fell out of the leak hunt: IconSet.forget() clears the
+  static texture cache before the runner quits, and test_card_view.gd tracks
+  every view it builds so a test that errors mid-body cannot leave a node behind.
+
+## Rarity pips (third slice)
+
+Rarity had to stay readable at rest without a frame, so each tile carries one
+pip per rung under the art: 1 for Common through 5 for Mythic, drawn in the
+rung's own colour, `PIP_SIZE` 9 with a 1.5 px dark rim (`PIP_RIM`
+Color(0.02, 0.04, 0.05, 0.8)) because a grey Common pip on bright grass is
+otherwise invisible. The pips are painted in `CardView._draw()` rather than
+built as nodes — five controls that never change and never take input are five
+controls too many.
+
+The old border palette is reused verbatim, so a Mythic card still reads amber
+and a Rare card still reads blue, just at 9 px instead of 2 px of frame. The
+tile grew to 200x282 to hold the pips between the art and the words, and
+`card_screen.tscn` Actions moved to 152/190 to clear it.
+
+`game/tests/capture_icon_hud.gd` gained `_capture_rarity_row()`, which renders
+one tile per rung side by side into `builds/shots/icon_cards_rarity.png`: a
+random draft deals whatever it likes, so the ladder needs a deterministic
+screenshot to be judged as a set.
