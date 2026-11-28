@@ -142,3 +142,19 @@ func test_a_cap_of_zero_still_silences_the_horde() -> void:
 	spawner.alive_cap = 0
 	assert_true(not spawner.should_spawn(0.0, 0, 1.0), "zero means no room")
 	spawner.free()
+
+func test_a_spawned_batch_is_handed_spread_bearings() -> void:
+	var spawner := Spawner.new()
+	spawner.arena_center = Vector3(50.0, 0.0, 0.0)
+	spawner.player_relative_radius = 45.0
+	spawner.enemy_scene = load("res://combat/enemy.tscn")
+	var target := Node3D.new()
+	var spawned := spawner.tick(0.25, 10.0, false, 1.0, target)
+	assert_true(spawned >= 2, "a batch of at least two")
+	var first: Enemy = spawner.get_child(0)
+	var second: Enemy = spawner.get_child(1)
+	assert_true(absf(angle_difference(first.slot_angle, second.slot_angle)) > 1.0, "the batch is spread around the player")
+	for child in spawner.get_children():
+		child.free()
+	target.free()
+	spawner.free()

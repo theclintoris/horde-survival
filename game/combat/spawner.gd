@@ -13,11 +13,11 @@ const ELITE_MINUTE := 6.0
 const ELITE_SHARE := 1.0 / 12.0
 const ELEMENTS: Array[String] = ["Fire", "Water", "Lightning", "Poison", "Acid", "Ice", "Light", "Death"]
 
-## The field only ever holds this many bodies, and the horde spreads around the
-## player rather than stacking in one lane, so 240 reads as a crowd without
-## paying for the extra physics. The benchmark measured 325 fps at 240 bodies
-## (and 188 at 300). Tests that want no spawning set this to 0; NO_CAP removes
-## the ceiling.
+## The field only ever holds this many bodies, and each body is handed its own
+## bearing around the player, so a batch forms a ring rather than queueing in one
+## lane and 240 reads as a crowd without paying for the extra physics. The
+## benchmark measured 325 fps at 240 bodies (and 188 at 300). Tests that want no
+## spawning set this to 0; NO_CAP removes the ceiling.
 const NO_CAP := -1
 const DEFAULT_CAP := 240
 var alive_cap := DEFAULT_CAP
@@ -82,6 +82,9 @@ func tick(delta: float, kill_rate: float, paused: bool, hp_multiplier: float, ta
 		var enemy := enemy_scene.instantiate() as Enemy
 		if player_relative_radius > 0.0:
 			enemy.configure(_next_archetype())
+		# The ordinal becomes the bearing around whichever player it picks, so a
+		# batch spreads around the circle instead of queueing in one lane.
+		enemy.set_slot(_spawned)
 		# The short circuit keeps the existing random stream when no elites can
 		# roll, so earlier minutes spawn exactly as they did before.
 		var elite := elite_chance > 0.0 and randf() < elite_chance

@@ -122,3 +122,8 @@ func test_the_guard_holds_a_wider_ring_than_the_hound() -> void:
 	var guard := _body(Enemy.Archetype.BRIAR_GUARD, Vector3.ZERO, 0)
 	assert_true(guard._standoff > hound._standoff, "the guard waits farther out than the hound")
 	assert_true(hound._standoff > 2.0, "and both wait outside melee reach")
+
+func test_consecutive_bodies_get_far_apart_bearings() -> void:
+	var a := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3.ZERO, 0)
+	var b := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3.ZERO, 1)
+	assert_true(absf(angle_difference(a.slot_angle, b.slot_angle)) > 1.0, "a batch does not share one lane")
