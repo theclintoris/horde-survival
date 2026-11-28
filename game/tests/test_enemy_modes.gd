@@ -127,3 +127,27 @@ func test_consecutive_bodies_get_far_apart_bearings() -> void:
 	var a := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3.ZERO, 0)
 	var b := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3.ZERO, 1)
 	assert_true(absf(angle_difference(a.slot_angle, b.slot_angle)) > 1.0, "a batch does not share one lane")
+
+func test_a_hound_holds_still_on_its_ring_while_it_stalks() -> void:
+	var enemy := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3.ZERO, 0)
+	enemy.target = _target(Vector3.ZERO)
+	enemy.position = _slot_point(enemy, Vector3.ZERO)
+	enemy._phase = Enemy.Phase.HOLD
+	enemy._stalk_left = 0.5
+	enemy._contact_cooldown = 0.5
+	var velocity := _steer(enemy)
+	assert_eq(velocity, Vector3.ZERO, "the hold waits, it does not creep in")
+	assert_eq(enemy._phase, Enemy.Phase.HOLD, "still holding")
+	assert_true(enemy._stalk_left < 0.5, "the stalk clock runs")
+
+func test_the_ring_puts_a_body_on_its_bearing_in_both_axes() -> void:
+	var enemy := _body(Enemy.Archetype.BRAMBLE_HOUND, Vector3.ZERO, 0)
+	enemy.target = _target(Vector3.ZERO)
+	enemy.slot_angle = 0.0
+	var east := enemy._slot_point()
+	assert_almost_eq(east.x, enemy._standoff, 0.001, "bearing zero sits east of the target")
+	assert_almost_eq(east.z, 0.0, 0.001, "and not on the z axis")
+	enemy.slot_angle = PI * 0.5
+	var south := enemy._slot_point()
+	assert_almost_eq(south.x, 0.0, 0.001, "a quarter turn sits on the z axis")
+	assert_almost_eq(south.z, enemy._standoff, 0.001, "at the standoff distance")
