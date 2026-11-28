@@ -1,7 +1,68 @@
 extends Node3D
 class_name ActorVisual
 
-enum Model { WIZARD, CLERIC, BONE_RAIDER, BRAMBLE_HOUND, BRIAR_GUARD }
+enum Model {
+	WIZARD, CLERIC, PALADIN, KNIGHT, ROGUE, ASSASSIN,
+	RANGER, SORCERER, NECROMANCER, WARLOCK,
+	BONE_RAIDER, BRAMBLE_HOUND, BRIAR_GUARD,
+}
+
+## Every playable class owns exactly one body. The enemies that are not classes
+## are deliberately absent: nothing looks them up by class id.
+const CLASS_MODELS := {
+	"wizard": Model.WIZARD,
+	"cleric": Model.CLERIC,
+	"paladin": Model.PALADIN,
+	"knight": Model.KNIGHT,
+	"rogue": Model.ROGUE,
+	"assassin": Model.ASSASSIN,
+	"ranger": Model.RANGER,
+	"sorcerer": Model.SORCERER,
+	"necromancer": Model.NECROMANCER,
+	"warlock": Model.WARLOCK,
+}
+
+static func model_for_class(class_id: String) -> Model:
+	return CLASS_MODELS.get(class_id, -1)
+
+## The one place a model turns into parts. An unmapped value is a programming
+## error, so it says so and builds nothing rather than falling back to a wizard.
+static func _model_parts(model: Model) -> Dictionary:
+	if _models.has(model):
+		return _models[model]
+	var parts: Dictionary
+	match model:
+		Model.WIZARD:
+			parts = ActorModels.wizard()
+		Model.CLERIC:
+			parts = ActorModels.cleric()
+		Model.PALADIN:
+			parts = ActorModelsRoster.paladin()
+		Model.KNIGHT:
+			parts = ActorModelsRoster.knight()
+		Model.ROGUE:
+			parts = ActorModelsRoster.rogue()
+		Model.ASSASSIN:
+			parts = ActorModelsRoster.assassin()
+		Model.RANGER:
+			parts = ActorModelsRoster.ranger()
+		Model.SORCERER:
+			parts = ActorModelsRoster.sorcerer()
+		Model.NECROMANCER:
+			parts = ActorModelsRoster.necromancer()
+		Model.WARLOCK:
+			parts = ActorModelsRoster.warlock()
+		Model.BONE_RAIDER:
+			parts = ActorModels.raider()
+		Model.BRAMBLE_HOUND:
+			parts = ActorModels.hound()
+		Model.BRIAR_GUARD:
+			parts = ActorModels.guard()
+		_:
+			push_error("ActorVisual: unmapped model %d" % int(model))
+			return {}
+	_models[model] = parts
+	return parts
 
 static var _models: Dictionary = {}
 static var _surface: ShaderMaterial
@@ -38,22 +99,12 @@ var _barrier_shell: MeshInstance3D
 
 func _ready() -> void:
 	_prepare_materials()
-	if not _models.has(model):
-		match model:
-			Model.WIZARD:
-				_models[model] = ActorModels.wizard()
-			Model.CLERIC:
-				_models[model] = ActorModels.cleric()
-			Model.BONE_RAIDER:
-				_models[model] = ActorModels.raider()
-			Model.BRAMBLE_HOUND:
-				_models[model] = ActorModels.hound()
-			Model.BRIAR_GUARD:
-				_models[model] = ActorModels.guard()
+	var parts := _model_parts(model)
+	if parts.is_empty():
+		return
 
 	_pose_root = Node3D.new()
 	add_child(_pose_root)
-	var parts: Dictionary = _models[model]
 	for id in parts:
 		var part := MeshInstance3D.new()
 		part.name = id

@@ -568,8 +568,7 @@ func _build_member(id: int, member_class: String) -> PartyMember:
 	member.wizard = WIZARD_SCENE.instantiate()
 	# The class owns the silhouette, and the rig is built when the body enters the
 	# tree, so the model is chosen here rather than by a swap on a live body.
-	member.wizard.body_model = (ActorVisual.Model.CLERIC if member_class == "cleric"
-		else ActorVisual.Model.WIZARD)
+	member.wizard.body_model = ActorVisual.model_for_class(member_class)
 	# The torus does the bounding; a hard wall here would stop the lap short.
 	member.wizard.arena_limit = 1000000.0
 	return member
