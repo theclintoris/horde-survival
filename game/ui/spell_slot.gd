@@ -8,17 +8,17 @@ class_name SpellSlot
 ## and the slot keeps its 76 px footprint whatever the spell is called.
 
 const SIZE := 76.0
-const ICON_SIZE := 52.0
-const DISC_RADIUS := 37.0
+const ICON_SIZE := 68.0
 const ARC_RADIUS := 35.0
-const ARC_WIDTH := 4.0
-const IMBUE_RADIUS := 29.0
+const ARC_WIDTH := 3.0
+const IMBUE_RADIUS := 33.0
 const IMBUE_WIDTH := 2.0
 const TIP_GAP := 10.0
 
-const DISC := Color(0.02, 0.035, 0.045, 0.72)
 const ARC := Color(0.31, 0.75, 0.78)
-const COOLING_ALPHA := 0.55
+## Cooling uses a dim, desaturated tint rather than alpha: half-transparent art
+## over bright grass turns to mud.
+const COOLING_TINT := Color(0.60, 0.66, 0.70, 0.95)
 
 var ability: Ability = null
 var entry: Dictionary = {}
@@ -64,19 +64,23 @@ func set_fraction(value: float) -> void:
 	_fraction = clampf(value, 0.0, 1.0)
 	queue_redraw()
 
+## No plate: the emblems carry their own ink outline and glow, so the bar reads
+## the same way the cards do — art floating over the meadow. A ready spell draws
+## nothing at all; the arc only appears while it is actually cooling down, which
+## keeps a full bar of ready spells completely bare.
 func _draw() -> void:
 	var centre := size * 0.5
-	draw_circle(centre, DISC_RADIUS, DISC)
-	if _imbue != "":
-		draw_arc(centre, IMBUE_RADIUS, 0.0, TAU, 48, ElementFx.color(_imbue),
-				IMBUE_WIDTH, true)
 	if _texture != null:
-		var tint := Color(1.0, 1.0, 1.0, 1.0 if is_ready() else COOLING_ALPHA)
+		var tint := Color.WHITE if is_ready() else COOLING_TINT
 		var rect := Rect2(centre - Vector2(ICON_SIZE, ICON_SIZE) * 0.5,
 				Vector2(ICON_SIZE, ICON_SIZE))
 		draw_texture_rect(_texture, rect, false, tint)
+	if _imbue != "":
+		var dot := centre + Vector2(SIZE * 0.30, SIZE * 0.30)
+		draw_circle(dot, IMBUE_RADIUS * 0.28 + 1.5, Color(0.02, 0.04, 0.05, 0.8), true, -1.0, true)
+		draw_circle(dot, IMBUE_RADIUS * 0.28, ElementFx.color(_imbue), true, -1.0, true)
 	var sweep := TAU * _fraction
-	if sweep > 0.0:
+	if sweep > 0.0 and sweep < TAU - 0.001:
 		draw_arc(centre, ARC_RADIUS, -PI * 0.5, -PI * 0.5 + sweep, 48, ARC,
 				ARC_WIDTH, true)
 

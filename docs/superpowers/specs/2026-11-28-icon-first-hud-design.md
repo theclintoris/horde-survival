@@ -168,3 +168,17 @@ tile grew to 200x282 to hold the pips between the art and the words, and
 one tile per rung side by side into `builds/shots/icon_cards_rarity.png`: a
 random draft deals whatever it likes, so the ladder needs a deterministic
 screenshot to be judged as a set.
+
+## Bare bar and aspect badges (third slice)
+
+- The spell bar lost its 76 px disc. A ready spell draws its art and nothing else;
+  the cooldown arc only appears while the spell is actually cooling (a full
+  circle would have been a ring, i.e. another frame). An imbued spell shows a
+  small element-coloured dot at its lower right instead of a full ring.
+- Cooling dims with a desaturated tint (`COOLING_TINT`) rather than alpha: half
+  transparent art over bright grass turns to mud.
+- Aspect cards no longer show the aspect glyph alone. `IconSet.card_icon` returns
+  the spell's own icon for `kind == "aspect"` (falling back to the aspect glyph
+  when the card has no `ability_id`), and `CardView` draws a small 44 px chip
+  with the aspect glyph at the tile's top-left, so "Volley · Reach +1" still reads
+  as Volley and carries the reach mark.

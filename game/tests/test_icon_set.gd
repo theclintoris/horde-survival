@@ -37,6 +37,7 @@ func test_every_imbue_element_has_an_icon() -> void:
 
 func test_card_icon_routes_each_kind() -> void:
 	assert_eq(IconSet.card_icon({"kind": "stat", "stat": "Cast Speed"}), IconSet.stat_icon("Cast Speed"))
+	assert_eq(IconSet.card_icon({"kind": "aspect", "ability_id": "meteor", "aspect": "reach"}), IconSet.ability_icon("meteor"))
 	assert_eq(IconSet.card_icon({"kind": "aspect", "aspect": "reach"}), IconSet.aspect_icon("reach"))
 	assert_eq(IconSet.card_icon({"kind": "learn", "ability_id": "meteor"}), IconSet.ability_icon("meteor"))
 	assert_eq(IconSet.card_icon({"kind": "replace", "ability_id": "ward"}), IconSet.ability_icon("ward"))

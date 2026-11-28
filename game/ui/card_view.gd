@@ -27,6 +27,16 @@ const PIP_RIM := Color(0.02, 0.04, 0.05, 0.8)
 var card: Dictionary = {}
 var _hovered := false
 var _rarity := 0
+## Aspect cards keep the spell's art and gain a small badge, so "Rain of Arrows ·
+## Speed +2" still reads as that spell rather than as a generic feather.
+var _mark: Texture2D = null
+
+const MARK_PLATE := Color(0.02, 0.04, 0.05, 0.78)
+const MARK_INSET := 16.0
+const MARK_PLATE_SIZE := 44.0
+const MARK_SIZE := 34.0
+## A hairline rim keeps the dark chip from vanishing into a dark icon behind it.
+const MARK_RIM := Color(1.0, 1.0, 1.0, 0.14)
 
 func bind(new_card: Dictionary, context: Dictionary) -> void:
 	card = new_card
@@ -42,8 +52,13 @@ func bind(new_card: Dictionary, context: Dictionary) -> void:
 	rarity_label.add_theme_color_override("font_color", COLOURS[_rarity])
 	detail_label.text = CardText.detail(new_card, context)
 	icon.texture = IconSet.card_icon(new_card)
+	_mark = IconSet.aspect_icon(str(new_card.get("aspect", ""))) \
+			if str(new_card.get("kind", "")) == "aspect" else null
 	queue_redraw()
 	_update_detail()
+
+func aspect_mark() -> Texture2D:
+	return _mark
 
 func rarity_colour() -> Color:
 	return COLOURS[_rarity]
@@ -61,6 +76,13 @@ func _draw() -> void:
 		var centre := Vector2(x + i * (PIP_SIZE + PIP_GAP), PIPS_Y)
 		draw_circle(centre, PIP_SIZE * 0.5 + 1.5, PIP_RIM, true, -1.0, true)
 		draw_circle(centre, PIP_SIZE * 0.5, COLOURS[_rarity], true, -1.0, true)
+	if _mark != null:
+		var plate := Rect2(Vector2(MARK_INSET, MARK_INSET), Vector2(MARK_PLATE_SIZE, MARK_PLATE_SIZE))
+		draw_rect(plate, MARK_PLATE, true)
+		draw_rect(plate, MARK_RIM, false, 1.0)
+		var art := Rect2(plate.position + Vector2(MARK_PLATE_SIZE - MARK_SIZE, MARK_PLATE_SIZE - MARK_SIZE) * 0.5,
+				Vector2(MARK_SIZE, MARK_SIZE))
+		draw_texture_rect(_mark, art, false)
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
