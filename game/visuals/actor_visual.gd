@@ -105,7 +105,8 @@ func _ready() -> void:
 	_barrier_shell.visible = false
 	add_child(_barrier_shell)
 
-func pose(heading: Vector3, speed: float, delta: float, attack: float) -> void:
+func pose(heading: Vector3, speed: float, delta: float, attack: float = -1.0,
+		move: String = "") -> void:
 	if _pose_root == null:
 		return
 	rotation.y = lerp_angle(rotation.y, atan2(heading.x, heading.z), minf(1.0, delta * 21.0))
@@ -118,7 +119,15 @@ func pose(heading: Vector3, speed: float, delta: float, attack: float) -> void:
 	var windup := sin(maxf(attack, 0.0) * PI) if attack < 0.5 else 0.0
 	var follow := 0.0 if attack < 0.5 else cos((attack - 0.5) * PI)
 	var strike := windup if attack < 0.5 else -follow
-	_pose_root.position.y = sin(_idle_time * 3.5) * 0.013 + lift * 0.065
+	# The walk and the generic attack write only some rotation components, so the
+	# performance delta added below must not inherit last frame's leftover on the
+	# ones they leave alone: those four parts start from rest every frame. With no
+	# performance these are the values they were already carrying.
+	_arm_left.rotation = Vector3.ZERO
+	_arm_right.rotation = Vector3.ZERO
+	_body.rotation = Vector3.ZERO
+	_head.rotation = Vector3.ZERO
+	_pose_root.position = Vector3(0.0, sin(_idle_time * 3.5) * 0.013 + lift * 0.065, 0.0)
 	_head.rotation.z = swing * 0.08
 	_leg_left.rotation.x = swing * 0.62
 	_leg_right.rotation.x = -swing * 0.62
@@ -143,9 +152,27 @@ func pose(heading: Vector3, speed: float, delta: float, attack: float) -> void:
 		_arm_right.rotation.z = -strike * 0.37
 		_pose_root.rotation.x += follow * 0.20 - windup * 0.08
 	else:
-		_arm_left.rotation.x *= 0.49
-		_arm_left.rotation.x += strike * 0.82
-		_arm_left.rotation.z = strike * 0.29
+		if move == "":
+			_arm_left.rotation.x *= 0.49
+			_arm_left.rotation.x += strike * 0.82
+			_arm_left.rotation.z = strike * 0.29
+	if move != "":
+		# The authored curves run start -> end as `attack` goes 0 -> 1, so the
+		# progress is direct; `1 - attack` would play every beat backwards. An
+		# idle attack of -1 clamps to 0, where the sample and the weight are zero.
+		var t := clampf(attack, 0.0, 1.0)
+		var w := MovePerformance.weight(t)
+		var offset: Dictionary = MovePerformance.sample(move, t)
+		var arm_left: Vector3 = offset["arm_left"]
+		var arm_right: Vector3 = offset["arm_right"]
+		var torso: Vector3 = offset["body"]
+		var neck: Vector3 = offset["head"]
+		var root_offset: Vector3 = offset["root"]
+		_arm_left.rotation += arm_left * w
+		_arm_right.rotation += arm_right * w
+		_body.rotation += torso * w
+		_head.rotation += neck * w
+		_pose_root.position += root_offset * w
 
 func set_status_tint(color: Color) -> void:
 	for part: MeshInstance3D in _parts.values():

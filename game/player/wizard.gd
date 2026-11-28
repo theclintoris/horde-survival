@@ -32,6 +32,11 @@ var rig: ActorVisual
 ## without it every class renders the wizard.
 var body_model := ActorVisual.Model.WIZARD
 var _cast_time := 0.0
+## The current cast's performance: how long its envelope lasts and which
+## archetype it is playing. A generic cast resets both, so a short swing cannot
+## leave its envelope (or its curve) behind for the next weapon cast.
+var _cast_length := 0.34
+var _cast_move := ""
 var _hurt_time := 0.0
 
 func _ready() -> void:
@@ -69,11 +74,14 @@ func move(direction: Vector2, delta: float) -> void:
 	_cast_time = maxf(0.0, _cast_time - delta)
 	_hurt_time = maxf(0.0, _hurt_time - delta)
 	if rig != null:
-		rig.pose(facing, velocity.length(), delta, 1.0 - _cast_time / 0.34 if _cast_time > 0.0 else -1.0)
+		var attack := 1.0 - _cast_time / _cast_length if _cast_time > 0.0 else -1.0
+		rig.pose(facing, velocity.length(), delta, attack, _cast_move)
 		rig.set_hit_flash(_hurt_time / 0.18)
 
-func cast_at(direction: Vector3) -> void:
-	_cast_time = 0.34
+func cast_at(direction: Vector3, move: String = "") -> void:
+	_cast_move = move
+	_cast_length = MovePerformance.length_for(move) if move != "" else 0.34
+	_cast_time = _cast_length
 	if velocity.length_squared() < 0.02:
 		var flat := Vector3(direction.x, 0.0, direction.z)
 		if not flat.is_zero_approx():
