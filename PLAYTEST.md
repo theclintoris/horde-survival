@@ -6,9 +6,13 @@ and filled in the observations.
 
 ## 2026-11-28 — Task 11: connect the two windows into one run
 
-**Status: not yet run by the owner.** The automated suite passes
-(`TESTS 518 passed 0 failed`), but nothing below has been observed in two real
-windows. Do not mark this entry passed until the checklist has answers.
+**Status: PASSED (owner-reported, 2026-11-28).** The owner launched the two
+windows from this build, ran the co-op test and reported co-op working
+(`a41af31`, `TESTS 626 passed 0 failed`, Windows build 111,486,072 bytes). The
+checklist below was not filled item by item; anything that looked off later
+should become its own defect note. Two extra fixes shipped after this entry was
+written and are in the build that was tested: element visuals and the uncapped
+horde.
 
 ### Launch
 

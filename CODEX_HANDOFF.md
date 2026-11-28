@@ -1,4 +1,4 @@
-# Horde Survival — handoff (a41af31)
+# Horde Survival — handoff (02c4cce)
 
 Present-tense status for anyone picking this up cold. Design history lives in `HANDOFF.md`;
 this file is "where the work is right now and what to do next".
