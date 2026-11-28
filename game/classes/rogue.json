@@ -1,0 +1,12 @@
+[
+	{"id": "twin_daggers", "name": "Twin Daggers", "emitter": "weapon", "base": 8.0, "cooldown": 0.9, "arc_degrees": 100.0, "radius": 2.4, "aspects": ["strength", "speed", "reach", "multicast"]},
+	{"id": "fan_of_knives", "name": "Fan of Knives", "emitter": "projectile", "base": 16.0, "cooldown": 3.0, "radius": 2.4, "aspects": ["strength", "speed", "reach", "multicast"]},
+	{"id": "ricochet", "name": "Ricochet", "emitter": "projectile", "base": 18.0, "cooldown": 2.5, "radius": 2.6, "aspects": ["strength", "speed", "reach", "multicast"]},
+	{"id": "dash", "name": "Dash", "emitter": "mobility", "cooldown": 6.0, "radius": 2.5, "distance": 8.0, "aspects": ["speed", "reach"]},
+	{"id": "shadowstep", "name": "Shadowstep", "emitter": "mobility", "cooldown": 10.0, "radius": 2.5, "distance": 7.0, "aspects": ["speed", "reach"]},
+	{"id": "caltrops", "name": "Caltrops", "emitter": "placed_rune", "base": 7.0, "cooldown": 12.0, "radius": 3.5, "duration": 8.0, "slow": 0.3, "aspects": ["strength", "speed", "reach", "duration", "multicast"]},
+	{"id": "smoke_bomb", "name": "Smoke Bomb", "emitter": "slow_field", "cooldown": 15.0, "radius": 4.5, "duration": 5.0, "slow": 0.35, "aspects": ["speed", "reach", "duration"]},
+	{"id": "cutpurse", "name": "Cutpurse", "emitter": "blessing", "cooldown": 14.0, "duration": 6.0, "speed_bonus": 0.2, "intent": "extra gold", "aspects": ["speed", "duration"]},
+	{"id": "evasion", "name": "Evasion", "emitter": "blessing", "cooldown": 20.0, "duration": 6.0, "dodge_bonus": 0.2, "aspects": ["speed", "duration"]},
+	{"id": "blade_dance", "name": "Blade Dance", "emitter": "nova", "base": 24.0, "cooldown": 7.0, "radius": 4.0, "aspects": ["strength", "speed", "reach", "multicast"]}
+]

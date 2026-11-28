@@ -1,0 +1,12 @@
+[
+	{"id": "death_bolt", "name": "Death Bolt", "emitter": "projectile", "base": 17.0, "cooldown": 1.2, "radius": 2.5, "aspects": ["strength", "speed", "reach", "multicast"]},
+	{"id": "raise_skeleton_warrior", "name": "Raise Skeleton Warrior", "emitter": "summon_persistent", "cooldown": 14.0, "radius": 2.5, "duration": 0.0, "aspects": ["speed", "reach"]},
+	{"id": "raise_skeleton_archer", "name": "Raise Skeleton Archer", "emitter": "summon_persistent", "cooldown": 14.0, "radius": 2.5, "duration": 0.0, "aspects": ["speed", "reach"]},
+	{"id": "reanimate", "name": "Reanimate", "emitter": "summon_persistent", "cooldown": 18.0, "radius": 2.5, "duration": 0.0, "aspects": ["speed", "reach"]},
+	{"id": "risen_husk", "name": "Risen Husk", "emitter": "summon_persistent", "cooldown": 16.0, "radius": 2.5, "duration": 0.0, "aspects": ["speed", "reach"]},
+	{"id": "bone_colossus", "name": "Bone Colossus", "emitter": "summon_persistent", "cooldown": 24.0, "radius": 2.5, "duration": 0.0, "aspects": ["speed", "reach"]},
+	{"id": "siphoning_beam", "name": "Siphoning Beam", "emitter": "line", "base": 28.0, "base_heal": 6.0, "cooldown": 6.0, "radius": 1.2, "aspects": ["strength", "speed", "reach"]},
+	{"id": "decay_field", "name": "Decay Field", "emitter": "placed_rune", "base": 6.0, "cooldown": 13.0, "radius": 3.5, "duration": 8.0, "aspects": ["strength", "speed", "reach", "duration", "multicast"]},
+	{"id": "grasping_hands", "name": "Grasping Hands", "emitter": "slow_field", "cooldown": 14.0, "radius": 4.5, "duration": 4.0, "slow": 0.5, "aspects": ["speed", "reach", "duration"]},
+	{"id": "soul_burst", "name": "Soul Burst", "emitter": "nova", "base_heal": 30.0, "cooldown": 9.0, "radius": 4.0, "instant": true, "intent": "heals own summons", "aspects": ["strength", "speed", "reach", "multicast"]}
+]

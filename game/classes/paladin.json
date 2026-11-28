@@ -1,0 +1,12 @@
+[
+	{"id": "warhammer", "name": "Warhammer", "emitter": "weapon", "base": 12.0, "cooldown": 1.2, "arc_degrees": 110.0, "radius": 2.7, "aspects": ["strength", "speed", "reach", "multicast"]},
+	{"id": "hammerfall", "name": "Hammerfall", "emitter": "delayed_strike", "base": 55.0, "cooldown": 12.0, "radius": 4.0, "delay": 1.2, "stun": 0.6, "aspects": ["strength", "speed", "reach"]},
+	{"id": "charge", "name": "Charge", "emitter": "mobility", "base": 18.0, "cooldown": 9.0, "radius": 3.0, "distance": 8.0, "aspects": ["strength", "speed", "reach"]},
+	{"id": "aegis", "name": "Aegis", "emitter": "barrier", "cooldown": 16.0, "radius": 3.0, "duration": 8.0, "shield": 45.0, "aspects": ["speed", "reach", "shield", "duration"]},
+	{"id": "hand_of_the_fallen", "name": "Hand of the Fallen", "emitter": "nova", "base_heal": 35.0, "cooldown": 9.0, "radius": 3.5, "instant": true, "intent": "a blessing that heals", "aspects": ["strength", "speed", "reach", "multicast"]},
+	{"id": "vow_of_vigour", "name": "Vow of Vigour", "emitter": "barrier", "cooldown": 18.0, "radius": 3.0, "duration": 10.0, "shield": 35.0, "intent": "party max health and armour", "aspects": ["speed", "reach", "shield", "duration"]},
+	{"id": "judgement", "name": "Judgement", "emitter": "nova", "base": 30.0, "cooldown": 8.0, "radius": 5.5, "knockback": 3.0, "aspects": ["strength", "speed", "reach", "multicast"]},
+	{"id": "warding_ground", "name": "Warding Ground", "emitter": "placed_rune", "base": 8.0, "base_heal": 4.0, "cooldown": 14.0, "radius": 3.5, "duration": 8.0, "intent": "ally armour inside, enemies slowed", "aspects": ["strength", "speed", "reach", "duration", "multicast"]},
+	{"id": "unbroken_line", "name": "Unbroken Line", "emitter": "aura", "cooldown": 18.0, "radius": 6.0, "duration": 6.0, "reduction": 0.15, "aspects": ["speed", "reach", "duration", "reduction"]},
+	{"id": "martyrs_vow", "name": "Martyr's Vow", "emitter": "aura", "cooldown": 24.0, "radius": 6.0, "duration": 5.0, "reduction": 0.2, "intent": "shares incoming damage", "aspects": ["speed", "reach", "duration", "reduction"]}
+]

@@ -1,0 +1,12 @@
+[
+	{"id": "arcane_dart", "name": "Arcane Dart", "emitter": "projectile", "base": 18.0, "cooldown": 1.2, "radius": 2.5, "aspects": ["strength", "speed", "reach", "multicast"]},
+	{"id": "discharge", "name": "Discharge", "emitter": "nova", "base": 28.0, "cooldown": 7.0, "radius": 4.5, "aspects": ["strength", "speed", "reach", "multicast"]},
+	{"id": "force_lance", "name": "Force Lance", "emitter": "line", "base": 34.0, "cooldown": 5.0, "radius": 1.2, "aspects": ["strength", "speed", "reach"]},
+	{"id": "cataclysm", "name": "Cataclysm", "emitter": "delayed_strike", "base": 60.0, "cooldown": 14.0, "radius": 4.5, "delay": 1.5, "aspects": ["strength", "speed", "reach"]},
+	{"id": "rift_step", "name": "Rift Step", "emitter": "mobility", "base": 20.0, "cooldown": 9.0, "radius": 3.0, "distance": 8.0, "aspects": ["strength", "speed", "reach"]},
+	{"id": "double_vision", "name": "Double Vision", "emitter": "blessing", "cooldown": 20.0, "duration": 6.0, "cast_speed_bonus": 0.3, "intent": "every cast twice for 6 s", "aspects": ["speed", "duration"]},
+	{"id": "orbiting_orbs", "name": "Orbiting Orbs", "emitter": "orbit", "base": 7.0, "cooldown": 0.0, "radius": 2.4, "duration": 8.0, "aspects": ["strength", "reach", "duration"]},
+	{"id": "charged_ground", "name": "Charged Ground", "emitter": "placed_rune", "base": 9.0, "cooldown": 13.0, "radius": 3.0, "duration": 8.0, "aspects": ["strength", "speed", "reach", "duration", "multicast"]},
+	{"id": "mana_font", "name": "Mana Font", "emitter": "aura", "base_heal": 3.0, "cooldown": 0.0, "radius": 6.0, "duration": 8.0, "intent": "party cast speed", "aspects": ["strength", "reach", "duration", "multicast"]},
+	{"id": "fracture", "name": "Fracture", "emitter": "slow_field", "base": 15.0, "cooldown": 12.0, "radius": 5.0, "duration": 5.0, "slow": 0.35, "aspects": ["strength", "speed", "reach", "duration"]}
+]
