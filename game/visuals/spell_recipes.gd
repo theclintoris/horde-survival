@@ -38,6 +38,10 @@ const CLASS_TINTS := {
 	"necromancer": Color(0.66, 0.38, 0.92),
 }
 
+## A near-white core: the one value that separates a shot from the meadow.
+const CORE := Color(1.0, 1.0, 0.96)
+const SHAFT_LENGTH := 2.3
+
 const IDS := [
 	"arcane_bolt", "arcane_blast", "mana_lance", "gravity_well", "blink",
 	"ward", "sigil", "arcane_orbit", "time_warp", "meteor",
@@ -75,7 +79,7 @@ const ROSTER := {
 	"longbow": {"family": "bow", "arrows": 3, "fan": 26.0},
 	"aimed_shot": {"family": "bow", "arrows": 1, "fan": 0.0},
 	"volley": {"family": "bow", "arrows": 5, "fan": 40.0},
-	"piercing_shot": {"family": "beam"},
+	"piercing_shot": {"family": "pierce"},
 	"rain_of_arrows": {"family": "rain", "arrows": 6},
 	"snare_trap": {"family": "field"},
 	"barbed_net": {"family": "field"},
@@ -526,6 +530,8 @@ static func _by_family(family: String, ctx: Dictionary, row: Dictionary) -> Arra
 			return _slam(ctx)
 		"beam":
 			return _beam(ctx)
+		"pierce":
+			return _pierce(ctx)
 		"field":
 			return _field(ctx)
 		"dash":
@@ -560,6 +566,8 @@ static func _bow(ctx: Dictionary, arrows: int, fan: float) -> Array:
 	# that flies past its target reads as a tracer, not as a shot.
 	var distance := clampf(origin.distance_to(target), 1.4, maxf(reach, 1.4))
 	var count := clampi(arrows, 1, 5)
+	var tint := tint_for(ctx)
+	var edge := CORE.lerp(tint, 0.45)
 	var beats: Array = [
 		{"shape": "orb", "at": "muzzle", "size": 0.16, "grow": 2.4, "life": 0.14},
 		{"shape": "ring", "at": "feet", "size": 0.4, "grow": 3.0, "life": 0.22},
@@ -570,12 +578,22 @@ static func _bow(ctx: Dictionary, arrows: int, fan: float) -> Array:
 			skew = deg_to_rad(lerpf(-fan, fan, float(i) / float(count - 1)))
 		var dir := aim.rotated(Vector3.UP, skew)
 		var point := origin + dir * distance
-		beats.append({"shape": "shard", "at": point, "size": 1.0, "grow": 1.2,
-				"life": 0.32, "delay": 0.03 * float(i)})
-		# the shaft behind the head, thick enough to see at play distance
-		beats.append({"shape": "streak", "at": point - dir * 2.0, "dir": dir,
-				"size": 2.0, "width": 0.30, "life": 0.18,
-				"delay": 0.03 * float(i)})
+		var tail := point - dir * SHAFT_LENGTH
+		beats.append({"shape": "shard", "at": point, "size": 0.95, "grow": 1.0,
+				"life": 0.3, "delay": 0.03 * float(i), "tint": tint})
+		# A hot core reads against grass where the class hue alone does not; the
+		# fletch is the class colour so the arrow still belongs to its owner.
+		beats.append({"shape": "streak", "at": tail, "dir": dir,
+				"size": SHAFT_LENGTH, "width": 0.26, "life": 0.2,
+				"delay": 0.03 * float(i), "tint": edge})
+		beats.append({"shape": "streak", "at": tail,
+				"dir": (-dir).rotated(Vector3.UP, deg_to_rad(26.0)),
+				"size": 0.7, "width": 0.18, "life": 0.14,
+				"delay": 0.03 * float(i), "tint": tint})
+		beats.append({"shape": "streak", "at": tail,
+				"dir": (-dir).rotated(Vector3.UP, deg_to_rad(-26.0)),
+				"size": 0.7, "width": 0.18, "life": 0.14,
+				"delay": 0.03 * float(i), "tint": tint})
 	return beats
 
 ## Arrows falling into a marked patch: the telegraph says where, the shafts say
@@ -645,6 +663,33 @@ static func _beam(ctx: Dictionary) -> Array:
 		beats.append({"shape": "shard", "at": _ring_point(end, 0.9, i, 3), "size": 0.7,
 				"grow": 0.6, "life": 0.3, "delay": 0.04 * float(i)})
 	return beats
+
+## One long arrow that goes through everything in the line: a bright shaft the
+## length of the shot, a head at the far end, fletching at the near one.
+static func _pierce(ctx: Dictionary) -> Array:
+	var aim := _aim(ctx)
+	var origin := _origin(ctx)
+	var target := _target(ctx)
+	var reach := _reach(ctx)
+	var distance := clampf(origin.distance_to(target), 1.6, maxf(reach, 1.6))
+	var tint := tint_for(ctx)
+	var tail := origin + aim * 0.4
+	return [
+		{"shape": "orb", "at": "muzzle", "size": 0.18, "grow": 2.2, "life": 0.12,
+				"tint": CORE},
+		{"shape": "streak", "at": tail, "dir": aim, "size": maxf(distance - 0.4, 1.0),
+				"width": 0.42, "alpha": 0.4, "life": 0.24, "tint": tint},
+		{"shape": "streak", "at": tail, "dir": aim, "size": maxf(distance - 0.4, 1.0),
+				"width": 0.18, "life": 0.24, "tint": CORE},
+		{"shape": "streak", "at": tail, "dir": (-aim).rotated(Vector3.UP, deg_to_rad(24.0)),
+				"size": 0.8, "width": 0.18, "life": 0.16, "tint": tint},
+		{"shape": "streak", "at": tail, "dir": (-aim).rotated(Vector3.UP, deg_to_rad(-24.0)),
+				"size": 0.8, "width": 0.18, "life": 0.16, "tint": tint},
+		{"shape": "shard", "at": target, "size": 0.8, "grow": 1.0, "life": 0.3,
+				"tint": tint},
+		{"shape": "ring", "at": "target", "size": 0.4, "grow": 3.0, "life": 0.24,
+				"delay": 0.04, "tint": tint},
+	]
 
 ## A patch that stays put: runes, nets, auras. It holds for the spell's own
 ## duration so a long zone does not blink out while it is still working.
@@ -795,6 +840,10 @@ static func _falling(ctx: Dictionary) -> Array:
 				"alpha": 0.20, "life": impact},
 		{"shape": "ring", "at": "target", "size": 0.4, "grow": radius / 0.4,
 				"alpha": 0.5, "life": impact},
+		{"shape": "beam", "at": target + Vector3.UP * 14.0, "dir": Vector3.DOWN,
+				"size": 14.0, "width": 0.55, "alpha": 0.16, "life": impact},
+		{"shape": "ring", "at": "target", "size": radius * 0.6, "alpha": 0.7,
+				"life": impact},
 		{"shape": "rock", "at": target + Vector3.UP * 16.0, "size": 1.6, "grow": 0.25,
 				"rise": -16.0, "delay": maxf(0.0, impact - 0.35), "life": 0.35},
 		{"shape": "ring", "at": "target", "size": 0.5, "grow": radius * 1.4 / 0.5,

@@ -91,11 +91,26 @@ the existing "a cast starts at the caster" test still means something.
 - Ranger casts captured at 1920x1080 in the arena: arrows fly along the aim and
   land in front of the player; the 120° arc is gone.
 
+## Second pass
+
+- **Arrows** are three pieces now: a fletched shaft in a near-white core blended
+  45% toward the class hue, two splayed fletching streaks at the tail in the class
+  hue, and an arrowhead at the landing point. The white is what separates the shot
+  from the meadow; the hue is what keeps it owned.
+- **`piercing_shot` has its own family** (`pierce`): a full-length arrow with a
+  bright core, a wider ghost of the class hue around it, fletching, and an impact
+  ring at the far end. It is no longer the shared thin beam.
+- **Delayed strikes telegraph with a light column**: a soft downward beam at the
+  target plus a ring held for the whole delay, so a hammerfall reads before it
+  lands instead of popping in.
+- **Pool budget** rose from 67 to 79 nodes (16 shards, 16 streaks) because a
+  five-arrow volley is now three beats per arrow. `test_spell_fx.gd` pins the new
+  total with the reason.
+
 ## Known rough edges
 
-- Arrowheads read as pale darts rather than feathered arrows at play zoom.
-- A ranger's lime tint is the hardest to separate from the meadow; it is now pale
-  enough to glow, but a dark rim on the FX would be better.
-- Delayed strikes (hammerfall, doom) show little before they land, because the
-  telegraph is a low-alpha disc.
-- `piercing_shot` is drawn as the shared `beam` family: a thin lance, not an arrow.
+- Fletching is a beat too subtle to read at play zoom; the head does the work.
+- A ranger's lime tint is still the hardest to separate from the meadow, which is
+  why the shaft carries a hot core rather than the hue alone.
+- `piercing_shot`'s halo is a wide, low-alpha streak: at extreme range it thins
+  into a hairline.

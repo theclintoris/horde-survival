@@ -27,7 +27,8 @@ func test_every_pool_is_sized_as_designed() -> void:
 	var total := 0
 	for shape in SpellFx.POOLS.keys():
 		total += int(SpellFx.POOLS[shape])
-	assert_eq(total, 67, "the whole node budget")
+	# 16 shards and 16 streaks: a five-arrow volley is three beats per arrow.
+	assert_eq(total, 79, "the whole node budget")
 	assert_eq(SpellFx.MAX_EFFECTS, 12, "and the effect budget")
 
 func test_the_thirteenth_effect_is_refused() -> void:
