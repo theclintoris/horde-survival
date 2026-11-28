@@ -322,6 +322,11 @@ func _apply_gems(rows: Array) -> void:
 ## step that placement takes is also what poses the body, so a host body walks,
 ## turns and plays out a replay on the guest's own frames.
 func interpolate(delta: float) -> void:
+	# A paused run holds the replicated bodies too: the host owns the pause, and a
+	# guest watching a card must not see a host halo or performance spend itself on
+	# frames where the local bodies and the spell effects are frozen.
+	if paused or (main != null and main.clock != null and main.clock.paused):
+		delta = 0.0
 	if delta > 0.0:
 		for id in _missing_for.keys():
 			_missing_for[id] = float(_missing_for[id]) + delta

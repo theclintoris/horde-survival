@@ -10,8 +10,13 @@ func test_a_replicated_body_walks_and_turns() -> void:
 	assert_true(body != null and body.rig != null, "the host's body is replicated")
 	var start := body.position
 	main.guest.posers["p1"] = {"to": start + Vector3.RIGHT * 3.0, "at": 0.0}
-	_run(main, 40)
-	assert_true(body.position.distance_to(start) > 2.0, "the body walks to its target")
+	# Sixty hertz frames keep the approach weight under one, so this pins the
+	# interpolation rate: a snap would already be three metres after ten frames.
+	_run(main, 10, 1.0 / 60.0)
+	var early := body.position.distance_to(start)
+	assert_true(early > 0.3 and early < 2.75, "the approach is gradual, not a snap")
+	_run(main, 230, 1.0 / 60.0)
+	assert_true(body.position.distance_to(start) > 2.99, "and the body finishes the walk")
 	assert_true(body.facing.dot(Vector3.RIGHT) > 0.9, "and it turns to face the way it went")
 	main.free()
 
@@ -53,9 +58,9 @@ func _stage_host_body(main: Main) -> Wizard:
 	return member.wizard if member != null else null
 
 ## One guest frame: the local body walks and every replicated body is posed.
-func _run(main: Main, count: int) -> void:
+func _run(main: Main, count: int, delta := 0.1) -> void:
 	for i in count:
-		main.tick(0.1)
+		main.tick(delta)
 
 func _clear(path: String) -> void:
 	if FileAccess.file_exists(path):

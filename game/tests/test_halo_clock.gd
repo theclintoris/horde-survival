@@ -63,6 +63,44 @@ func test_a_hosts_halo_on_the_guests_view_fades() -> void:
 	assert_true(not body.rig.halo_visible(), "and the guest's own frames take it away")
 	main.free()
 
+## The wire carries the halo's seconds: `on_cast` hands the row's duration to the
+## replay, and the body's own clock spends it. This is the reviewer's throwaway
+## probe, kept so the whole path stays covered.
+func test_a_wire_cast_halo_fades_on_its_row_duration() -> void:
+	var main := _guest()
+	var body := _stage_host_body(main)
+	main.guest.reset_casts()
+	var row := CoopProtocol.cast_message(1, 1, "zeal", Vector3.ZERO,
+			Vector3(0.0, 0.0, -5.0), Vector3(0.0, 0.0, -5.0), 2.0, 9.0, 2.0, 0.0, "", 1.0)
+	main.guest.on_cast(main, row)
+	assert_true(body.rig.halo_visible(), "the wire cast lights the host's body")
+	_run(main, 10)
+	assert_true(body.rig.halo_visible(), "one second of a two second halo is not the end")
+	_run(main, 15)
+	assert_true(not body.rig.halo_visible(), "and the row's duration takes it away")
+	main.free()
+
+## A paused run holds the replicated bodies too. The host owns the pause, and a
+## guest watching a card must not see the host's halo spend itself on frames where
+## the local bodies and the spell effects are frozen.
+func test_a_paused_run_holds_the_halo_clock() -> void:
+	var main := _guest()
+	var body := _stage_host_body(main)
+	var member := main.party.member(1)
+	main._replay_cast(member, "zeal", Vector3.ZERO, Vector3(0.0, 0.0, -5.0),
+			Vector3(0.0, 0.0, -5.0), 2.0, 9.0, 6.0, 0.0, "")
+	assert_true(body.rig.halo_visible(), "the replay lights the host's body")
+	# What the host's paused state row sets on this side.
+	main.guest.paused = true
+	_run(main, 61)
+	assert_true(body.rig.halo_visible(), "paused frames do not spend the halo")
+	# Unpausing is the next state row plus the frame that mirrors it onto `clock`.
+	main.guest.paused = false
+	main.clock.paused = false
+	_run(main, 61)
+	assert_true(not body.rig.halo_visible(), "and the run picks the clock back up")
+	main.free()
+
 func test_a_dropped_replay_does_not_eat_its_seq() -> void:
 	var main := _host()
 	var guest := CoopGuest.new()
