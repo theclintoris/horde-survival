@@ -59,10 +59,12 @@ func _ensure_bar() -> SpellBar:
 	spell_bar.anchor_right = 0.5
 	spell_bar.anchor_top = 1.0
 	spell_bar.anchor_bottom = 1.0
-	spell_bar.offset_left = -300.0
-	spell_bar.offset_right = 300.0
-	spell_bar.offset_top = -124.0
-	spell_bar.offset_bottom = -96.0
+	spell_bar.offset_left = -320.0
+	spell_bar.offset_right = 320.0
+	# Tall enough for the 76 px icons; the bar reads as art now, not a caption
+	# strip, so it sits 60 px clear of the bottom edge.
+	spell_bar.offset_top = -136.0
+	spell_bar.offset_bottom = -60.0
 	spell_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(spell_bar)
 	return spell_bar

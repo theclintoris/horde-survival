@@ -97,3 +97,27 @@ already its own formatting and must not be duplicated.
 - `game/tests/test_spell_help.gd` still green: the `?` box is untouched.
 - Full suite green, plus screenshots at 1920×1080 of the level-up screen at rest
   and under a hover, and the HUD bar at rest and hovered.
+
+## What was built (and where it differs)
+
+- **Bar:** game/ui/spell_bar.gd now holds SpellSlot children. slot_text()
+  is gone; the API is slot_count(), slot_id(), slot_icon(), slot_level(),
+  slot_imbue() and slot_fraction(). The bar no longer prints anything, and
+  hud.gd moved it up from -136/-60 (bottom offsets) to clear the 80 px discs.
+- **Slot:** game/ui/spell_slot.gd draws the disc, the imbue ring, the icon
+  (dimmed to 55% while cooling) and the cooldown arc in _draw(). Its tip is a
+  real child, so the words are laid out by the same SpellHelp.row_for() that
+  the "?" box uses — one renderer, two entry points.
+- **Cards:** game/ui/card_view.tscn is 176x196 with a 92 px icon, a 10 px
+  rarity dot and a 2 px rarity border. Name / rarity / detail and a scrim are
+  revealed together on hover or focus; the scrim is inset by 2 px so it never
+  swallows the border that carries the rarity.
+- **Rarity palette** lives in CardView.COLOURS: Common grey-teal, Uncommon
+  green, Rare blue, Legendary violet, Mythic amber. 
+arity.gd still owns the
+  weights; colour is a view concern.
+- **Deviations from the sketch:** cards are 176x196 (not 176x176 — the detail
+  line needed a third row), the icon is 92 px, and CardView keeps pressed
+  rather than the old click-through, so card_screen.gd connects pressed.
+- **Capture:** game/tests/capture_icon_hud.gd shoots all four states over a
+  live arena run at 1920x1080.
