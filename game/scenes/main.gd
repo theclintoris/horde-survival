@@ -337,6 +337,11 @@ func _on_coop_message(peer_id: int, bytes: PackedByteArray) -> void:
 			# The host owns every build; a guest only ever receives its own.
 			if remote and guest != null:
 				guest.on_build(self, msg)
+		CoopProtocol.KIND_CAST:
+			# A cast is the host's picture of its own play, drawn on this machine
+			# and resolved nowhere. Only a guest replays it.
+			if remote and guest != null:
+				guest.on_cast(self, msg)
 		CoopProtocol.KIND_STATE:
 			# The host's next unpaused frame is the resume signal for a pause the
 			# guest opened from an offers message.
@@ -499,6 +504,10 @@ func start_run(hero_id: String = "wizard") -> void:
 	kill_times.clear()
 	_finished = false
 	cast_seq = 0
+	# The guest's dedup counter belongs to one run. A reused Main must not drop
+	# the new run's first casts because they are lower than the last run's.
+	if guest != null:
+		guest.reset_casts()
 	_pending_drafts = 0
 	_pick_time_left = 0.0
 	_input_accum = 0.0
@@ -1128,41 +1137,88 @@ func _play_cast(member: PartyMember, who: Ability, row: Dictionary, origin: Vect
 		facing = caster.facing
 	if facing.is_zero_approx():
 		facing = Vector3.FORWARD
-	caster.cast_at(facing, id)
+	var ctx := {
+		"origin": origin,
+		"aim": facing,
+		"target": aim,
+		"radius": who.cast_area(),
+		"reach": who.cast_range(),
+		"duration": who.effect_duration(),
+		"delay": who.definition.delay,
+		"element": _imbue_of(member),
+		"base_tint": SpellRecipes.CLASS_TINTS.get(member.class_id,
+				SpellRecipes.CLASS_TINTS["wizard"]),
+	}
+	# Match the blessing arm's clock: the row's duration unless this ability is
+	# the spell the row names, in which case its grown duration is the truth.
+	var halo_seconds := -1.0
+	if HALO_TINTS.has(id):
+		halo_seconds = float(row.get("duration", 0.0))
+		if who.definition.id == id:
+			halo_seconds = who.effect_duration()
+	_play_recipe(id, caster, ctx, halo_seconds)
+	# The echo belongs to the play, not to the halo: a spell with no halo still
+	# has to reach the guests, and a recipe the visuals could not stage has
+	# nothing to replay.
 	if is_instance_valid(spell_fx):
-		var ctx := {
-			"origin": origin,
-			"aim": facing,
-			"target": aim,
-			"radius": who.cast_area(),
-			"reach": who.cast_range(),
-			"duration": who.effect_duration(),
-			"delay": who.definition.delay,
-			"element": _imbue_of(member),
-			"base_tint": SpellRecipes.CLASS_TINTS.get(member.class_id,
-					SpellRecipes.CLASS_TINTS["wizard"]),
-		}
+		_echo_cast(member, id, ctx)
+
+## Stages one spell on a body: the caster's performance, one `SpellFx` recipe
+## scaled by `ctx`, and the halo a body blessing leaves behind. `halo_seconds` is
+## how long the timed halo lasts, or -1.0 for none; the caller owns the number
+## because only it knows the row and the ability the cast came from.
+##
+## The guest's replay goes through this same seam and nothing else, so both
+## machines draw a cast identically while only the host resolves it.
+func _play_recipe(id: String, caster: Wizard, ctx: Dictionary, halo_seconds := -1.0) -> void:
+	if caster == null:
+		return
+	caster.cast_at(ctx["aim"], id)
+	if is_instance_valid(spell_fx):
 		spell_fx.set_context(ctx)
 		spell_fx.play(SpellRecipes.build(id, ctx) if SpellRecipes.has(id)
 				else SpellRecipes.build_weapon(ctx), SpellRecipes.tint_for(ctx))
-		# The echo belongs to the play, not to the halo tail below: a spell with
-		# no halo returns before that tail, and it is still a cast to replay.
-		_echo_cast(member, id, ctx)
 	if not HALO_TINTS.has(id):
 		return
 	var tint: Color = HALO_TINTS[id]
 	if caster.rig != null:
 		caster.rig.set_halo(tint)
-	if caster != player:
+	if caster != player or halo_seconds < 0.0:
 		# The blessing state is host-global today, so only the local body can own
 		# a timed halo; per-member halos arrive with per-member blessings.
 		return
-	# Match the blessing arm's clock: the row's duration unless this ability is
-	# the spell the row names, in which case its grown duration is the truth.
-	var duration := float(row.get("duration", 0.0))
-	if who.definition.id == id:
-		duration = who.effect_duration()
-	halo_time = duration
+	halo_time = halo_seconds
+
+## Draws a cast that happened on the other machine. The host already resolved
+## the damage, the cooldown and the blessing, so nothing here touches the run:
+## this is the picture and only the picture. An unknown id is dropped rather
+## than approximated, because a weapon fallback would draw a swing the host
+## never made.
+func _replay_cast(member: PartyMember, id: String, origin: Vector3, aim: Vector3,
+		target: Vector3, radius: float, reach: float, duration: float, delay: float,
+		element: String) -> void:
+	if _finished or member == null:
+		return
+	var caster := _body_of(member)
+	if caster == null:
+		return
+	if not is_instance_valid(spell_fx):
+		return
+	if not SpellRecipes.has(id):
+		return
+	var ctx := {
+		"origin": origin,
+		"aim": aim,
+		"target": target,
+		"radius": radius,
+		"reach": reach,
+		"duration": duration,
+		"delay": delay,
+		"element": element,
+		"base_tint": SpellRecipes.CLASS_TINTS.get(member.class_id,
+				SpellRecipes.CLASS_TINTS["wizard"]),
+	}
+	_play_recipe(id, caster, ctx)
 
 ## Tells the guests what this machine just staged, once per played cast. The
 ## message is a picture, not a result: the guest replays the recipe and never

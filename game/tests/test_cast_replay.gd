@@ -1,0 +1,138 @@
+extends TestCase
+
+## The guest's half of the co-op cast echo: a received `cast` row replays the
+## host's picture and resolves nothing. Health, cooldowns, the build, runes and
+## spell zones are all the host's business, so a replay must leave every one of
+## them exactly where the last state put it.
+##
+## The last test is the whole wire in one process: a host `_play_cast`, encoded,
+## decoded, routed by `_on_coop_message`, deduplicated, replayed. The unit tests
+## can each pass while a seam between them is wrong; this one cannot.
+
+class _Wire extends Transport:
+	var target: Main = null
+
+	func send(_peer_id: int, bytes: PackedByteArray) -> void:
+		if target != null:
+			target._on_coop_message(1, bytes)
+
+
+## A guest is a normal run that renders the host's state. `remote` is set after
+## `start_run` on purpose: the local body then keeps member id 1, which is the
+## body a cast row names here.
+func _guest_main() -> Main:
+	var main := Main.new()
+	main.profile_path = "user://test_meta_cast_replay.json"
+	_clear(main.profile_path)
+	Engine.get_main_loop().root.add_child(main)
+	main.start_run("wizard")
+	main.remote = true
+	main.guest = CoopGuest.new()
+	return main
+
+
+func _clear(path: String) -> void:
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+## A wire cast as the host's `_echo_cast` would build it. -Z is straight ahead.
+func _row(seq: int, ability := "arcane_bolt", member := 1) -> Dictionary:
+	return CoopProtocol.cast_message(seq, member, ability, Vector3.ZERO,
+			Vector3(0.0, 0.0, -5.0), Vector3(0.0, 0.0, -5.0), 2.0, 9.0, 0.5, 0.0, "",
+			0.0)
+
+
+func test_a_received_cast_replays_on_the_guest() -> void:
+	var main := _guest_main()
+	main.guest.on_cast(main, _row(1))
+	assert_true(main.spell_fx.active_effects() > 0, "the guest draws the host's cast")
+	assert_true(main.player._cast_time > 0.0, "and the body performs it")
+	main.free()
+
+
+func test_a_replay_leaves_the_run_alone() -> void:
+	var main := _guest_main()
+	var health := main.player.health
+	var cooldown: float = main.abilities[0]._cooldown
+	var rows := main.build.ability_rows().size()
+	# Zeal is the one row that would change blessing state, cooldowns and the
+	# halo clock if the replay resolved it like a host cast does.
+	main.guest.on_cast(main, _row(1, "zeal"))
+	assert_eq(main.player.health, health, "no health was spent or healed")
+	assert_eq(main.abilities[0]._cooldown, cooldown, "no cooldown started")
+	assert_eq(main.build.ability_rows().size(), rows, "the build did not change")
+	assert_true(main.runes.is_empty(), "no rune was placed")
+	assert_eq(main.spell_zones.count(), 0, "no zone was opened")
+	main.free()
+
+
+func test_a_duplicate_seq_replays_once() -> void:
+	var main := _guest_main()
+	main.guest.on_cast(main, _row(4))
+	var once := main.spell_fx.active_effects()
+	assert_true(once > 0, "the first cast draws")
+	main.guest.on_cast(main, _row(4))
+	assert_eq(main.spell_fx.active_effects(), once, "the same seq replays nothing")
+	main.guest.on_cast(main, _row(3))
+	assert_eq(main.spell_fx.active_effects(), once, "an older seq replays nothing")
+	main.guest.on_cast(main, _row(5))
+	assert_true(main.spell_fx.active_effects() > once, "a newer seq replays")
+	main.free()
+
+
+func test_a_replayed_blink_does_not_move_the_local_body() -> void:
+	var main := _guest_main()
+	var at := main.player.position
+	var msg := _row(1, "blink")
+	msg["reach"] = 8.0
+	main.guest.on_cast(main, msg)
+	assert_true(main.spell_fx.active_effects() > 0, "the blink draws")
+	assert_eq(main.player.position, at, "the guest's body stays where the state put it")
+	main.free()
+
+
+func test_malformed_casts_draw_nothing() -> void:
+	var main := _guest_main()
+	main.guest.on_cast(main, _row(1, "not_a_spell"))
+	assert_eq(main.spell_fx.active_effects(), 0, "an unknown ability is dropped")
+	main.guest.on_cast(main, _row(2, "arcane_bolt", 99))
+	assert_eq(main.spell_fx.active_effects(), 0, "an unknown member is dropped")
+	var nan_msg := _row(3)
+	nan_msg["radius"] = NAN
+	main.guest.on_cast(main, nan_msg)
+	assert_eq(main.spell_fx.active_effects(), 0, "a non-finite number is dropped")
+	main.free()
+
+
+## The whole wire in one process: host play, encode, decode, route, replay.
+func test_a_host_cast_reaches_the_guest_through_the_wire() -> void:
+	var host := Main.new()
+	host.profile_path = "user://test_meta_cast_wire_host.json"
+	_clear(host.profile_path)
+	host.start_run("wizard")
+	var guest := Main.new()
+	guest.profile_path = "user://test_meta_cast_wire_guest.json"
+	_clear(guest.profile_path)
+	guest.start_run("wizard")
+	guest.remote = true
+	guest.guest = CoopGuest.new()
+	var wire := _Wire.new()
+	wire.target = guest
+	host.coop_host = CoopHost.new()
+	host.coop_host.attach(wire)
+	var health := guest.player.health
+	var cooldown: float = guest.abilities[0]._cooldown
+	var rows := guest.party.member(1).build.ability_rows().size()
+	host._play_cast(host.party.member(1), host.abilities[0], host.kit_row,
+			Vector3.ZERO, Vector3(0.0, 0.0, -5.0), Vector3(0.0, 0.0, -5.0))
+	assert_true(guest.spell_fx.active_effects() > 0,
+			"the guest replays the cast that crossed the wire")
+	assert_eq(guest.player.health, health, "no health crossed with it")
+	assert_eq(guest.abilities[0]._cooldown, cooldown, "no cooldown crossed with it")
+	assert_eq(guest.party.member(1).build.ability_rows().size(), rows,
+			"no build change crossed with it")
+	_clear(host.profile_path)
+	_clear(guest.profile_path)
+	host.free()
+	guest.free()

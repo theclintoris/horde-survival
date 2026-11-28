@@ -42,6 +42,9 @@ var _actor_root: Node3D = null
 ## The guest's own input sequence, so the host can tell a late datagram from a
 ## fresh one even though the slice does not yet reorder them.
 var _seq := 0
+## The highest cast seq this guest has drawn. Host casts only ever grow, so a
+## repeated or late datagram draws nothing. -1 means the run has drawn none.
+var last_cast_seq := -1
 
 func attach(main_node: Main, t: Transport) -> void:
 	main = main_node
@@ -418,6 +421,37 @@ func on_build(main_node: Main, message: Dictionary) -> bool:
 	if not (rows is Array) or (rows as Array).is_empty():
 		return false
 	return main_node._load_member_build(int(player), rows as Array)
+
+## Forgets the last drawn cast seq. `start_run` calls this so a reused Main does
+## not drop a new run's first casts because they number lower than the old run's.
+func reset_casts() -> void:
+	last_cast_seq = -1
+
+## Draws one host cast on this machine. `CoopProtocol.cast_row` is the only
+## validation seam: it names the seq, the member, the ability and the numbers,
+## and anything it refuses never reaches the run. The replay is visual only, so
+## the caller is `Main._replay_cast` and nothing else.
+func on_cast(main_node: Main, message: Dictionary) -> void:
+	if main_node == null or main_node.party == null:
+		return
+	var row := CoopProtocol.cast_row(message)
+	if row.is_empty():
+		return
+	var seq := int(row["seq"])
+	# A host's cast seq only grows within a run, so the same or an older seq is
+	# a duplicate the guest has already drawn.
+	if seq <= last_cast_seq:
+		return
+	var member: PartyMember = main_node.party.member(int(row["member"]))
+	if member == null:
+		return
+	last_cast_seq = seq
+	var origin: Vector3 = row["origin"]
+	var aim: Vector3 = row["aim"]
+	var target: Vector3 = row["target"]
+	main_node._replay_cast(member, str(row["ability"]), origin, aim, target,
+			float(row["radius"]), float(row["reach"]), float(row["duration"]),
+			float(row["delay"]), str(row["element"]))
 
 func _my_id() -> int:
 	if local_id > 0:
