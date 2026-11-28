@@ -42,7 +42,10 @@ this file is "where the work is right now and what to do next".
 ## Run it
 - Godot **4.7.2** standard build at `D:\GameDev\bin\godot.cmd`.
 - Suite: `D:\GameDev\bin\godot.cmd --headless --path game --script res://tests/run_all.gd`
-  → **`TESTS 627 passed 0 failed`**. Three log lines is normal.
+  → **`TESTS 627 passed 0 failed`**, and the process exits 0 with no leak warnings. Three
+  log lines is normal. Nodes a test builds by hand go through `TestCase.track(...)` so the
+  runner can free them (`game/tests/test_case.gd` `cleanup`), and the audio director skips
+  playback under the headless Dummy driver, which never releases a started stream.
 - Boot probe: `... --script res://tests/boot_check.gd` → `BOOT OK title=... solo=true coop=true
   options=true quit=true` then `BOOT OK run hero_select=true player=true ability=true
   spawner=true hud=true gems=true`.
@@ -54,7 +57,7 @@ this file is "where the work is right now and what to do next".
   or Windows holds a file lock).
 
 ## Where the work is
-Branch **`main`**, HEAD **`f9d8f23`**. It contains a playable
+Branch **`main`**, HEAD **`f34c004`**. It contains a playable
 single-player run: choose Wizard or Cleric on the title screen, fight a horde in a looping
 meadow, collect XP gems, draft cards, hunt scrolls, meet minibosses at 5:00 and 10:00 and the
 boss at 15:00, bank gold, and (path exists) buy meta upgrades.
