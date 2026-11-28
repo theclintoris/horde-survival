@@ -32,7 +32,8 @@ func test_the_spell_bar_prints_the_derived_level() -> void:
 	var main := _run("cleric")
 	main.build.add_ranks("mace", Aspects.SPEED, 2)
 	main._sync_member(main.party.members[0])
-	assert_eq(main.hud.spell_bar.slot_text(0), "Mace 3", "level one plus two ranks")
+	assert_eq(main.hud.spell_bar.slot_id(0), "mace", "the weapon slot")
+	assert_eq(main.hud.spell_bar.slot_level(0), 3, "level one plus two ranks")
 	main.free()
 
 func test_a_level_up_draws_four_cards() -> void:
@@ -53,7 +54,7 @@ func test_an_aspect_card_applied_mid_run_moves_the_level() -> void:
 func test_a_landed_card_refreshes_the_bar() -> void:
 	var main := _run("cleric")
 	main._apply_card_for(main.party.members[0], {"kind": "aspect", "ability_id": "mace", "aspect": Aspects.SPEED, "ranks": 1})
-	assert_eq(main.hud.spell_bar.slot_text(0), "Mace 2", "the bar follows the card")
+	assert_eq(main.hud.spell_bar.slot_level(0), 2, "the bar follows the card")
 	main.free()
 
 ## A run, not a hand-built Ability: three Strength ranks on Mend must lift the

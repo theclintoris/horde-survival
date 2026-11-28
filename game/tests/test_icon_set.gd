@@ -1,26 +1,20 @@
 extends TestCase
 
-const CLASS_FILES: Array[String] = ["res://classes/wizard.json", "res://classes/cleric.json"]
 const ICON_DIRS := ["abilities", "upgrades"]
+const ROSTER_SIZE := 99
 
 
+## Every class row in classes.json, so a new class cannot ship without icons.
 func _class_rows() -> Array:
 	var rows: Array = []
-	for path in CLASS_FILES:
-		var file := FileAccess.open(path, FileAccess.READ)
-		assert_true(file != null, "open " + path)
-		if file == null:
-			continue
-		var parsed: Variant = JSON.parse_string(file.get_as_text())
-		assert_true(parsed is Array, "array " + path)
-		if parsed is Array:
-			rows.append_array(parsed)
+	for class_id: String in ClassRegistry.load_all("res://classes/classes.json").keys():
+		rows.append_array(ClassKit.rows_for(class_id))
 	return rows
 
 
 func test_every_class_ability_has_an_icon() -> void:
 	var rows := _class_rows()
-	assert_eq(rows.size(), 19, "ability rows")
+	assert_eq(rows.size(), ROSTER_SIZE, "ability rows")
 	for row in rows:
 		var id := str(row.get("id", ""))
 		assert_true(IconSet.ability_icon(id) != null, "icon for " + id)
@@ -43,6 +37,7 @@ func test_every_imbue_element_has_an_icon() -> void:
 
 func test_card_icon_routes_each_kind() -> void:
 	assert_eq(IconSet.card_icon({"kind": "stat", "stat": "Cast Speed"}), IconSet.stat_icon("Cast Speed"))
+	assert_eq(IconSet.card_icon({"kind": "aspect", "ability_id": "meteor", "aspect": "reach"}), IconSet.ability_icon("meteor"))
 	assert_eq(IconSet.card_icon({"kind": "aspect", "aspect": "reach"}), IconSet.aspect_icon("reach"))
 	assert_eq(IconSet.card_icon({"kind": "learn", "ability_id": "meteor"}), IconSet.ability_icon("meteor"))
 	assert_eq(IconSet.card_icon({"kind": "replace", "ability_id": "ward"}), IconSet.ability_icon("ward"))
@@ -74,5 +69,5 @@ func test_every_shipped_icon_imports() -> void:
 			counts[folder] = int(counts[folder]) + 1
 			var path: String = dir + "/" + file.trim_suffix(".import")
 			assert_true(ResourceLoader.exists(path), "imported " + path)
-	assert_eq(counts["abilities"], 19, "ability pngs")
+	assert_eq(counts["abilities"], ROSTER_SIZE, "ability pngs")
 	assert_eq(counts["upgrades"], 21, "upgrade pngs")

@@ -5,6 +5,7 @@ const HUD_SCENE := preload("res://ui/hud.tscn")
 func _ability(display_name: String, level: int, emitter := "weapon") -> Ability:
 	var def := AbilityDef.new()
 	def.display_name = display_name
+	def.id = IconSet.slug(display_name)
 	def.emitter = emitter
 	def.cadence = 1.2
 	var ability: Ability = track(Ability.new())
@@ -26,7 +27,9 @@ func test_the_pushed_abilities_reach_the_bar() -> void:
 	var mace := _ability("Mace", 2)
 	hud.set_abilities([mace], "Fire")
 	assert_eq(hud.spell_bar.slot_count(), 1, "one slot")
-	assert_eq(hud.spell_bar.slot_text(0), "Mace 2 · Fire", "the caption follows the push")
+	assert_eq(hud.spell_bar.slot_id(0), "mace", "the art follows the push")
+	assert_eq(hud.spell_bar.slot_level(0), 2, "and its level")
+	assert_eq(hud.spell_bar.slot_imbue(0), "Fire", "and the weapon element")
 	mace.free()
 	hud.free()
 
@@ -57,9 +60,10 @@ func test_a_real_run_pushes_its_build_to_the_bar() -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(main.profile_path))
 	main.start_run("cleric")
 	assert_eq(main.hud.spell_bar.slot_count(), 1, "the mace slot")
-	assert_eq(main.hud.spell_bar.slot_text(0), "Mace 1", "named and levelled")
+	assert_eq(main.hud.spell_bar.slot_id(0), "mace", "the weapon is drawn")
+	assert_eq(main.hud.spell_bar.slot_level(0), 1, "at level one")
 	main.build.add_ability("mend")
 	main._sync_abilities()
 	assert_eq(main.hud.spell_bar.slot_count(), 2, "a drafted spell joins the bar")
-	assert_eq(main.hud.spell_bar.slot_text(1), "Mend 1", "in slot order")
+	assert_eq(main.hud.spell_bar.slot_id(1), "mend", "in slot order")
 	main.free()

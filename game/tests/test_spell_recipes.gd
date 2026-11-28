@@ -1,10 +1,13 @@
 extends TestCase
 
+func _all_class_ids() -> Array:
+	return ClassRegistry.load_all("res://classes/classes.json").keys()
+
 func _class_of(id: String) -> String:
-	for class_id in ["wizard", "cleric"]:
-		for row in ClassKit.rows_for(class_id):
+	for class_id in _all_class_ids():
+		for row in ClassKit.rows_for(str(class_id)):
 			if str(row["id"]) == id:
-				return class_id
+				return str(class_id)
 	return "wizard"
 
 func _ctx(id: String, overrides := {}) -> Dictionary:
@@ -26,9 +29,29 @@ func _ctx(id: String, overrides := {}) -> Dictionary:
 	return ctx
 
 func test_every_planned_spell_has_a_recipe() -> void:
-	for class_id in ["wizard", "cleric"]:
-		for row in ClassKit.rows_for(class_id):
+	for class_id in _all_class_ids():
+		for row in ClassKit.rows_for(str(class_id)):
 			assert_true(SpellRecipes.has(str(row["id"])), "%s has a recipe" % row["id"])
+
+func test_every_shipped_spell_has_its_own_recipe() -> void:
+	# The ranger bug in one line: a spell with no recipe fell through to
+	# build_weapon(), which swings a generic 120-degree arc at the caster.
+	var generic := str(SpellRecipes.build_weapon(_ctx("longbow")))
+	for class_id in _all_class_ids():
+		for row in ClassKit.rows_for(str(class_id)):
+			var id := str(row["id"])
+			var beats := SpellRecipes.build(id, _ctx(id))
+			assert_true(beats.size() > 0, "%s builds something" % id)
+			assert_true(str(beats) != generic, "%s is not the generic slash" % id)
+
+func test_every_class_has_its_own_tint() -> void:
+	var tints := {}
+	for class_id in _all_class_ids():
+		var id := str(class_id)
+		assert_true(SpellRecipes.CLASS_TINTS.has(id), "%s has a tint" % id)
+		var tint: Color = SpellRecipes.CLASS_TINTS.get(id, Color.BLACK)
+		assert_eq(tints.has(tint), false, "%s does not share a colour" % id)
+		tints[tint] = id
 
 func test_every_recipe_is_more_than_one_beat() -> void:
 	for id in SpellRecipes.ids():
@@ -79,6 +102,32 @@ func test_the_meteor_waits_for_its_delay() -> void:
 			assert_true(float(beat["delay"]) >= 0.7, "the rock falls late, not on cast")
 			return
 	assert_true(false, "the meteor has a falling rock")
+
+func test_a_bow_fires_an_arrow_per_shot() -> void:
+	var arrows := 0
+	for beat in SpellRecipes.build("volley", _ctx("volley")):
+		if str(beat["shape"]) == "shard":
+			arrows += 1
+	assert_true(arrows >= 5, "volley sends five arrows, not one flash")
+
+func test_rain_of_arrows_marks_the_ground_first() -> void:
+	var marked := false
+	var falls := 0
+	for beat in SpellRecipes.build("rain_of_arrows", _ctx("rain_of_arrows")):
+		if str(beat["shape"]) == "shard" and float(beat.get("rise", 0.0)) < 0.0:
+			falls += 1
+		if str(beat["at"]) == "target" and str(beat["shape"]) == "disc" \
+				and float(beat["life"]) >= 0.8:
+			marked = true
+	assert_true(marked, "the patch is telegraphed before the shafts land")
+	assert_true(falls >= 3, "shafts actually fall")
+
+func test_a_rune_stays_for_its_duration() -> void:
+	var hold := 0.0
+	for beat in SpellRecipes.build("snare_trap", _ctx("snare_trap")):
+		if str(beat["at"]) == "target" and str(beat["shape"]) in ["disc", "ring"]:
+			hold = maxf(hold, float(beat["life"]))
+	assert_almost_eq(hold, 8.0, 0.4, "the trap lasts the eight seconds the data says")
 
 func test_a_weapon_without_a_row_gets_a_generic_slash() -> void:
 	var ctx := {"origin": Vector3.ZERO, "aim": Vector3.FORWARD, "radius": 2.6,

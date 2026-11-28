@@ -35,13 +35,16 @@ static func element_icon(element: String) -> Texture2D:
 
 
 ## The icon for a level-up card dictionary, or null for a card that names art
-## we do not ship. Learn and replace cards show the arriving spell.
+## we do not ship. Learn and replace cards show the arriving spell. An aspect
+## card shows the spell it upgrades and carries its own aspect badge on top —
+## a feather alone would not say which spell got faster.
 static func card_icon(card: Dictionary) -> Texture2D:
 	match str(card.get("kind", "")):
 		"stat":
 			return stat_icon(str(card.get("stat", "")))
 		"aspect":
-			return aspect_icon(str(card.get("aspect", "")))
+			var spell := ability_icon(str(card.get("ability_id", "")))
+			return spell if spell != null else aspect_icon(str(card.get("aspect", "")))
 		"imbue":
 			return element_icon(str(card.get("element", "")))
 	return ability_icon(str(card.get("ability_id", "")))
@@ -51,6 +54,12 @@ static func card_icon(card: Dictionary) -> Texture2D:
 static func slug(text: String) -> String:
 	return text.strip_edges().to_lower().replace(" ", "_").replace("-", "_")
 
+
+## Drops every cached texture. Only the test runner needs this: a static cache
+## is still holding art when Godot tears the process down, and a headless run
+## then reports those textures as leaked and fails its own verdict.
+static func forget() -> void:
+	_cache.clear()
 
 static func _texture(dir: String, id: String) -> Texture2D:
 	if id.is_empty():

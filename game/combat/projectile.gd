@@ -41,11 +41,11 @@ func launch(origin: Vector3, target: Vector3, hit_damage: float, launch_speed: f
 		trail.rotation.y = atan2(direction.x, direction.z)
 	travelling = true
 
-static func color_for(element: String) -> Color:
-	return ELEMENT_COLORS.get(element, DEFAULT_COLOR)
+static func color_for(element: String, fallback := DEFAULT_COLOR) -> Color:
+	return ELEMENT_COLORS.get(element, fallback)
 
-func tint(element: String) -> void:
-	var color := color_for(element)
+func tint(element: String, fallback := DEFAULT_COLOR) -> void:
+	var color := color_for(element, fallback)
 	var mesh: MeshInstance3D = $Mesh
 	mesh.set_instance_shader_parameter("bolt_color", color)
 	var tail: MeshInstance3D = $Trail/Tail
