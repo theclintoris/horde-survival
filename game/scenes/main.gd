@@ -1921,6 +1921,8 @@ func tick(delta: float) -> void:
 	if alive_now != _last_alive:
 		_last_alive = alive_now
 		_refresh_enemy_targets()
+	# The ramp and the elite roll both read this minute off the run clock.
+	spawner.minute = clock.time / 60.0
 	spawner.tick(delta, kill_rate(), clock.paused, HpRamp.at(clock.time), _living_bodies(), _boss == null)
 	# One clamped step for movement, regen and the shield clock: a long hitch
 	# frame must not buy extra movement or regen, and must not expire a barrier
