@@ -70,3 +70,51 @@ func test_clear_empties_the_pools() -> void:
 	assert_eq(fx.active_effects(), 0, "no effects")
 	assert_eq(fx.live_beats(), 0, "no beats")
 	fx.free()
+
+## The only node the effect is currently posing. Every other pool node is hidden.
+func _live_node(fx: SpellFx) -> MeshInstance3D:
+	for child in fx.get_children():
+		var mesh := child as MeshInstance3D
+		if mesh != null and mesh.visible:
+			return mesh
+	return null
+
+func test_a_ring_scales_to_its_radius() -> void:
+	var fx := _fx()
+	fx.play([{"shape": "ring", "delay": 0.0, "life": 0.4, "at": Vector3.ZERO, "size": 2.0}], Color.WHITE)
+	fx.tick(0.2)
+	var node := _live_node(fx)
+	assert_true(node != null, "the ring is out")
+	if node != null:
+		var scale := node.basis.get_scale()
+		assert_almost_eq(scale.x, 2.0, 0.01, "the ring is 2 m across on x")
+		assert_almost_eq(scale.z, 2.0, 0.01, "and on z")
+	fx.free()
+
+func test_a_beam_stretches_along_its_aim() -> void:
+	var fx := _fx()
+	fx.set_context({"aim": Vector3.RIGHT})
+	fx.play([{"shape": "beam", "delay": 0.0, "life": 0.4, "at": Vector3.ZERO,
+			"dir": "aim", "size": 14.0, "width": 0.35}], Color.WHITE)
+	fx.tick(0.2)
+	var node := _live_node(fx)
+	assert_true(node != null, "the beam is out")
+	if node != null:
+		var scale := node.basis.get_scale()
+		assert_almost_eq(scale.z, 14.0, 0.05, "size is the length, not the width")
+		assert_true(scale.x <= 0.6 and scale.y <= 0.6, "the beam stays thin")
+		var forward := node.basis.z.normalized()
+		assert_true(forward.is_equal_approx(Vector3.RIGHT), "local +Z follows the aim")
+	fx.free()
+
+func test_an_unknown_shape_is_counted_not_dropped() -> void:
+	var fx := _fx()
+	fx.play([
+		{"shape": "bogus", "delay": 0.0, "life": 0.2, "at": Vector3.ZERO, "size": 1.0},
+		{"shape": "also_bogus", "delay": 0.0, "life": 0.2, "at": Vector3.ZERO, "size": 1.0},
+		{"shape": "orb", "delay": 0.0, "life": 0.2, "at": Vector3.ZERO, "size": 1.0},
+	], Color.WHITE)
+	fx.tick(0.016)
+	assert_eq(fx.skipped_beats(), 2, "one count per unknown shape")
+	assert_eq(fx.live_beats(), 1, "the legal beat still plays")
+	fx.free()

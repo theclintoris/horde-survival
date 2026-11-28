@@ -26,6 +26,13 @@ const SOFT_EDGE := {"disc": 1.0, "dome": 1.0}
 ## Shape-specific proportions that survive the beat's own scale.
 const BASE_SCALE := {"dome": Vector3(1.0, 0.45, 1.0)}
 
+## `beam` and `streak` run along +Z: a beat's size is the length, and the lateral
+## thickness is a fixed number of metres (a beat's `width` overrides it). The two
+## meshes are not both 1 m across, so the mesh's own cross-section is divided out
+## and the `width` key stays a real thickness.
+const THICKNESS := {"beam": 0.35, "streak": 0.12}
+const CROSS_SECTION := {"beam": 1.0, "streak": 0.24}
+
 ## Caster-relative anchors, in metres above the caster's feet.
 const BODY_HEIGHT := 0.95
 const MUZZLE_HEIGHT := 1.25
@@ -110,6 +117,8 @@ func _make_effect(beats: Array, tint: Color) -> Dictionary:
 			continue
 		var shape := str(source.get("shape", ""))
 		if not POOLS.has(shape):
+			# A bad recipe must not vanish: every unknown beat is counted.
+			_skipped += 1
 			continue
 		var delay: float = maxf(float(source.get("delay", 0.0)), 0.0)
 		var life: float = maxf(float(source.get("life", 0.35)), 0.0)
@@ -118,6 +127,10 @@ func _make_effect(beats: Array, tint: Color) -> Dictionary:
 		var beat_tint: Variant = source.get("tint", "spell")
 		if beat_tint is Color:
 			color = beat_tint
+		var width := 1.0
+		if THICKNESS.has(shape):
+			width = maxf(float(source.get("width", THICKNESS[shape])), 0.0) \
+					/ float(CROSS_SECTION[shape])
 		records.append({
 			"shape": shape,
 			"delay": delay,
@@ -125,6 +138,7 @@ func _make_effect(beats: Array, tint: Color) -> Dictionary:
 			"at": _anchor(source.get("at", "feet")),
 			"dir": _direction(source.get("dir", "")),
 			"size": maxf(float(source.get("size", 1.0)), 0.0),
+			"width": width,
 			"grow": float(source.get("grow", 1.0)),
 			"rise": float(source.get("rise", 0.0)),
 			"spin": float(source.get("spin", 0.0)),
@@ -170,8 +184,14 @@ func _pose(beat: Dictionary, t: float) -> void:
 	var node: MeshInstance3D = beat["node"]
 	var u: float = clampf(t / float(beat["life"]), 0.0, 1.0)
 	var shape: String = beat["shape"]
-	var grown: Vector3 = BASE_SCALE.get(shape, Vector3.ONE) \
-			* (float(beat["size"]) * lerpf(1.0, float(beat["grow"]), u))
+	var growth: float = lerpf(1.0, float(beat["grow"]), u)
+	var grown: Vector3
+	if THICKNESS.has(shape):
+		# A beam's size is its length; it never gets as thick as it is long.
+		grown = Vector3(float(beat["width"]), float(beat["width"]),
+				float(beat["size"]) * growth)
+	else:
+		grown = BASE_SCALE.get(shape, Vector3.ONE) * (float(beat["size"]) * growth)
 	var spin: float = deg_to_rad(float(beat["spin"])) * t
 	var rotation: Basis
 	if shape == "beam" or shape == "streak":
