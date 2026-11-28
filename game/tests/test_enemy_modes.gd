@@ -261,11 +261,13 @@ func test_a_fleeing_target_is_run_down_and_lunged_once() -> void:
 			break
 		runner.global_position += away * 5.0 * step
 	var bubble := hound._strike_offset + hound._strike_radius + Wizard.BODY_RADIUS
-	# 5.5 m trigger, the crouch closing 5.4 vs 5.0 (gap 5.5 - 0.4 * 0.35), then
-	# the lunge closing 12 - 5 = 7 m/s for 0.6 s, which leaves 1.16 m: inside
-	# the 1.48 m bubble, so the hit lands near the end of the lunge.
-	assert_almost_eq(lunge_start_gap, 5.36, 0.10, "the crouch closes 0.4 m/s on a 5.0 m/s runner")
-	assert_almost_eq(lunge_start_gap - (hound._charge_speed - 5.0) * hound._charge_time, 1.16, 0.10, "the lunge arithmetic leaves the owner's 1.16 m at its end")
+	# 5.5 m trigger, the crouch closing 5.4 vs 5.0 (0.4 m/s of relative gain)
+	# while the trigger frame itself does not move the hound, so the gap at
+	# commit measures 5.44 m; the lunge closes 12 - 5 = 7 m/s for 0.6 s, which
+	# leaves 1.24 m uncapped: inside the 1.48 m bubble, so the reach ends the
+	# pass on the hit rather than running the body through the target.
+	assert_almost_eq(lunge_start_gap, 5.44, 0.10, "the crouch closes 0.4 m/s on a 5.0 m/s runner")
+	assert_almost_eq(lunge_start_gap - (hound._charge_speed - 5.0) * hound._charge_time, 1.24, 0.10, "the lunge arithmetic ends inside the bubble")
 	assert_eq(runner.hits, 1, "the runner is caught exactly once on the charge")
 	assert_true(hit_frame - commit_frame >= int(hound._charge_time * 60.0) - 6, "and near the end of the 0.6 s lunge")
 	assert_true(hit_gap > bubble - 0.15 and hit_gap <= bubble, "the hit lands inside the %.2f m bubble" % bubble)

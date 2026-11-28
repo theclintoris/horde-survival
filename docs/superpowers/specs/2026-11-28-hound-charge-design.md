@@ -51,12 +51,15 @@ telegraphed charge that hits hard, misses wide, and leaves it skidding.
 | Skid after lunge | — | **0.5 s**, no steering (a dead stop) |
 | Cooldown after charge | — | **1.2 s** before the next wind-up |
 
-A straight-line runner is now caught. The trigger is 5.5 m; the 0.35 s crouch
-closes 5.4 vs 5.0, so the gap at commit is ~5.36 m (5.5 - 0.4 * 0.35, less the
-one target step on the trigger frame); the lunge then closes 12 - 5 = 7 m/s for
-0.6 s, 4.2 m, leaving ~1.16 m — inside the 1.48 m hit bubble (0.68 strike
-offset + 0.42 strike radius + 0.38 body radius). The hit therefore lands near
-the end of the lunge, which is what the `_pursue` simulation test measures.
+A straight-line runner is now caught. The trigger is 5.5 m, and the 0.35 s crouch
+closes 5.4 against 5.0, which is 0.14 m of relative gain: continuous arithmetic
+puts the gap at ~5.36 m on commit. The tick order measures 5.44 m instead,
+because the crouch begins on the frame the hound stops hunting and that frame
+does not move it while the target runs 0.083 m. The lunge then closes
+12 - 5 = 7 m/s for 0.6 s, 4.2 m, leaving 1.24 m uncapped — inside the 1.48 m hit
+bubble (0.68 strike offset + 0.42 strike radius + 0.38 body radius), so the pass
+would end inside the body. It ends earlier: the hit lands at 1.4767 m, 0.567 s
+into the lunge, and that is what the `_pursue` simulation test measures.
 
 A landed lunge stops at the strike reach, ~1.4-1.5 m from the target's centre,
 rather than running through it: `_land_charge` sends the body straight to SKID.
@@ -117,7 +120,7 @@ tests:
   with the heading still unlocked;
 - `test_a_fleeing_target_is_run_down_and_lunged_once` — drives the real
   `_pursue` (in the tree, so `move_and_slide` has a physics space) against a
-  target running directly away at 5.0 m/s: the crouch closes to ~5.36 m, the
+  target running directly away at 5.0 m/s: the crouch closes to 5.44 m, the
   lunge lands exactly one hit near its end inside the 1.48 m bubble and ends in
   SKID. On the old numbers this test measured a 7.33 m gap at commit, no hit at
   all, and 3.73 m left at the lunge's end;
@@ -217,11 +220,14 @@ straight line, which is the one thing it exists to punish. The owner's fix:
 
 - **The crouch now closes at the hunt speed.** `_charge_velocity` returns
   `to_target * speed` during WINDUP instead of `Vector3.ZERO`, so the same
-  `speed_scale` and chill that slow a hunt also slow the run-up. The crouch pose
-  and the strike marker remain the telegraph; the heading still locks on the
-  commit frame, so the sidestep is still a real dodge.
+  `speed_scale` and chill that slow a hunt also slow the run-up. The strike
+  marker remains the telegraph; the run-up means the crouch plays a walking
+  stride rather than a planted pose, so the marker does more of that work than
+  it used to. The heading still locks on the commit frame, so the sidestep is
+  still a real dodge.
 - **The lunge is 12.0 m/s for 0.6 s** (was 11.0), which closes 4.2 m on a
-  5.0 m/s runner — enough to leave ~1.16 m at the end, inside the bubble.
+  5.0 m/s runner — enough to leave 1.24 m uncapped at the end, inside the
+  bubble, though the reach ends the pass at 1.4767 m before that.
 
 Four measured caveats, recorded so the prose stops overclaiming:
 
