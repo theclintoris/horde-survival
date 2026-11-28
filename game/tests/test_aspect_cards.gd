@@ -119,14 +119,17 @@ func test_two_banished_stats_still_fill_the_screen() -> void:
 		assert_eq(cards.size(), 4, "four cards remain")
 		var spells := 0
 		var stats := 0
+		var stat_ids := {}
 		for card in cards:
 			assert_true(not banished.has(str(card.get("id", ""))), "banished stays out")
 			if SPELL_KINDS.has(str(card.get("kind", ""))):
 				spells += 1
 			else:
 				stats += 1
+				stat_ids[str(card.get("id", ""))] = true
 		assert_eq(spells, 2, "two spell cards")
-		assert_eq(stats, 2, "two distinct stat cards")
+		assert_eq(stats, 2, "two stat cards")
+		assert_eq(stat_ids.size(), 2, "the two stats are distinct")
 
 func test_a_banished_out_stat_pool_shrinks_the_screen() -> void:
 	# All six stats banned: the screen shrinks to the spell cards rather than
@@ -183,21 +186,33 @@ func test_a_banished_imbue_element_is_never_offered() -> void:
 				saw_other = true
 	assert_true(saw_other, "another element still imbues")
 
-func test_a_heal_row_names_heal_not_base() -> void:
+func _strength_aspect(class_id: String, spell_id: String) -> Dictionary:
 	var found: Dictionary = {}
-	for seed_value in range(0, 80):
-		for card in CardDeck.level_up(_state(["mend"]), _rng(seed_value), ["hit"], _pool_for("cleric"), "cleric"):
-			if str(card.get("kind", "")) == "aspect" and str(card.get("ability_id", "")) == "mend" \
+	for seed_value in range(0, 120):
+		for card in CardDeck.level_up(_state([spell_id]), _rng(seed_value), ["hit"], _pool_for(class_id), class_id):
+			if str(card.get("kind", "")) == "aspect" and str(card.get("ability_id", "")) == spell_id \
 					and str(card.get("aspect", "")) == Aspects.STRENGTH:
 				found = card
 				break
 		if not found.is_empty():
 			break
-	assert_true(not found.is_empty(), "a Mend Strength aspect turns up")
-	var ranks := int(found["ranks"])
-	assert_eq(str(found["field"]), "heal", "a heal row's field is heal, not base")
-	assert_almost_eq(float(found["before"]), 30.0, 0.001, "Mend's authored heal")
-	assert_almost_eq(float(found["after"]), 30.0 * (1.0 + 0.08 * float(ranks)), 0.001, "grows with Strength")
+	return found
+
+func test_a_heal_row_names_heal_not_base() -> void:
+	# Mend and Hymn author only `base_heal`; both must say heal, not base.
+	for row in [["mend", 30.0], ["hymn_of_renewal", 4.0]]:
+		var spell_id := str(row[0])
+		var authored := float(row[1])
+		var found := _strength_aspect("cleric", spell_id)
+		assert_true(not found.is_empty(), "a %s Strength aspect turns up" % spell_id)
+		var ranks := int(found["ranks"])
+		assert_eq(str(found["field"]), "heal", "%s is a heal row" % spell_id)
+		assert_almost_eq(float(found["before"]), authored, 0.001, "%s's authored heal" % spell_id)
+		assert_almost_eq(float(found["after"]), authored * (1.0 + 0.08 * float(ranks)), 0.001, "%s grows with Strength" % spell_id)
+	# A row with neither key must not claim to heal zero.
+	var void_values := CardDeck._aspect_values({"name": "Void"}, Aspects.STRENGTH, 0, 1)
+	assert_eq(str(void_values["field"]), "base", "no base and no base_heal is not heal")
+	assert_almost_eq(float(void_values["before"]), 0.0, 0.001, "and it is zero")
 
 func test_a_learn_only_arrives_with_room_and_once_a_screen() -> void:
 	var state := _state()

@@ -152,11 +152,12 @@ static func _aspect_card(held: Array, class_id: String, luck: int, rng: RandomNu
 ## aspects grow from the row's authored amount, and reduction caps at 50%.
 static func _aspect_values(row: Dictionary, aspect: String, before_rank: int, after_rank: int) -> Dictionary:
 	if aspect == Aspects.STRENGTH:
-		var amount := float(row.get("base", 0.0))
-		var field := "base"
-		if amount <= 0.0:
-			amount = float(row.get("base_heal", 0.0))
-			field = "heal"
+		# A row authors one damage number: `base`, or `base_heal` on heal-only
+		# rows. Presence decides the label, not the value, so a row with neither
+		# key cannot masquerade as healing zero.
+		var is_heal := row.has("base_heal") and not row.has("base")
+		var amount := float(row.get("base_heal" if is_heal else "base", 0.0))
+		var field := "heal" if is_heal else "base"
 		return {"field": field, "before": amount * _growth(aspect, before_rank), "after": amount * _growth(aspect, after_rank)}
 	if aspect == Aspects.SPEED:
 		var cooldown := float(row.get("cooldown", 0.0))
