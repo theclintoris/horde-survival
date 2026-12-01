@@ -16,11 +16,18 @@ func test_a_beat_appears_then_expires() -> void:
 
 func test_a_delayed_beat_waits() -> void:
 	var fx := _fx()
-	fx.play([{"shape": "orb", "delay": 0.3, "life": 0.2, "at": Vector3.ZERO, "size": 0.4}], Color.RED)
+	fx.play([{"shape": "orb", "delay": 0.3, "life": 0.2, "at": Vector3.ZERO,
+			"size": 0.4, "travel": Vector3.RIGHT * 3.0, "arc": 0.5}], Color.RED)
 	fx.tick(0.2)
 	assert_eq(fx.live_beats(), 0, "not yet")
 	fx.tick(0.2)
 	assert_eq(fx.live_beats(), 1, "now")
+	var moving := _live_node(fx)
+	if moving != null:
+		assert_almost_eq(moving.position.x, 2.625, 0.01, "the trail travels with eased motion")
+		assert_almost_eq(moving.position.y, 0.5, 0.01, "mid-flight arc peaks")
+		assert_eq(moving.get_instance_shader_parameter("beat_clock"), Vector2(0.1, 0.5),
+				"the shader clock follows the simulated beat")
 	fx.free()
 
 func test_every_pool_is_sized_as_designed() -> void:

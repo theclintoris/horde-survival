@@ -9,6 +9,13 @@ func test_a_burst_uses_the_element_colour_and_expires() -> void:
 	(Engine.get_main_loop() as SceneTree).root.add_child(fx)
 	fx.burst(Vector3.ZERO, "Fire")
 	assert_eq(fx.active_bursts(), 1, "one burst on screen")
+	var fire := fx._bursts[0]
+	var initial_scale := fire.scale.x
+	fx.burst(Vector3.ZERO, "Ice")
+	assert_true(fire.mesh != fx._bursts[1].mesh, "Fire and Ice use different meshes")
+	fx.tick(0.09)
+	assert_true(fire.scale.y > fire.scale.x and fire.scale.x > initial_scale,
+			"Fire expands and lifts faster than it spreads")
 	fx.tick(ElementFx.BURST_LIFE + 0.01)
 	assert_eq(fx.active_bursts(), 0, "the burst is gone")
 	fx.free()

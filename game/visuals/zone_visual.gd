@@ -42,6 +42,7 @@ var _orb_phase := 0.0
 var _disc: MeshInstance3D
 var _ring: MeshInstance3D
 var _inner_ring: MeshInstance3D
+var _pattern: MeshInstance3D
 var _band_material: StandardMaterial3D
 var _orbs: Array[MeshInstance3D] = []
 var _parts: Array[MeshInstance3D] = []
@@ -82,6 +83,18 @@ func _build() -> void:
 	_ring = _mesh_instance(ring.bake(), _band_material)
 	add_child(_ring)
 	_parts.append(_ring)
+
+	var pattern_plane := PlaneMesh.new()
+	pattern_plane.size = Vector2.ONE * _radius * 2.0
+	var pattern_material := ShaderMaterial.new()
+	pattern_material.shader = preload("res://shaders/spell_glow.gdshader")
+	pattern_material.set_shader_parameter("profile", 3)
+	_pattern = _mesh_instance(pattern_plane, pattern_material)
+	_pattern.position.y = 0.049
+	_pattern.set_instance_shader_parameter("glow_color",
+			Color(_tint.r, _tint.g, _tint.b, 0.55 if _kind == "delayed" else 0.72))
+	add_child(_pattern)
+	_parts.append(_pattern)
 
 	# A slow field owns a second ring inside the boundary, so its ground reads
 	# as a held clock face rather than a well mouth.
@@ -158,6 +171,12 @@ func tick(delta: float, fraction: float) -> void:
 		var fade_out := clampf(fraction * _duration / FADE_OUT, 0.0, 1.0)
 		_apply_alpha(minf(fade_in, fade_out))
 	_ring.rotation.y = _spin
+	var progress := 1.0 - clampf(fraction, 0.0, 1.0)
+	_pattern.set_instance_shader_parameter("beat_clock", Vector2(_age, progress))
+	_pattern.rotation.y = -_spin * 1.4
+	if _kind == "delayed":
+		var size := lerpf(0.53, 1.0, progress * progress)
+		_pattern.scale = Vector3(size, 1.0, size)
 	if _kind == "slow":
 		_tick_slow()
 	elif _kind != "delayed":
@@ -182,9 +201,10 @@ func _tick_slow() -> void:
 func _tick_pull() -> void:
 	for i in _orbs.size():
 		var phase := fmod(_orb_phase + float(i) / float(_orbs.size()), 1.0)
-		var angle := TAU * float(i) / float(_orbs.size()) + _spin
-		var distance := _radius * (1.0 - phase)
-		_orbs[i].position = Vector3(cos(angle) * distance, ORB_Y, sin(angle) * distance)
+		var angle := TAU * float(i) / float(_orbs.size()) + _spin + phase * 2.1
+		var distance := _radius * (1.0 - phase * phase)
+		var y := ORB_Y + 0.48 * sin(phase * PI)
+		_orbs[i].position = Vector3(cos(angle) * distance, y, sin(angle) * distance)
 		_orbs[i].scale = Vector3.ONE * sin(phase * PI)
 
 func _apply_alpha(alpha: float) -> void:

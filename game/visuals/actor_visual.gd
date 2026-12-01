@@ -352,6 +352,7 @@ func pose(heading: Vector3, speed: float, delta: float, attack: float = -1.0,
 		# idle attack of -1 clamps to 0, where the sample and the weight are zero.
 		var t := clampf(attack, 0.0, 1.0)
 		var w := MovePerformance.weight(t)
+		w = w * (1.30 - 0.30 * w)
 		var offset: Dictionary = MovePerformance.sample(move, t)
 		var arm_left: Vector3 = offset["arm_left"]
 		var arm_right: Vector3 = offset["arm_right"]
@@ -368,7 +369,10 @@ func pose(heading: Vector3, speed: float, delta: float, attack: float = -1.0,
 	# are skipped for every body that has neither, which is most of the horde.
 	if _halo != null and _halo.visible:
 		_halo.rotation.y += delta * 0.9
-		_halo.position.y = HALO_Y + sin(_idle_time * 2.2) * 0.025
+		var pulse := 0.5 + 0.5 * sin(_idle_time * 3.3)
+		_halo.position.y = HALO_Y + pulse * 0.10
+		_halo.rotation.x = -0.17 + sin(_idle_time * 1.9) * 0.12
+		_halo.scale = Vector3.ONE * (0.94 + 0.13 * pulse)
 		# The halo's clock is this body's own: a blessing handed to a remote body
 		# has to fade there too, and -1 means it never expires.
 		if _halo_left >= 0.0:
@@ -376,7 +380,12 @@ func pose(heading: Vector3, speed: float, delta: float, attack: float = -1.0,
 			if _halo_left <= 0.0:
 				_halo.visible = false
 	if _orbit != null and _orbit.visible:
-		_orbit.rotation.y += delta * 1.2
+		_orbit.rotation.y += delta * 2.3
+		for i in _orbit_count:
+			var orb := _orbit_orbs[i]
+			var pulse := sin(_idle_time * 5.6 - float(i) * TAU / float(_orbit_count))
+			orb.position.y = pulse * 0.24
+			orb.scale = Vector3.ONE * (1.08 + 0.22 * pulse)
 
 
 func set_status_tint(color: Color) -> void:

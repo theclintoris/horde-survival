@@ -155,6 +155,9 @@ static func ids() -> Array[String]:
 	return out
 
 static func build(id: String, ctx: Dictionary) -> Array:
+	return _choreograph(_authored(id, ctx), ctx)
+
+static func _authored(id: String, ctx: Dictionary) -> Array:
 	match id:
 		"arcane_bolt":
 			return _arcane_bolt(ctx)
@@ -216,6 +219,35 @@ static func build_weapon(ctx: Dictionary) -> Array:
 	if radius > 1.5:
 		beats.append({"shape": "streak", "at": "muzzle", "dir": "aim",
 				"size": radius, "life": 0.1})
+	return _choreograph(beats, ctx)
+
+## Give each authored shape a motion profile while keeping all radius, reach and
+## timing from the recipe. The same beats are used for host and guest casts.
+static func _choreograph(beats: Array, ctx: Dictionary) -> Array:
+	for i in beats.size():
+		var beat: Dictionary = beats[i]
+		var shape := str(beat["shape"])
+		var rise := float(beat.get("rise", 0.0))
+		match shape:
+			"slash":
+				beat["dir"] = _aim(ctx)
+			"rock":
+				beat["spin"] = 475.0
+				beat["land"] = rise < 0.0
+			"shard":
+				beat["spin"] = beat.get("spin", 185.0 if i % 2 == 0 else -220.0)
+				if rise < 0.0:
+					beat["land"] = true
+				elif rise > 0.0 and not beat.has("orbital"):
+					var angle := float(i) * 2.39996
+					beat["travel"] = Vector3(cos(angle), 0.0, sin(angle)) * 0.38
+					beat["arc"] = 0.27
+			"dome":
+				if beat.get("at", "") == "body" and float(beat.get("life", 0.0)) >= 0.8:
+					beat["follow"] = true
+			"ghost":
+				beat["travel"] = _aim(ctx) * 0.58
+				beat["grow"] = 0.69
 	return beats
 
 # --- wizard ---------------------------------------------------------------
@@ -286,8 +318,10 @@ static func _gravity_well(ctx: Dictionary) -> Array:
 		beats.append({
 			"shape": "orb",
 			"at": _ring_point(target, radius, i, 6) + Vector3.UP * radius * 0.35,
-			"size": 0.9,
-			"grow": 0.5,
+			"size": 0.48,
+			"travel": (target - _ring_point(target, radius, i, 6)) * 0.84,
+			"rise": -radius * 0.30,
+			"grow": 0.45,
 			"life": 0.7,
 			"delay": 0.05 * float(i),
 		})
@@ -344,12 +378,7 @@ static func _sigil(ctx: Dictionary) -> Array:
 	return beats
 
 static func _arcane_orbit(ctx: Dictionary) -> Array:
-	var radius := _radius(ctx)
-	return [
-		{"shape": "orb", "at": "muzzle", "size": 0.2, "grow": 3.0, "life": 0.3},
-		{"shape": "ring", "at": "feet", "size": 0.4, "grow": radius / 0.4,
-				"alpha": 0.3, "life": 0.4},
-	]
+	return _orbit(ctx)
 
 static func _time_warp(ctx: Dictionary) -> Array:
 	var radius := _radius(ctx)
@@ -379,12 +408,15 @@ static func _meteor(ctx: Dictionary) -> Array:
 		_cast_tell(0.3, 0.3),
 		# The telegraph grows to the strike radius over the whole delay.
 		{"shape": "disc", "at": "target", "size": start, "grow": radius / start,
-				"alpha": 0.28, "life": maxf(impact, 0.1)},
+				"alpha": 0.28, "land": true, "life": maxf(impact, 0.1)},
 		{"shape": "ring", "at": "target", "size": 0.3, "grow": radius / 0.3,
-				"alpha": 0.5, "life": maxf(impact, 0.1)},
+				"alpha": 0.62, "land": true, "life": maxf(impact, 0.1)},
 		# The rock falls the last 22 m in the last 0.45 s before impact.
-		{"shape": "rock", "at": target + Vector3.UP * 22.0, "size": 2.4,
-				"grow": 0.2, "rise": -22.0, "delay": rock_delay, "life": 0.45},
+		{"shape": "rock", "at": target + Vector3.UP * 22.0, "size": 2.1,
+				"grow": 0.54, "rise": -22.0, "delay": rock_delay, "life": 0.45},
+		{"shape": "streak", "at": target + Vector3.UP * 22.45, "dir": Vector3.UP,
+				"size": 7.0, "width": 0.82, "rise": -22.0, "land": true,
+				"delay": rock_delay, "life": 0.45},
 		{"shape": "ring", "at": "target", "size": 0.5,
 				"grow": impact_radius / 0.5, "delay": impact, "life": 0.4},
 		{"shape": "dome", "at": "target", "size": radius, "alpha": 0.18,
@@ -594,6 +626,7 @@ static func _bow(ctx: Dictionary, arrows: int, fan: float) -> Array:
 	# that flies past its target reads as a tracer, not as a shot.
 	var distance := clampf(origin.distance_to(target), 1.4, maxf(reach, 1.4))
 	var count := clampi(arrows, 1, 5)
+	var flight := clampf(distance / 80.0, 0.09, 0.20)
 	var tint := tint_for(ctx)
 	var edge := CORE.lerp(tint, 0.45)
 	var beats: Array = [
@@ -605,23 +638,23 @@ static func _bow(ctx: Dictionary, arrows: int, fan: float) -> Array:
 		if count > 1:
 			skew = deg_to_rad(lerpf(-fan, fan, float(i) / float(count - 1)))
 		var dir := aim.rotated(Vector3.UP, skew)
-		var point := origin + dir * distance
-		var tail := point - dir * SHAFT_LENGTH
-		beats.append({"shape": "shard", "at": point, "size": 0.95, "grow": 1.0,
-				"life": 0.3, "delay": 0.03 * float(i), "tint": tint})
-		# A hot core reads against grass where the class hue alone does not; the
-		# fletch is the class colour so the arrow still belongs to its owner.
+		var start := origin + Vector3.UP * SpellFx.MUZZLE_HEIGHT + dir * 0.45
+		var travel := dir * maxf(0.0, distance - 0.45) - Vector3.UP * 0.45
+		var tail := start - dir * SHAFT_LENGTH
+		var delay := 0.025 * float(i)
+		beats.append({"shape": "shard", "at": start, "size": 0.58, "grow": 0.74,
+				"travel": travel, "arc": 0.32, "life": flight, "delay": delay, "tint": tint})
 		beats.append({"shape": "streak", "at": tail, "dir": dir,
-				"size": SHAFT_LENGTH, "width": 0.26, "life": 0.2,
-				"delay": 0.03 * float(i), "tint": edge})
+				"size": SHAFT_LENGTH, "width": 0.23, "arc": 0.32, "travel": travel,
+				"life": flight, "delay": delay, "tint": edge})
 		beats.append({"shape": "streak", "at": tail,
 				"dir": (-dir).rotated(Vector3.UP, deg_to_rad(26.0)),
-				"size": 0.7, "width": 0.18, "life": 0.14,
-				"delay": 0.03 * float(i), "tint": tint})
+				"size": 0.56, "width": 0.13, "arc": 0.32, "travel": travel,
+				"life": flight, "delay": delay, "tint": tint})
 		beats.append({"shape": "streak", "at": tail,
 				"dir": (-dir).rotated(Vector3.UP, deg_to_rad(-26.0)),
-				"size": 0.7, "width": 0.18, "life": 0.14,
-				"delay": 0.03 * float(i), "tint": tint})
+				"size": 0.56, "width": 0.13, "arc": 0.32, "travel": travel,
+				"life": flight, "delay": delay, "tint": tint})
 	return beats
 
 ## Arrows falling into a marked patch: the telegraph says where, the shafts say
@@ -641,7 +674,7 @@ static func _arrow_rain(ctx: Dictionary, arrows: int) -> Array:
 	for i in count:
 		var point := _ring_point(target, radius * 0.7, i, count)
 		beats.append({"shape": "shard", "at": point + Vector3.UP * 9.0, "size": 0.6,
-				"grow": 1.1, "rise": -9.0, "delay": impact + 0.05 * float(i),
+				"grow": 1.1, "rise": -9.0, "delay": maxf(0.0, impact - 0.28 + 0.035 * float(i)),
 				"life": 0.28})
 	beats.append({"shape": "ring", "at": "target", "size": 0.5,
 			"grow": radius * 1.3 / 0.5, "delay": impact, "life": 0.3})
@@ -741,11 +774,13 @@ static func _field(ctx: Dictionary) -> Array:
 static func _dash(ctx: Dictionary) -> Array:
 	var aim := _aim(ctx)
 	var origin := _origin(ctx)
+	var distance := _target(ctx).distance_to(origin)
+	var span := distance if distance > 0.1 else 2.7
 	var beats: Array = [
 		{"shape": "ring", "at": "feet", "size": 0.4, "grow": 3.4, "life": 0.26},
 		{"shape": "streak", "at": "muzzle", "dir": aim, "size": 1.6, "life": 0.14},
-		{"shape": "ghost", "at": origin + aim * 0.9, "size": 1.0, "life": 0.24},
-		{"shape": "ghost", "at": origin + aim * 1.8, "size": 1.0, "life": 0.24,
+		{"shape": "ghost", "at": origin + aim * span * 0.27, "size": 1.0, "life": 0.24},
+		{"shape": "ghost", "at": origin + aim * span * 0.64, "size": 1.0, "life": 0.24,
 				"delay": 0.04},
 		{"shape": "ring", "at": "target", "size": 0.4, "grow": 3.0, "life": 0.26,
 				"delay": 0.06},
@@ -818,12 +853,14 @@ static func _orbit(ctx: Dictionary) -> Array:
 	var origin := _origin(ctx)
 	var hold := maxf(_duration(ctx), 0.5)
 	var beats: Array = [
-		{"shape": "ring", "at": "feet", "size": radius, "alpha": 0.28, "life": hold},
+		{"shape": "ring", "at": "feet", "size": radius, "alpha": 0.31,
+				"follow": true, "life": hold},
 		{"shape": "orb", "at": "body", "size": 0.2, "grow": 1.6, "life": 0.3},
 	]
 	for i in 3:
-		beats.append({"shape": "shard", "at": _ring_point(origin, radius * 0.8, i, 3),
-				"size": 0.35, "spin": 180.0, "life": hold})
+		var offset := _ring_point(Vector3.ZERO, radius * 0.8, i, 3)
+		beats.append({"shape": "shard", "at": origin + offset + Vector3.UP * 0.75,
+				"orbital": offset, "follow": true, "size": 0.52, "life": hold})
 	return beats
 
 ## The bolt itself is a real node (combat/projectile.tscn); this is the muzzle
@@ -852,7 +889,8 @@ static func _pull(ctx: Dictionary) -> Array:
 	for i in 4:
 		var from := _ring_point(target, radius, i, 4)
 		beats.append({"shape": "streak", "at": from, "dir": (target - from).normalized(),
-				"size": radius, "life": 0.35, "delay": 0.03 * float(i)})
+				"size": radius * 0.56, "travel": (target - from) * 0.46,
+				"life": 0.35, "delay": 0.03 * float(i)})
 	return beats
 
 ## A delayed strike from above: a telegraph that grows, the thing itself falling
@@ -865,15 +903,18 @@ static func _falling(ctx: Dictionary) -> Array:
 	return [
 		_cast_tell(0.24, 0.24),
 		{"shape": "disc", "at": "target", "size": start, "grow": radius / start,
-				"alpha": 0.20, "life": impact},
+				"alpha": 0.20, "land": true, "life": impact},
 		{"shape": "ring", "at": "target", "size": 0.4, "grow": radius / 0.4,
-				"alpha": 0.5, "life": impact},
+				"alpha": 0.56, "land": true, "life": impact},
 		{"shape": "beam", "at": target + Vector3.UP * 14.0, "dir": Vector3.DOWN,
 				"size": 14.0, "width": 0.55, "alpha": 0.16, "life": impact},
 		{"shape": "ring", "at": "target", "size": radius * 0.6, "alpha": 0.7,
 				"life": impact},
-		{"shape": "rock", "at": target + Vector3.UP * 16.0, "size": 1.6, "grow": 0.25,
+		{"shape": "rock", "at": target + Vector3.UP * 16.0, "size": 1.6, "grow": 0.52,
 				"rise": -16.0, "delay": maxf(0.0, impact - 0.35), "life": 0.35},
+		{"shape": "streak", "at": target + Vector3.UP * 16.36, "dir": Vector3.UP,
+				"size": 5.3, "width": 0.62, "rise": -16.0, "land": true,
+				"delay": maxf(0.0, impact - 0.35), "life": 0.35},
 		{"shape": "ring", "at": "target", "size": 0.5, "grow": radius * 1.4 / 0.5,
 				"delay": impact, "life": 0.3},
 		{"shape": "dome", "at": "target", "size": radius, "alpha": 0.16,

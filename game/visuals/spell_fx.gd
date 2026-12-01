@@ -21,8 +21,8 @@ const POOLS := {
 	"slash": 4,
 }
 
-## Shapes whose rim should soften out instead of ending on a hard polygon edge.
-const SOFT_EDGE := {"disc": 1.0, "dome": 1.0}
+const MATERIAL_PROFILE := {"ring": 1, "disc": 2, "glyph": 3, "dome": 4,
+		"ghost": 4, "beam": 5, "streak": 5}
 ## Shape-specific proportions that survive the beat's own scale.
 const BASE_SCALE := {"dome": Vector3(1.0, 0.45, 1.0)}
 
@@ -59,9 +59,10 @@ func _ready() -> void:
 	_build_pools()
 
 ## Where the cast comes from: the caller stashes it once per cast, before play().
-func set_context(ctx: Dictionary) -> void:
+func set_context(ctx: Dictionary, follower: Node3D = null) -> void:
 	_context = DEFAULT_CONTEXT.duplicate()
 	_context.merge(ctx, true)
+	_context["follower"] = follower
 
 ## Plays one whole effect: every beat in the list is fired by this call (or
 ## carries its own delay). Refused past MAX_EFFECTS so a busy frame cannot
@@ -144,6 +145,13 @@ func _make_effect(beats: Array, tint: Color) -> Dictionary:
 			"spin": float(source.get("spin", 0.0)),
 			"alpha": clampf(float(source.get("alpha", 1.0)), 0.0, 1.0),
 			"arc": float(source.get("arc", 0.0)),
+			"travel": source.get("travel", Vector3.ZERO),
+			"orbital": source.get("orbital", Vector3.ZERO),
+			"follow": source.get("follow", false),
+			"follower": _context.get("follower"),
+			"origin": _context["origin"],
+			"hold": bool(source.get("hold", life >= 0.8)),
+			"land": bool(source.get("land", false)),
 			"tint": color,
 			"node": null,
 			"dead": false,
@@ -184,36 +192,51 @@ func _pose(beat: Dictionary, t: float) -> void:
 	var node: MeshInstance3D = beat["node"]
 	var u: float = clampf(t / float(beat["life"]), 0.0, 1.0)
 	var shape: String = beat["shape"]
-	var growth: float = lerpf(1.0, float(beat["grow"]), u)
+	var ease := 1.0 - pow(1.0 - u, 3.0)
+	var growth := lerpf(1.0, float(beat["grow"]), ease)
 	var grown: Vector3
 	if THICKNESS.has(shape):
-		# A beam's size is its length; it never gets as thick as it is long.
-		grown = Vector3(float(beat["width"]), float(beat["width"]),
-				float(beat["size"]) * growth)
+		var width := float(beat["width"]) * lerpf(1.13, 0.28, smoothstep(0.1, 1.0, u))
+		grown = Vector3(width, width, float(beat["size"]) * growth)
 	else:
 		grown = BASE_SCALE.get(shape, Vector3.ONE) * (float(beat["size"]) * growth)
-	var spin: float = deg_to_rad(float(beat["spin"])) * t
-	var rotation: Basis
-	if shape == "beam" or shape == "streak":
-		var dir: Vector3 = beat["dir"]
-		var facing: Basis = _facing(dir) if dir != Vector3.ZERO else Basis.IDENTITY
-		rotation = facing * Basis(Vector3.BACK, spin)
-	else:
-		rotation = Basis(Vector3.UP, spin)
-	# Scale and rotation share the basis, so they have to be set together:
-	# assigning basis on its own would drop the beat's size.
+	var spin := deg_to_rad(float(beat["spin"])) * t
+	var dir: Vector3 = beat["dir"]
+	var rotation := Basis(Vector3.UP, spin)
+	if THICKNESS.has(shape):
+		rotation = (_facing(dir) if dir != Vector3.ZERO else Basis.IDENTITY) \
+				* Basis(Vector3.BACK, spin)
+	elif shape == "slash":
+		var angle := atan2(-dir.z, dir.x) if dir != Vector3.ZERO else 0.0
+		rotation = Basis(Vector3.UP, angle + spin + lerpf(0.72, -0.72, ease))
+	elif shape in ["shard", "rock", "orb"]:
+		rotation *= Basis(Vector3.RIGHT, spin * 0.57)
 	node.basis = rotation * Basis.from_scale(grown)
-	var at: Vector3 = beat["at"]
-	if float(beat["rise"]) != 0.0:
-		at += Vector3.UP * (float(beat["rise"]) * u)
-	if float(beat["arc"]) != 0.0:
-		at += Vector3.UP * (float(beat["arc"]) * sin(PI * u))
-	node.position = at
-	node.transparency = 1.0 - float(beat["alpha"]) * _envelope(u)
 
-## Bright at the middle of its life, gone at both ends.
-func _envelope(u: float) -> float:
-	return sin(PI * u)
+	var at: Vector3 = beat["at"]
+	var follower: Variant = beat["follower"]
+	if beat["follow"] and is_instance_valid(follower):
+		var current: Vector3 = follower.global_position if follower.is_inside_tree() else follower.position
+		at += current - Vector3(beat["origin"])
+	var motion := u * u if beat["land"] else ease
+	var travel: Vector3 = beat["travel"]
+	var orbital: Vector3 = beat["orbital"]
+	at += travel * motion
+	at += orbital.rotated(Vector3.UP, t * 3.4) - orbital
+	at.y += float(beat["rise"]) * motion + float(beat["arc"]) * sin(PI * u)
+	if shape in ["ring", "disc", "glyph"]:
+		at.y += 0.046
+	node.position = at
+	node.set_instance_shader_parameter("beat_clock", Vector2(t, u))
+	node.transparency = 1.0 - float(beat["alpha"]) * _envelope(t, u, beat)
+
+func _envelope(t: float, u: float, beat: Dictionary) -> float:
+	var life := float(beat["life"])
+	var fade_in := smoothstep(0.0, minf(0.07, life * 0.22), t)
+	if beat["land"]:
+		return fade_in * (0.58 + 0.42 * u)
+	var fade_out := minf(0.42, life * 0.28) if beat["hold"] else life * 0.80
+	return fade_in * (1.0 - smoothstep(life - fade_out, life, t))
 
 func _release(beat: Dictionary) -> void:
 	var node: MeshInstance3D = beat["node"]
@@ -296,17 +319,10 @@ func _build_pools() -> void:
 func _material(shape: String) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = GLOW_SHADER
-	if SOFT_EDGE.has(shape):
-		material.set_shader_parameter("soft_edge", SOFT_EDGE[shape])
+	material.set_shader_parameter("profile", MATERIAL_PROFILE.get(shape, 0))
 	return material
 
 func _meshes() -> Dictionary:
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.86
-	ring.outer_radius = 1.0
-	ring.rings = 24
-	ring.ring_segments = 8
-
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(2.0, 2.0)
 	# A Z-facing plane turned -90 degrees about X lies flat in the ground plane.
@@ -316,14 +332,11 @@ func _meshes() -> Dictionary:
 	var dome := SphereMesh.new()
 	dome.radius = 1.0
 	dome.height = 2.0
-	dome.radial_segments = 16
+	dome.radial_segments = 28
 	dome.rings = 8
 
-	var beam := LowPolyMesh.new()
-	beam.box(Vector3(0.0, 0.0, 0.5), Vector3(1.0, 1.0, 1.0), Color.WHITE)
-
-	var streak := LowPolyMesh.new()
-	streak.box(Vector3(0.0, 0.0, 0.5), Vector3(0.24, 0.24, 1.0), Color.WHITE)
+	var beam := _shaft(0.41, 0.50)
+	var streak := _shaft(0.12, 0.012)
 
 	var orb := SphereMesh.new()
 	orb.radius = 0.5
@@ -331,14 +344,8 @@ func _meshes() -> Dictionary:
 	orb.radial_segments = 6
 	orb.rings = 4
 
-	var shard := BoxMesh.new()
-	shard.size = Vector3(0.18, 0.5, 0.18)
-
-	var glyph := LowPolyMesh.new()
-	for i in 8:
-		var angle := TAU * float(i) / 8.0
-		glyph.box(Vector3(cos(angle), 0.0, sin(angle)),
-				Vector3(0.16, 0.04, 0.4), Color.WHITE, Vector3(0.0, -angle, 0.0))
+	var shard := PrismMesh.new()
+	shard.size = Vector3(0.22, 0.62, 0.20)
 
 	var rock := SphereMesh.new()
 	rock.radius = 0.5
@@ -346,12 +353,12 @@ func _meshes() -> Dictionary:
 	rock.radial_segments = 4
 	rock.rings = 2
 
-	var ghost_cylinder := CylinderMesh.new()
-	ghost_cylinder.top_radius = 0.18
-	ghost_cylinder.bottom_radius = 0.55
-	ghost_cylinder.height = 1.5
-	ghost_cylinder.radial_segments = 5
-	var ghost := _baked(ghost_cylinder, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.75, 0.0)))
+	var ghost := LowPolyMesh.new()
+	ghost.oval(Vector3(0, 1.64, 0), Vector3(0.39, 0.44, 0.40), Color.WHITE)
+	ghost.taper(Vector3(0, 0.89, 0), 0.48, 0.31, 1.15, Color.WHITE, 8)
+	for side: float in [-1.0, 1.0]:
+		ghost.segment(Vector3(side * 0.25, 1.35, 0), Vector3(side * 0.45, 0.70, 0.06),
+				0.13, 0.07, Color.WHITE)
 
 	var slash := LowPolyMesh.new()
 	var spread := deg_to_rad(120.0)
@@ -359,26 +366,35 @@ func _meshes() -> Dictionary:
 	for i in 12:
 		var a0 := start + spread * float(i) / 12.0
 		var a1 := start + spread * float(i + 1) / 12.0
-		var i0 := Vector3(cos(a0) * 0.55, 0.0, sin(a0) * 0.55)
-		var i1 := Vector3(cos(a1) * 0.55, 0.0, sin(a1) * 0.55)
+		var i0 := Vector3(cos(a0), 0.0, sin(a0)) * (1.0 - 0.29 * sin(PI * float(i) / 12.0))
+		var i1 := Vector3(cos(a1), 0.0, sin(a1)) * (1.0 - 0.29 * sin(PI * float(i + 1) / 12.0))
 		var o0 := Vector3(cos(a0), 0.0, sin(a0))
 		var o1 := Vector3(cos(a1), 0.0, sin(a1))
 		slash.triangle(i0, o0, o1, Color.WHITE)
 		slash.triangle(i0, o1, i1, Color.WHITE)
 
 	return {
-		"ring": ring,
+		"ring": disc,
 		"disc": disc,
 		"dome": dome,
-		"beam": beam.bake(),
+		"beam": beam,
 		"orb": orb,
 		"shard": shard,
-		"streak": streak.bake(),
-		"glyph": glyph.bake(),
+		"streak": streak,
+		"glyph": disc,
 		"rock": rock,
-		"ghost": ghost,
+		"ghost": ghost.bake(),
 		"slash": slash.bake(),
 	}
+
+func _shaft(tail: float, tip: float) -> ArrayMesh:
+	var mesh := CylinderMesh.new()
+	mesh.height = 1.0
+	mesh.bottom_radius = tail
+	mesh.top_radius = tip
+	mesh.radial_segments = 6
+	mesh.rings = 0
+	return _baked(mesh, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3.BACK * 0.5))
 
 ## Copies a primitive into an ArrayMesh under one transform, keeping its UVs.
 ## The shader needs those UVs for soft_edge, and the node transform is rewritten

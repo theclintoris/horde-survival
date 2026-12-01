@@ -1169,7 +1169,7 @@ func _play_recipe(id: String, caster: Wizard, ctx: Dictionary, halo_seconds := -
 		return
 	caster.cast_at(ctx["aim"], id)
 	if is_instance_valid(spell_fx):
-		spell_fx.set_context(ctx)
+		spell_fx.set_context(ctx, caster)
 		spell_fx.play(SpellRecipes.build(id, ctx) if SpellRecipes.has(id)
 				else SpellRecipes.build_weapon(ctx), SpellRecipes.tint_for(ctx))
 	if not HALO_TINTS.has(id):

@@ -22,6 +22,10 @@ var lifetime := 2.0
 var travelling := false
 var speed := SPEED
 var _remaining_distance := 0.0
+var _age := 0.0
+@onready var _core := get_node_or_null("Mesh") as MeshInstance3D
+@onready var _wake := get_node_or_null("Trail") as Node3D
+@onready var _tail := get_node_or_null("Trail/Tail") as MeshInstance3D
 @onready var _sweep := get_node_or_null("Sweep") as ShapeCast3D
 
 func launch(origin: Vector3, target: Vector3, hit_damage: float, launch_speed: float = SPEED) -> void:
@@ -36,9 +40,10 @@ func launch(origin: Vector3, target: Vector3, hit_damage: float, launch_speed: f
 	if hit_damage > 0.0:
 		_remaining_distance += 2.0
 	lifetime = _remaining_distance / speed + 0.1
-	var trail := get_node_or_null("Trail") as Node3D
-	if trail != null and not direction.is_zero_approx():
-		trail.rotation.y = atan2(direction.x, direction.z)
+	_age = 0.0
+	if _wake != null and not direction.is_zero_approx():
+		var up := Vector3.BACK if absf(direction.y) > 0.98 else Vector3.UP
+		_wake.basis = Basis.looking_at(direction, up, true)
 	travelling = true
 
 static func color_for(element: String, fallback := DEFAULT_COLOR) -> Color:
@@ -49,7 +54,8 @@ func tint(element: String, fallback := DEFAULT_COLOR) -> void:
 	var mesh: MeshInstance3D = $Mesh
 	mesh.set_instance_shader_parameter("bolt_color", color)
 	var tail: MeshInstance3D = $Trail/Tail
-	tail.set_instance_shader_parameter("bolt_color", color.darkened(0.34))
+	tail.set_instance_shader_parameter("bolt_color", color)
+	tail.set_instance_shader_parameter("wake", 1.0)
 
 func _physics_process(delta: float) -> void:
 	if not travelling:
@@ -67,6 +73,15 @@ func _physics_process(delta: float) -> void:
 				_stop()
 				return
 	position += motion
+	_age += delta
+	if _core != null and _tail != null:
+		var pulse := 0.5 + 0.5 * sin(_age * 33.0)
+		var length := lerpf(1.3, 3.65, smoothstep(0.0, 0.13, _age))
+		_core.scale = Vector3.ONE * lerpf(0.88, 1.14, pulse)
+		_core.set_instance_shader_parameter("phase", _age)
+		_tail.scale = Vector3(0.61 + pulse * 0.11, 0.61 + pulse * 0.11, length)
+		_tail.position.z = -0.145 * length
+		_tail.set_instance_shader_parameter("phase", _age)
 	_remaining_distance -= distance
 	lifetime -= delta
 	if _remaining_distance <= 0.0 or lifetime <= 0.0:
