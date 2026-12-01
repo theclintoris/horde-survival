@@ -76,10 +76,14 @@ static var _orb_mesh: SphereMesh
 static var _aura_surface: StandardMaterial3D
 static var _barrier_surface: StandardMaterial3D
 static var _ring_surface: StandardMaterial3D
+static var _rally_surface: ShaderMaterial
 
 ## How many orbs the arcane orbit ring can show. `set_orbit` takes the count the
 ## record paid for and hides the rest.
 const ORBIT_ORBS := 4
+const RALLY_LIFT_SECONDS := 1.0
+const RALLY_LIFT_HEIGHT := 1.55
+const RALLY_GOLD := Color(1.0, 0.84, 0.39, 0.84)
 ## The halo floats above both head-pieces: the wizard's cone reaches 2.47 m and
 ## the cleric's mitre 2.14 m, so a ring at 2.55 never sinks into either.
 const HALO_Y := 2.55
@@ -122,6 +126,9 @@ var _orbit_surface: StandardMaterial3D
 var _orbit_orbs: Array[MeshInstance3D] = []
 var _orbit_radius := 0.0
 var _orbit_count := 0
+var _rally_shell: MeshInstance3D
+var _rally_elapsed := RALLY_LIFT_SECONDS
+var _rally_height := 0.0
 
 func _ready() -> void:
 	_prepare_materials()
@@ -272,7 +279,7 @@ func pose(heading: Vector3, speed: float, delta: float, attack: float = -1.0,
 	_arm_right.rotation = Vector3.ZERO
 	_body.rotation = Vector3.ZERO
 	_head.rotation = Vector3.ZERO
-	_pose_root.position = Vector3(0.0, sin(_idle_time * 3.5) * 0.013 + lift * 0.065, 0.0)
+	_pose_root.position = Vector3(0.0, sin(_idle_time * 3.5) * 0.013 + lift * 0.065 + _rally_height, 0.0)
 	_head.rotation.z = swing * 0.08
 	_leg_left.rotation.x = swing * 0.62
 	_leg_right.rotation.x = -swing * 0.62
@@ -387,6 +394,46 @@ func pose(heading: Vector3, speed: float, delta: float, attack: float = -1.0,
 			orb.position.y = pulse * 0.24
 			orb.scale = Vector3.ONE * (1.08 + 0.22 * pulse)
 
+
+## The revive moves the presentation root. The ground shadow, character body
+## and collision stay where the revive placed them.
+func start_rally_lift() -> void:
+	if _pose_root == null:
+		return
+	if _rally_shell == null:
+		if _rally_surface == null:
+			_rally_surface = ShaderMaterial.new()
+			_rally_surface.shader = preload("res://shaders/spell_glow.gdshader")
+			_rally_surface.set_shader_parameter("profile", 4)
+		_rally_shell = MeshInstance3D.new()
+		_rally_shell.name = "RallyGlow"
+		_rally_shell.mesh = _dome_mesh
+		_rally_shell.material_override = _rally_surface
+		_rally_shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_rally_shell.position.y = 1.26
+		_pose_root.add_child(_rally_shell)
+	_rally_elapsed = 0.0
+	_rally_shell.show()
+	tick_rally_lift(0.0)
+
+func tick_rally_lift(delta: float) -> void:
+	if _rally_elapsed >= RALLY_LIFT_SECONDS:
+		return
+	_rally_elapsed = minf(_rally_elapsed + delta, RALLY_LIFT_SECONDS)
+	var phase := _rally_elapsed / RALLY_LIFT_SECONDS
+	var height := RALLY_LIFT_HEIGHT * smoothstep(0.0, 0.23, phase) * (1.0 - smoothstep(0.69, 1.0, phase))
+	_pose_root.position.y += height - _rally_height
+	_rally_height = height
+
+	var intensity := (0.63 + 0.37 * smoothstep(0.0, 0.14, phase)) * (1.0 - smoothstep(0.78, 1.0, phase))
+	for part: MeshInstance3D in _parts.values():
+		part.set_instance_shader_parameter("rally_glow", intensity)
+	var pulse := 1.0 + 0.065 * sin(phase * TAU * 2.0)
+	_rally_shell.scale = Vector3(2.18, 3.0, 2.18) * pulse
+	_rally_shell.transparency = 1.0 - intensity
+	_rally_shell.set_instance_shader_parameter("glow_color", RALLY_GOLD)
+	_rally_shell.set_instance_shader_parameter("beat_clock", Vector2(_rally_elapsed, phase))
+	_rally_shell.visible = phase < 1.0
 
 func set_status_tint(color: Color) -> void:
 	for part: MeshInstance3D in _parts.values():

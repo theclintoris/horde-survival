@@ -832,6 +832,11 @@ func _tick_numbers(delta: float) -> void:
 		return
 	if is_instance_valid(spell_fx):
 		spell_fx.tick(delta)
+	if party != null:
+		for member in party.members:
+			var body := member.wizard
+			if is_instance_valid(body) and body.rig != null:
+				body.rig.tick_rally_lift(delta)
 
 ## What this player's spells are imbued with; a weapon swing or a nova takes the
 ## same element a projectile does, so Lightning chains off a mace too.
@@ -1178,6 +1183,14 @@ func _play_recipe(id: String, caster: Wizard, ctx: Dictionary, halo_seconds := -
 	caster.cast_at(ctx["aim"], id)
 	if id == "rally":
 		_cue("mend", 0.04)
+		# The only other member in two-player co-op received Rally. On a
+		# guest the cast echo may arrive before the revived state snapshot.
+		if party != null:
+			for member in party.members:
+				var recipient := member.wizard
+				if is_instance_valid(recipient) and recipient != caster and recipient.rig != null:
+					recipient.rig.start_rally_lift()
+					break
 	if is_instance_valid(spell_fx):
 		spell_fx.set_context(ctx, caster)
 		spell_fx.play(SpellRecipes.build(id, ctx) if SpellRecipes.has(id)

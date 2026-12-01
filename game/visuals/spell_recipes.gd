@@ -579,9 +579,9 @@ static func _rally(ctx: Dictionary) -> Array:
 	var beats: Array = [
 		_cast_tell(0.34, 0.27),
 		{"shape": "beam", "at": point, "dir": Vector3.UP, "size": 3.8,
-				"width": 0.56, "life": 0.47, "tint": CORE},
+				"width": 0.56, "life": 0.74, "tint": CORE},
 		{"shape": "glyph", "at": point, "size": 0.66, "grow": 2.5,
-				"spin": -130.0, "life": 0.72},
+				"spin": -130.0, "life": 1.0},
 		{"shape": "ring", "at": point, "size": 0.45, "grow": 3.4,
 				"rise": 1.85, "life": 0.53},
 	]

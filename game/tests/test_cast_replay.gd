@@ -144,3 +144,33 @@ func test_a_host_cast_reaches_the_guest_through_the_wire() -> void:
 	_clear(guest.profile_path)
 	host.free()
 	guest.free()
+
+func test_rally_replay_lifts_and_lights_the_recipient_for_one_second() -> void:
+	var main := _guest_main()
+	var cleric := main.spawn_guest_body(1, "cleric")
+	var body := main.player
+	var at := body.position
+	var health := body.health
+	var defensive_layer := body.collision_layer
+	main.guest.on_cast(main, _row(1, "rally", 1))
+	var rig := body.rig
+	assert_true(rig._rally_shell != null and rig._rally_shell.visible, "the recipient's glow starts")
+	assert_eq(cleric.rig._rally_shell, null, "Rally does not lift the Cleric")
+	main._tick_numbers(0.25)
+	assert_almost_eq(rig._rally_height, ActorVisual.RALLY_LIFT_HEIGHT, 0.001, "the recipient rises")
+	var lift := rig._pose_root.position.y
+	body.tick_remote(0.016)
+	assert_true(rig._pose_root.position.y > 1.4, "walking and cast poses preserve the lift")
+	assert_eq(body.position, at, "the hitbox retains its ground position")
+	assert_eq(body.collision_layer, defensive_layer, "collision stays active")
+	assert_eq(body.health, health, "the replay is visual only")
+	main.clock.pause()
+	main._tick_numbers(1.0)
+	assert_almost_eq(rig._rally_height, lift, 0.01, "the lift freezes on the card screen")
+	main.clock.resume()
+	main._tick_numbers(0.74)
+	assert_true(rig._rally_shell.visible, "visible before the one-second boundary")
+	main._tick_numbers(0.01)
+	assert_almost_eq(rig._rally_height, 0.0, 0.001, "the recipient lands at one second")
+	assert_true(not rig._rally_shell.visible, "the glow clears at one second")
+	main.free()
