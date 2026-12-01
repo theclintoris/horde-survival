@@ -1,7 +1,10 @@
-# Horde Survival — handoff (e317fd7)
+# Horde Survival — handoff (dfc77d8)
 
 Present-tense status for anyone picking this up cold. Design history lives in `HANDOFF.md`;
 this file is "where the work is right now and what to do next".
+
+A fresh, self-contained orientation written 2026-12-01 lives at
+`docs/superpowers/handoffs/2026-12-01-handoff.md`; where the two disagree, that one is newer.
 
 ## Since this milestone
 - **Guards stop and throw from where they stand**: a guard whose throw clock is ready
@@ -87,7 +90,7 @@ this file is "where the work is right now and what to do next".
 ## Run it
 - Godot **4.7.2** standard build at `D:\GameDev\bin\godot.cmd`.
 - Suite: `D:\GameDev\bin\godot.cmd --headless --path game --script res://tests/run_all.gd`
-  → **`TESTS 857 passed 0 failed`**, and the process exits 0 with no leak warnings. Three
+  → **`TESTS 874 passed 0 failed`**, and the process exits 0 with no leak warnings. Three
   log lines is normal. Nodes a test builds by hand go through `TestCase.track(...)` so the
   runner can free them (`game/tests/test_case.gd` `cleanup`), and the audio director skips
   playback under the headless Dummy driver, which never releases a started stream.
@@ -102,7 +105,7 @@ this file is "where the work is right now and what to do next".
   or Windows holds a file lock).
 
 ## Where the work is
-Branch **`main`**, HEAD **`e317fd7`**. It contains a playable
+Branch **`main`**, HEAD **`dfc77d8`**. It contains a playable
 single-player run: choose any of the ten classes on the title screen (wizard, cleric, paladin,
 knight, rogue, assassin, ranger, sorcerer, necromancer, warlock - the eight new kits are a
 first pass and nineteen of their rows wait on systems that do not exist yet), fight a horde in a looping
@@ -124,8 +127,8 @@ Built and wired this milestone:
   Catalogue is 19 rows (13 tier 1, 6 tier 2) in `game/run/run_modifiers.json`.
 - **Bosses** — `game/run/boss_defs.json`, `game/run/boss.gd`, summoned from
   `game/run/timeline.json`; horde pauses while a boss lives; the boss owns the ending.
-- **Classes** — `game/classes/classes.json` (wizard, cleric), `class_openers.json`,
-  `game/classes/cleric.json` (9 rows), `game/ui/hero_select.tscn` (no shop tab any more).
+- **Classes** — ten rows in `game/classes/classes.json`, `class_openers.json`, ten kit files
+  (cleric has 9 rows), `game/ui/hero_select.tscn` (two-column grid plus a detail panel).
 - **Cleric body** — `ActorModels.cleric()` in `game/visuals/actor_models.gd`: mitre, stole,
   wide robe, mace; installed by `ActorVisual.set_model()` when the class is picked.
 
