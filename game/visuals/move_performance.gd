@@ -59,6 +59,7 @@ const _ARCHETYPE_OF := {
 	"sanctuary": "hold",
 	"consecration": "plant",
 	"absolution": "slam",
+	"rally": "raise",
 }
 
 ## archetype -> keyed curve. One block per archetype, with the silhouette it is

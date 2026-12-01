@@ -7,5 +7,6 @@
 	{"id": "hymn_of_renewal", "name": "Hymn of Renewal", "emitter": "aura", "cooldown": 0.0, "duration": 8.0, "radius": 6.0, "base_heal": 4.0, "aspects": ["strength", "reach", "duration", "multicast"]},
 	{"id": "sanctuary", "name": "Sanctuary", "emitter": "aura", "cooldown": 18.0, "duration": 6.0, "radius": 6.0, "reduction": 0.15, "aspects": ["reach", "duration", "reduction"]},
 	{"id": "consecration", "name": "Consecration", "emitter": "placed_rune", "cooldown": 14.0, "duration": 8.0, "radius": 3.5, "base": 5.0, "base_heal": 6.0, "aspects": ["strength", "reach", "duration", "multicast"]},
-	{"id": "absolution", "name": "Absolution", "emitter": "nova", "base": 30.0, "cooldown": 20.0, "radius": 7.0, "cleanse": ["burn", "poison", "chilled"], "aspects": ["strength", "speed", "reach", "multicast"]}
+	{"id": "absolution", "name": "Absolution", "emitter": "nova", "base": 30.0, "cooldown": 20.0, "radius": 7.0, "cleanse": ["burn", "poison", "chilled"], "aspects": ["strength", "speed", "reach", "multicast"]},
+	{"id": "rally", "name": "Rally", "emitter": "revive", "cooldown": 180.0, "radius": 6.0, "coop_only": true, "aspects": ["speed", "reach"]}
 ]

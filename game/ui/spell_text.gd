@@ -19,6 +19,7 @@ const VERBS := {
 	"pull_zone": "Pulls enemies toward a point",
 	"mobility": "Blinks you toward your aim",
 	"barrier": "Shields you",
+	"revive": "Instantly revives a downed ally",
 	"placed_rune": "Places a rune that burns what stands in it",
 	"orbit": "Orbits around you",
 	"slow_field": "Slows everything inside",
@@ -37,7 +38,7 @@ const AURA_HEAL_VERB := "Radiates healing while you stand in it"
 ## Emitters whose area is worth naming. A projectile's `area` is its splash,
 ## but a bolt's line already says "nearest enemy", so the metres are noise.
 const AREA_EMITTERS := ["nova", "aura", "barrier", "placed_rune", "pull_zone",
-		"slow_field", "delayed_strike"]
+		"slow_field", "delayed_strike", "revive"]
 
 ## Rank tags are abbreviated: the panel is 380 wide and a spell can hold four
 ## aspects, so full names would wrap the line into three rows.

@@ -41,6 +41,14 @@ func tick(delta: float, enemies: Array, context: Dictionary = {}) -> void:
 	_cooldown = maxf(0.0, _cooldown - minf(delta, 0.10))
 	if _cooldown > 0.0:
 		return
+	if definition != null and definition.emitter == "revive":
+		if CastRules.wants(definition, true, context):
+			_arm_cast()
+			last_target = context["revive_target"]
+			last_damage = 0.0
+			last_crit = false
+			cast_fired.emit(origin, last_target, 0.0, last_target)
+		return
 	var targets := _targets(enemies, _emission_count())
 	var probe := {
 		"enemy_in_range": not targets.is_empty(),
@@ -49,10 +57,7 @@ func tick(delta: float, enemies: Array, context: Dictionary = {}) -> void:
 	}
 	if not CastRules.wants(definition, true, probe):
 		return
-	var step := cast_cadence()
-	_cooldown = maxf(step, effect_duration()) if definition.cadence <= 0.0 else step
-	_rearm = _cooldown
-	casts += 1
+	var step := _arm_cast()
 	if targets.is_empty():
 		# A persistent effect or a heal: it happens where the caster stands. The
 		# cast still carries its damage: a rune placed with nothing in sight
@@ -78,6 +83,13 @@ func tick(delta: float, enemies: Array, context: Dictionary = {}) -> void:
 		# caster's ground even when an enemy was in range to arm the cast.
 		var at := origin if definition.base_heal > 0.0 else last_target
 		cast_fired.emit(origin, aim, last_damage, at)
+
+func _arm_cast() -> float:
+	var step := cast_cadence()
+	_cooldown = maxf(step, effect_duration()) if definition.cadence <= 0.0 else step
+	_rearm = _cooldown
+	casts += 1
+	return step
 
 ## The number a cast carries: its aspect-scaled base, the draft's damage bonus
 ## and the crit roll, rolled once per cast. The character DPS term belongs to

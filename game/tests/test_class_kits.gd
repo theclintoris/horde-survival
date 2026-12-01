@@ -2,7 +2,7 @@ extends TestCase
 
 const EMITTERS := ["weapon", "projectile", "nova", "barrier", "blessing", "aura",
 	"placed_rune", "line", "pull_zone", "mobility", "orbit", "slow_field",
-	"delayed_strike", "summon_persistent", "raise_corpse"]
+	"delayed_strike", "summon_persistent", "raise_corpse", "revive"]
 const BUFF_KEYS := ["damage_bonus", "cast_speed_bonus", "speed_bonus", "dodge_bonus", "reduction", "base_heal"]
 
 func _rows() -> Dictionary:
@@ -34,10 +34,9 @@ func test_kit_rows_are_well_formed() -> void:
 						live = true
 				assert_true(live, str(row["id"]) + " buff row has no live key")
 
-func test_cleric_is_the_only_short_kit() -> void:
+func test_every_kit_authors_ten_abilities() -> void:
 	for id in _rows():
-		var expected := 9 if str(id) == "cleric" else 10
-		assert_eq(ClassKit.rows_for(str(id)).size(), expected, str(id))
+		assert_eq(ClassKit.rows_for(str(id)).size(), 10, str(id))
 
 func test_inert_rows_are_data_only_not_broken() -> void:
 	# A row with no damage and no heal resolves, and its definition carries zeros.

@@ -206,3 +206,26 @@ func test_a_halo_cast_and_a_plain_cast_both_echo() -> void:
 	var echoed := _echoed(stub, 1)
 	assert_eq(str(echoed.get("ability", "")), "zeal", "the halo spell is named")
 	main.free()
+
+func test_rally_echoes_the_cleric_and_revived_ally() -> void:
+	var main := _main("cleric")
+	var ally := main.spawn_guest_body(2, "wizard")
+	ally.position = main.player.position + Vector3(4.0, 0.0, 0.0)
+	ally.take_damage(500.0)
+	main._apply_card_for(main.party.member(1), {
+		"kind": "learn", "ability_id": "rally", "aspect": "speed", "ranks": 0,
+	})
+	var stub := _attach_stub(main)
+	main.tick(RunClock.MAX_STEP)
+	var rallies := []
+	for i in stub.sent.size():
+		var cast := _echoed(stub, i)
+		if cast.get("ability") == "rally":
+			rallies.append(cast)
+	assert_eq(rallies.size(), 1, "one reliable Rally animation is sent")
+	if rallies.size() == 1:
+		assert_eq(rallies[0]["member"], 1, "the echo names the Cleric who cast")
+		assert_eq(rallies[0]["target"], ally.position, "the echo lands on the ally")
+		assert_eq(rallies[0]["element"], "", "Rally keeps its own gold effect")
+	assert_eq(main.party.member(2).state, Party.State.ALIVE, "the host performed the revive")
+	main.free()

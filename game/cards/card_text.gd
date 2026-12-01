@@ -44,12 +44,15 @@ static func detail(card: Dictionary, context: Dictionary) -> String:
 		return "%s %s → %s · %s" % [field,
 				_aspect_amount(field, float(card.get("before", 0.0))),
 				_aspect_amount(field, float(card.get("after", 0.0))), scope]
+	var is_rally := str(card.get("ability_id", "")) == "rally"
 	if kind == "learn":
 		var ranks := int(card.get("ranks", 0))
-		return "New spell" if ranks <= 0 else "New spell · %d ranks" % ranks
+		var effect := "Instantly revives a nearby downed ally" if is_rally else "New spell"
+		return effect if ranks <= 0 else "%s · %d ranks" % [effect, ranks]
 	if kind == "replace":
 		var level := int(card.get("new_level", 1))
-		return "Keeps %d ranks · arrives at level %d · 80%% of the leaving spell" % [level - 1, level]
+		var result := "Keeps %d ranks · arrives at level %d · 80%% of the leaving spell" % [level - 1, level]
+		return "Instantly revives a nearby downed ally · " + result if is_rally else result
 	var before: float = context.get("stat_total", 0.0)
 	# `totals` is the whole map, so an absent stat means the build holds none of it -
 	# not that it holds whatever `stat_total` (one hardcoded stat) happens to be.

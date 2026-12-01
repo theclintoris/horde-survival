@@ -46,7 +46,7 @@ const IDS := [
 	"arcane_bolt", "arcane_blast", "mana_lance", "gravity_well", "blink",
 	"ward", "sigil", "arcane_orbit", "time_warp", "meteor",
 	"mace", "mend", "zeal", "swiftness", "warding_light",
-	"hymn_of_renewal", "sanctuary", "consecration", "absolution",
+	"hymn_of_renewal", "sanctuary", "consecration", "absolution", "rally",
 ]
 
 ## The eight roster classes share a shape grammar instead of a recipe function
@@ -197,6 +197,8 @@ static func _authored(id: String, ctx: Dictionary) -> Array:
 			return _consecration(ctx)
 		"absolution":
 			return _absolution(ctx)
+		"rally":
+			return _rally(ctx)
 	if ROSTER.has(id):
 		return _by_family(str(ROSTER[id]["family"]), ctx, ROSTER[id])
 	return []
@@ -570,6 +572,22 @@ static func _absolution(ctx: Dictionary) -> Array:
 	for i in 3:
 		beats.append({"shape": "ring", "at": "body", "size": float(sizes[i]),
 				"grow": 1.6, "rise": 2.0, "delay": 0.06 * float(i), "life": 0.5})
+	return beats
+
+static func _rally(ctx: Dictionary) -> Array:
+	var point := _target(ctx)
+	var beats: Array = [
+		_cast_tell(0.34, 0.27),
+		{"shape": "beam", "at": point, "dir": Vector3.UP, "size": 3.8,
+				"width": 0.56, "life": 0.47, "tint": CORE},
+		{"shape": "glyph", "at": point, "size": 0.66, "grow": 2.5,
+				"spin": -130.0, "life": 0.72},
+		{"shape": "ring", "at": point, "size": 0.45, "grow": 3.4,
+				"rise": 1.85, "life": 0.53},
+	]
+	for i in 4:
+		beats.append({"shape": "shard", "at": _ring_point(point, 0.88, i, 4),
+				"size": 0.42, "rise": 1.35, "life": 0.42, "delay": 0.04 * i})
 	return beats
 
 # --- roster classes -------------------------------------------------------

@@ -1,7 +1,7 @@
 extends TestCase
 
 const ICON_DIRS := ["abilities", "upgrades"]
-const ROSTER_SIZE := 99
+const ROSTER_SIZE := 100
 
 
 ## Every class row in classes.json, so a new class cannot ship without icons.

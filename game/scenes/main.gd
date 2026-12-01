@@ -942,14 +942,22 @@ func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target
 		damage: float, at := Vector3.INF) -> void:
 	if _finished or member == null or who == null or who.definition == null:
 		return
-	_cue(who.definition.id, 0.04)
 	# The kit row and the AbilityDef are the same JSON row in a real run; a test
 	# can hand over a different row, so the row names the emitter when present.
 	# Slot 0 of player 1 keeps using `kit_row`; every other cast reads its own.
 	var local := member.id == 1 and who == ability
 	var row := kit_row if local else ClassKit.row(member.class_id, who.definition.id)
 	var emitter := str(row.get("emitter", who.emitter_kind()))
+	if emitter != "revive":
+		_cue(who.definition.id, 0.04)
 	match emitter:
+		"revive":
+			var downed := _rally_target(member, origin, who.cast_area())
+			if downed == null:
+				return
+			at = downed.wizard.global_position if downed.wizard.is_inside_tree() else downed.wizard.position
+			_revive_member(downed)
+			_refresh_enemy_targets()
 		"weapon":
 			# resolve_weapon reads the cast's damage from the ability, exactly as
 			# it was emitted; keep the direct call and the signal in agreement.
@@ -1138,7 +1146,7 @@ func _play_cast(member: PartyMember, who: Ability, row: Dictionary, origin: Vect
 		"reach": who.cast_range(),
 		"duration": who.effect_duration(),
 		"delay": who.definition.delay,
-		"element": _imbue_of(member),
+		"element": "" if id == "rally" else _imbue_of(member),
 		"base_tint": SpellRecipes.CLASS_TINTS.get(member.class_id,
 				SpellRecipes.CLASS_TINTS["wizard"]),
 	}
@@ -1168,6 +1176,8 @@ func _play_recipe(id: String, caster: Wizard, ctx: Dictionary, halo_seconds := -
 	if caster == null:
 		return
 	caster.cast_at(ctx["aim"], id)
+	if id == "rally":
+		_cue("mend", 0.04)
 	if is_instance_valid(spell_fx):
 		spell_fx.set_context(ctx, caster)
 		spell_fx.play(SpellRecipes.build(id, ctx) if SpellRecipes.has(id)
@@ -1668,10 +1678,30 @@ func _revive_member(member: PartyMember) -> void:
 		return
 	member.revive()
 	var body := member.wizard
-	body.heal(member.base_health * member.revive_fraction)
+	body.health = body.max_health * member.revive_fraction
 	body.visible = true
 	body.collision_layer = 1
 	_set_member_casts(member, true)
+
+## Selects a downed teammate on the host. The five-second revive and Rally
+## share the body restoration path and the previously recorded death count.
+func _rally_target(member: PartyMember, origin: Vector3, radius: float) -> PartyMember:
+	if remote or party == null or session == null or member.class_id != "cleric" \
+			or not member.is_alive() or not session.players.has(member.id):
+		return null
+	var nearest: PartyMember = null
+	var best_distance := radius * radius
+	for candidate in party.members:
+		if candidate == member or candidate.state != Party.State.DOWNED \
+				or not session.players.has(candidate.id) or not is_instance_valid(candidate.wizard):
+			continue
+		var body := candidate.wizard
+		var at := body.global_position if body.is_inside_tree() else body.position
+		var distance := Vector2(at.x - origin.x, at.z - origin.z).length_squared()
+		if distance <= best_distance:
+			best_distance = distance
+			nearest = candidate
+	return nearest
 
 ## How far along a downed member's revive is, in seconds on the run clock. An
 ## unknown id reads zero.
@@ -2119,6 +2149,14 @@ func tick(delta: float) -> void:
 					if level > 0:
 						who.level = level
 				who.apply_modifiers(effective_mods())
+				if who.emitter_kind() == "revive":
+					var downed := _rally_target(member, who.origin, who.cast_area())
+					var target := Vector3.INF
+					if downed != null:
+						var ally := downed.wizard
+						target = ally.global_position if ally.is_inside_tree() else ally.position
+					who.tick(delta, [], {"revive_target": target})
+					continue
 				var missing := body.max_health - body.health
 				var context := {
 					"missing_hp": missing,
@@ -2642,6 +2680,8 @@ func _draw_offers(context: Dictionary, member: PartyMember = null) -> Array[Dict
 	# The deck owns the four-card rule and already excludes banished ids; the
 	# draw is not retried, so a banish costs that card instead of a slot on every
 	# later screen.
+	if session == null or session.players.size() < 2:
+		pool = pool.filter(func(id): return not bool(ClassKit.any_row(str(id)).get("coop_only", false)))
 	return CardDeck.level_up(context, rng, kinds, pool, draw_class, draft.banished_ids())
 
 func _reroll_offers() -> void:

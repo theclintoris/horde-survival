@@ -11,7 +11,7 @@ const NEW_SPELL_CHANCE := 0.25
 
 ## These emitters read the grown circle, so Reach previews `radius` for them.
 ## Every other row emits at `cast_range()`, whose default is the flat 14 m.
-const AREA_EMITTERS := ["weapon", "nova", "aura", "barrier", "placed_rune"]
+const AREA_EMITTERS := ["weapon", "nova", "aura", "barrier", "placed_rune", "revive"]
 
 ## Draws one level-up screen: four cards, two of them spell cards (aspects of
 ## spells the build already holds, or one new-spell card on a 25% roll) and two

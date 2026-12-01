@@ -587,6 +587,15 @@ def c_absolution(e, h):
         mote(e, x, y, 10, light(CREAM, 0.35), 180)
 
 
+def c_rally(e, h):
+    rune_ring(e, 512, 701, 266, 90, 28, h)
+    e.poly([(512, 244), (706, 475), (627, 475), (627, 618), (397, 618),
+            (397, 475), (318, 475)], h)
+    cross_shape(e, 512, 472, 125, 152, 40, light(CREAM, 0.29))
+    sparkle(e, 742, 317, 36, light(CREAM, 0.45))
+    sparkle(e, 292, 544, 27, light(CREAM, 0.38))
+
+
 # ---------------------------------------------------------------- stats
 def s_damage(e, h):
     e.arc(512, 512, 306, 306, 205, 335, 16, light(h, 0.30), 150)
@@ -762,6 +771,7 @@ ICONS = [
     ("abilities", "sanctuary", CLER, c_sanctuary),
     ("abilities", "consecration", CLER, c_consecration),
     ("abilities", "absolution", CLER, c_absolution),
+    ("abilities", "rally", CLER, c_rally),
     # stats
     ("upgrades", "damage", STAT, s_damage),
     ("upgrades", "cast_speed", STAT, s_cast_speed),

@@ -8,6 +8,9 @@ const PERSISTENT: Array[String] = ["aura", "barrier", "placed_rune"]
 static func wants(def: AbilityDef, cooldown_ready: bool, context: Dictionary) -> bool:
 	if def == null or not cooldown_ready:
 		return false
+	if def.emitter == "revive":
+		var target: Vector3 = context.get("revive_target", Vector3.INF)
+		return target.is_finite()
 	if PERSISTENT.has(def.emitter):
 		return true
 	if def.base_heal > 0.0:

@@ -1,18 +1,20 @@
 extends TestCase
 
-const ALLOWED := ["weapon", "blessing", "aura", "barrier", "placed_rune", "nova"]
+const ALLOWED := ["weapon", "blessing", "aura", "barrier", "placed_rune", "nova", "revive"]
 
 func _rows() -> Array:
 	var text := FileAccess.get_file_as_string("res://classes/cleric.json")
 	return JSON.parse_string(text) as Array
 
-func test_the_cleric_has_exactly_nine_abilities() -> void:
-	var rows := _rows()
-	assert_eq(rows.size(), 9, "nine buildable abilities")
+func test_the_cleric_authors_ten_abilities() -> void:
+	assert_eq(_rows().size(), 10, "ten authored abilities, including Rally")
 
-func test_rally_is_not_in_the_kit() -> void:
-	for row in _rows():
-		assert_true(str(row["id"]) != "rally", "Rally is co-op only and out of scope")
+func test_rally_is_an_instant_revive_for_coop_only() -> void:
+	var row := ClassKit.row("cleric", "rally")
+	assert_eq(row.get("coop_only"), true, "Rally is co-op only")
+	assert_eq(row.get("emitter"), "revive", "revive emitter")
+	assert_eq(row.get("cooldown"), 180.0, "three-minute base cooldown")
+	assert_eq(row.get("radius"), 6.0, "base range")
 
 func test_every_emitter_is_shared() -> void:
 	for row in _rows():
