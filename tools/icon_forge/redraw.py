@@ -21,6 +21,9 @@ BONE = "#fff1d4"
 # stays legible when it is paired with a second symbol or stamped on a badge.
 # p = solid polygon, c = engraved polygon, l = rounded stroke, o = disc, r = ring.
 GLYPHS = {
+    "flute": "p 2 15 20 5 23 8 5 18; o 8 14 1.3; o 12 12 1.3; o 16 10 1.3; l 4 17 6 21",
+    "notes": "l 7 18 7 5 19 2 19 14; o 4 18 3; o 16 15 3",
+
     "comet": "p 2 21 7 8 13 3 20 4 22 10 17 17; c 4 19 14 10 10 10",
     "burst": "p 12 1 15 8 22 5 19 12 23 17 16 17 12 23 9 17 2 19 5 12 2 5 9 8",
     "spear": "p 22 2 18 13 14 13 6 22 2 18 11 10 11 6; l 15 9 19 5",
@@ -96,6 +99,19 @@ GLYPHS = {
 # Each ability has its own composition. One glyph is centered, two combine a
 # dominant glyph with a smaller inset, three read as a fan or a cluster.
 SETS = {
+    "bard": ("#df80b7", """
+pied_piper flute notes
+battle_ballad horn spark
+quickstep_reel notes chevrons
+iron_chorus helm bell
+falcon_fanfare wing target
+grand_crescendo burst notes
+warding_refrain shield flute
+mending_melody heart notes
+renewal_nocturne leaf heart
+cleansing_canticle sun flute
+"""),
+
     "assassin": ("#e87387", """
 dagger dagger
 ghost_step mask boot
@@ -243,6 +259,7 @@ water #78d7ef drop
 """
 
 DEBUFFS = """
+charmed #ef88da notes
 burn #ff9753 flame
 poison #aee66a vial
 chilled #a1e9ff snow

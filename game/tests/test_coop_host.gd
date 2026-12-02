@@ -115,3 +115,33 @@ func test_actual_healing_and_damage_are_scored_for_each_member() -> void:
 	assert_almost_eq(main.run_score.row_for(2)[&"damage_received"], 4.0, 0.001, "overkill is excluded")
 	assert_eq(main.run_score.row_for(1)[&"damage_received"], 0.0, "host did not take damage")
 	main.free()
+
+func test_guest_gems_level_up_the_whole_party() -> void:
+	var main := _host()
+	var guest := main.spawn_guest_body(2, "bard")
+	guest.position = Vector3(15.0, 0.0, 0.0)
+	main.gems.drop(guest.position, main.xp.next_threshold())
+	main._collect_experience(0.1)
+	assert_true(main.gems.gems.is_empty(), "guest can collect far from the host")
+	assert_eq(main.xp.level, 2, "guest pickup feeds shared XP")
+	assert_true(main._offers_by_member.has(1) and main._offers_by_member.has(2), "both heroes get a draft")
+	var players: Array = CoopHost.new().state_for(main)["players"]
+	assert_eq(players[0][7], 2, "host gets level two")
+	assert_eq(players[1][7], 2, "guest gets level two")
+	main.free()
+
+func test_downed_guest_cannot_collect_but_can_after_revival() -> void:
+	var main := _host()
+	var guest := main.spawn_guest_body(2, "bard")
+	guest.position = Vector3(15.0, 0.0, 0.0)
+	main.party.on_defeated(2)
+	guest.health = 0.0
+	main.gems.drop(guest.position, 1.0)
+	main._collect_experience(0.1)
+	assert_eq(main.gems.gems.size(), 1, "the gem stays beside the downed body")
+	main.party.member(2).state = PartyMember.State.ALIVE
+	guest.health = guest.max_health * 0.5
+	main._collect_experience(0.1)
+	assert_eq(main.gems.gems.size(), 0, "the same hero can collect again after revival")
+	assert_almost_eq(main.xp.experience, 1.0, 0.001, "one shared XP award")
+	main.free()

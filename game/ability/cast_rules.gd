@@ -11,6 +11,9 @@ static func wants(def: AbilityDef, cooldown_ready: bool, context: Dictionary) ->
 	if def.emitter == "revive":
 		var target: Vector3 = context.get("revive_target", Vector3.INF)
 		return target.is_finite()
+	if def.emitter in ["song", "piper"]:
+		var target: Vector3 = context.get("support_target", Vector3.INF)
+		return target.is_finite()
 	if PERSISTENT.has(def.emitter):
 		return true
 	if def.base_heal > 0.0:

@@ -28,6 +28,8 @@ class_name AbilityDef
 @export var shield := 0.0
 @export var reduction := 0.0
 @export var cleanse: Array[String] = []
+@export var song_stat := ""
+@export var song_amount := 0.0
 @export var instant := false
 @export var emitter := "projectile"
 @export var arc_degrees := 110.0

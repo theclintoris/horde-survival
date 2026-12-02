@@ -18,7 +18,7 @@ class_name MetaProgress
 const MAX_LEVEL := 10
 
 # Temporary unlock rules until class-specific requirements are designed.
-const STARTER_HEROES := ["wizard", "cleric", "knight", "ranger"]
+const STARTER_HEROES := ["wizard", "cleric", "knight", "ranger", "bard"]
 const HERO_UNLOCK_COST := 500
 
 const OFFENCE_BASE := 130

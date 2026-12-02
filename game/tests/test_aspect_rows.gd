@@ -18,7 +18,10 @@ func test_every_row_lists_aspects() -> void:
 		for row in ClassKit.rows_for(class_id):
 			var id := str(row.get("id", ""))
 			assert_true(row.has("aspects"), "%s is authored" % id)
-			assert_true((row.get("aspects", []) as Array).size() >= 2, "%s offers at least two" % id)
+			if row.get("emitter") == "piper":
+				assert_eq(_authored(row), [Aspects.REACH], "Pied Piper keeps its duration and cooldown fixed")
+			else:
+				assert_true((row.get("aspects", []) as Array).size() >= 2, "%s offers at least two" % id)
 			var def := ClassKit.definition_for(class_id, id)
 			assert_eq(def.aspects, _authored(row), "%s projects the authored list" % id)
 

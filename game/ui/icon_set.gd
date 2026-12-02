@@ -9,7 +9,7 @@ class_name IconSet
 
 const ABILITY_DIR := "res://ui/icons/abilities/"
 const UPGRADE_DIR := "res://ui/icons/upgrades/"
-const DEBUFFS := ["burn", "poison", "chilled", "corroded", "soaked"]
+const DEBUFFS := ["burn", "poison", "chilled", "corroded", "soaked", "charmed"]
 const DEBUFF_BADGES := &"debuff_badges"
 const DEBUFF_DIR := "res://ui/icons/debuffs/"
 

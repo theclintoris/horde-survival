@@ -26,6 +26,7 @@ const AT_NAMES := ["feet", "muzzle", "target", "aim_end", "body", "overhead"]
 const CLASS_TINTS := {
 	"wizard": Color(0.55, 0.47, 1.0),
 	"cleric": Color(1.0, 0.86, 0.45),
+	"bard": Color(0.91, 0.58, 0.77),
 	# The roster classes each own one hue, so two players of different classes
 	# never read as the same caster in a crowded fight.
 	"knight": Color(0.66, 0.76, 0.90),
@@ -53,6 +54,16 @@ const IDS := [
 ## each: every row names a family and the numbers that family needs. A bow shot
 ## and a fan of knives differ by `arrows` and `fan`, not by code.
 const ROSTER := {
+	"pied_piper": {"family": "music", "color": "#f28aff", "piper": true},
+	"battle_ballad": {"family": "music", "color": "#ffb45e", "piper": false},
+	"quickstep_reel": {"family": "music", "color": "#96e9ff", "piper": false},
+	"iron_chorus": {"family": "music", "color": "#d7dfea", "piper": false},
+	"falcon_fanfare": {"family": "music", "color": "#ffdc73", "piper": false},
+	"grand_crescendo": {"family": "music", "color": "#fda3d4", "piper": false},
+	"warding_refrain": {"family": "music", "color": "#9ae2ef", "piper": false},
+	"mending_melody": {"family": "music", "color": "#a0ffc7", "piper": false},
+	"renewal_nocturne": {"family": "music", "color": "#a1e882", "piper": false},
+	"cleansing_canticle": {"family": "music", "color": "#fff0b9", "piper": false},
 	# --- knight ---
 	"longsword": {"family": "blade", "slashes": 2},
 	"shield_bash": {"family": "slam"},
@@ -598,6 +609,8 @@ static func _rally(ctx: Dictionary) -> Array:
 
 static func _by_family(family: String, ctx: Dictionary, row: Dictionary) -> Array:
 	match family:
+		"music":
+			return _music(ctx, Color(str(row["color"])), bool(row["piper"]))
 		"bow":
 			return _bow(ctx, int(row.get("arrows", 1)), float(row.get("fan", 0.0)))
 		"rain":
@@ -631,6 +644,25 @@ static func _by_family(family: String, ctx: Dictionary, row: Dictionary) -> Arra
 		"falling":
 			return _falling(ctx)
 	return []
+
+static func _music(ctx: Dictionary, tint: Color, piper: bool) -> Array:
+	var origin := _origin(ctx)
+	var target := _target(ctx)
+	var radius := float(ctx.get("radius", 8.0))
+	var beats: Array = []
+	for i in range(3):
+		beats.append({"shape": "ring", "at": "feet", "size": radius * (0.35 + i * 0.26),
+				"delay": i * 0.13, "life": 0.72, "alpha": 0.59, "tint": tint})
+	for i in range(7):
+		var theta := TAU * float(i) / 7.0
+		var toward := Vector3(cos(theta), 0.0, sin(theta))
+		var start := origin + Vector3.UP * 1.55 + toward * 0.48
+		beats.append({"shape": "orb", "at": start, "travel": toward * (2.6 if piper else 1.7), "rise": 1.6,
+				"size": 0.11 + (i % 3) * 0.045, "delay": i * 0.065, "life": 0.88, "tint": tint})
+	if not piper:
+		beats.append({"shape": "ring", "at": target + Vector3.UP * 0.16,
+				"size": 1.75, "delay": 0.18, "life": 1.05, "alpha": 0.82, "tint": tint})
+	return beats
 
 ## Arrows: a short tracer off the bow plus one arrowhead per shot, fanned
 ## across the weapon's cone and landing where the cast was aimed. The bow keeps

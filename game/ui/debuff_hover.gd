@@ -1,6 +1,7 @@
 extends PanelContainer
 
 const TEXT := {
+	"charmed": ["Charmed", "Follows the Bard without attacking."],
 	"burn": ["Burn", "Deals fire damage over time."],
 	"poison": ["Poison", "Deals damage over time.\nEach stack adds its own damage."],
 	"chilled": ["Chilled", "Slows movement and attacks."],

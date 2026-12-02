@@ -2,6 +2,7 @@ extends TestCase
 
 func _run() -> Main:
 	var main := Main.new()
+	main.profile_path = "user://test_hit_geometry_physics_profile.json"
 	_tree().root.add_child(main)
 	main.start_run()
 	main.spawner.alive_cap = 0

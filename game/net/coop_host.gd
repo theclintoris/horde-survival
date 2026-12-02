@@ -34,19 +34,29 @@ func tick(main: Main, delta: float) -> int:
 	var sent := 0
 	while _accum >= interval:
 		_accum -= interval
-		var bytes := CoopProtocol.encode(state_for(main))
-		if bytes.size() > max_bytes:
+		var frame := _collect_state(main)
+		if main.coop == null:
+			sent += _send_frame(main, frame, _party_center(main), 0)
 			continue
-		transport.send_unreliable(0, bytes)
-		sent += bytes.size()
+		for member in main.party.members:
+			var peer_id := main.coop.peer_for_member(member.id)
+			if peer_id > 0 and is_instance_valid(member.wizard):
+				sent += _send_frame(main, frame, member.wizard.position, peer_id)
 	return sent
 
-## One frame of the run as the guest sees it: both bodies, live enemies, the
-## gems and runes on the ground, the boss, and the wire events queued since the
-## last frame. A frame that would not fit one datagram loses gems first and then
-## the enemies farthest from the party; players, the boss, the runes and the
-## events are never trimmed.
+func _send_frame(main: Main, frame: Dictionary, focus: Vector3, peer_id: int) -> int:
+	var bytes := CoopProtocol.encode(_fit_state(main, frame, focus))
+	if bytes.size() > max_bytes:
+		return 0
+	transport.send_unreliable(peer_id, bytes)
+	return bytes.size()
+
 func state_for(main: Main) -> Dictionary:
+	return _fit_state(main, _collect_state(main), _party_center(main))
+
+## Collect shared data once. Each guest's packed snapshot favors enemies and
+## gems near that guest, including when teammates are spread around the arena.
+func _collect_state(main: Main) -> Dictionary:
 	var players: Array = []
 	var host: PartyMember = main.party.members[0] if not main.party.members.is_empty() else null
 	for member in main.party.members:
@@ -90,32 +100,53 @@ func state_for(main: Main) -> Dictionary:
 			boss["attack"] = boss_enemy.current_attack
 	var events: Array = main.take_net_events()
 	var gems: Array = main.gems.snapshot()
-	var message := _state_message(main, players, enemies, gems, runes, boss, events)
-	if CoopProtocol.encode(message).size() <= max_bytes:
-		return message
-	# Gems are the lowest-value content and the first to go.
-	gems = []
-	message = _state_message(main, players, enemies, gems, runes, boss, events)
-	var bytes := CoopProtocol.encode(message)
-	if bytes.size() <= max_bytes:
-		return message
-	# Then the enemies farthest from the party, one at a time. Re-encoding after
-	# each removal finds the largest frame that still fits.
-	var center := _party_center(main)
-	while not enemies.is_empty() and bytes.size() > max_bytes:
-		var farthest := 0
-		var farthest_distance := -1.0
-		for i in enemies.size():
-			var row: Array = enemies[i]
-			var offset := Vector2(float(row[2]) - center.x, float(row[3]) - center.z)
-			var distance := offset.length_squared()
-			if distance > farthest_distance:
-				farthest_distance = distance
-				farthest = i
-		enemies.remove_at(farthest)
-		message = _state_message(main, players, enemies, gems, runes, boss, events)
-		bytes = CoopProtocol.encode(message)
+	return _state_message(main, players, enemies, gems, runes, boss, events)
+
+func _fit_state(main: Main, frame: Dictionary, focus: Vector3) -> Dictionary:
+	if CoopProtocol.encode(frame).size() <= max_bytes:
+		return frame
+	var message := frame.duplicate()
+	var enemies: Array = frame["enemies"].duplicate()
+	var gems: Array = frame["gems"].duplicate()
+	var boss_id := int(frame["boss"].get("id", 0))
+	enemies.sort_custom(func(a: Array, b: Array) -> bool:
+		if (int(a[0]) == boss_id) != (int(b[0]) == boss_id):
+			return int(a[0]) == boss_id
+		return _distance_squared(a, 2, focus, main.arena_span) < _distance_squared(b, 2, focus, main.arena_span))
+	gems.sort_custom(func(a: Array, b: Array) -> bool:
+		return _distance_squared(a, 0, focus, main.arena_span) < _distance_squared(b, 0, focus, main.arena_span))
+	message["enemies"] = []
+	message["gems"] = []
+	var events: Array = frame["events"]
+	var runes: Array = frame["runes"]
+	# Preserve the core party rows even during a burst of projectile events.
+	# Leave room for the nearest threats and collectable gems first.
+	message["events"] = []
+	message["runes"] = []
+	_fit_rows(message, "enemies", enemies, 5)
+	_fit_rows(message, "gems", gems, 4)
+	_fit_rows(message, "enemies", enemies, 12)
+	_fit_rows(message, "events", events, events.size())
+	_fit_rows(message, "enemies", enemies, enemies.size())
+	_fit_rows(message, "gems", gems, gems.size())
+	_fit_rows(message, "runes", runes, runes.size())
 	return message
+
+func _fit_rows(message: Dictionary, key: String, rows: Array, limit: int) -> void:
+	var low: int = message[key].size()
+	var high := mini(limit, rows.size())
+	while low < high:
+		var n := (low + high + 1) >> 1
+		message[key] = rows.slice(0, n)
+		if CoopProtocol.encode(message).size() <= max_bytes:
+			low = n
+		else:
+			high = n - 1
+	message[key] = rows.slice(0, low)
+
+static func _distance_squared(row: Array, start: int, focus: Vector3, span: float) -> float:
+	var offset := Vector3(float(row[start]), 0.0, float(row[start + 1])) - focus
+	return Torus.wrap_point(offset, span).length_squared()
 
 func _state_message(main: Main, players: Array, enemies: Array, gems: Array, runes: Array,
 		boss: Dictionary, events: Array) -> Dictionary:

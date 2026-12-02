@@ -16,10 +16,10 @@ signal left(reason: String)
 signal failed(reason: String)
 
 const DEFAULT_GUEST_CLASS := "cleric"
-## The host is member 1 and names the first connected peer `2`; the guest's own
-## body always carries 2. These are party ids, not the transport's random ENet id.
+## Seat 1 belongs to the host. Remote seats start at 2.
 const HOST_MEMBER_ID := 1
 const GUEST_MEMBER_ID := 2
+const PARTY_SIZE := EnetTransport.MAX_PEERS
 ## How long `join_session_with` waits for the transport to connect before it
 ## reports failure. A LAN host answers in milliseconds; the timeout is for a
 ## closed port or a wrong address, where ENet would otherwise sit silently.
@@ -35,18 +35,20 @@ var role := ""
 var remote := false
 ## The class the local player takes into the run.
 var local_class := "wizard"
-## The class the host gives its guest. Nothing on the wire carries it yet, so
-## the lobby asks for the default the report's manual test expects.
+## The class selected on a joining client. The host stores choices per peer.
 var guest_class := DEFAULT_GUEST_CLASS
+var seat_id := 0
 ## Why the last join attempt failed, for the lobby to show.
 var error := ""
 
 var _main: Main = null
-## Connected peer ids, oldest first. The first one owns member id 2.
+## Connected transport IDs in join order.
 var _peers: Array[int] = []
 ## Peer id -> member id. Kept after a disconnect so the host can still resolve
 ## which party member the dropped peer was.
 var _peer_members: Dictionary = {}
+var _seat_owners: Dictionary = {}
+var _guest_classes: Dictionary = {}
 var _upnp: Object = null
 var _stopped := true
 ## Set by the transport's `failed` while `join_session_with` is waiting, so the
@@ -101,6 +103,7 @@ func join_session_with(t: Transport, ip: String, port: int) -> bool:
 	_join_failure = ""
 	transport = t if t != null else EnetTransport.new()
 	guest = CoopGuest.new()
+	transport.received.connect(_on_lobby_message)
 	transport.peer_left.connect(_on_peer_left)
 	if not transport.failed.is_connected(_on_transport_failed):
 		transport.failed.connect(_on_transport_failed)
@@ -139,26 +142,47 @@ func _on_transport_failed(reason: String) -> void:
 ## Hello may arrive while the host is still in the lobby, so this stores the
 ## class even when there is no run to spawn into yet.
 func _on_lobby_message(peer_id: int, bytes: PackedByteArray) -> void:
-	if role != "host":
-		return
 	var decoded := CoopProtocol.decode(bytes)
 	if not bool(decoded.get("ok", false)):
 		return
-	var msg: Dictionary = decoded.get("state", {})
-	if CoopProtocol.kind_of(msg) != CoopProtocol.KIND_HELLO:
-		return
-	learn_guest_class(peer_id, str(msg.get("class_id", "")))
+	var msg: Dictionary = decoded["state"]
+	var kind := CoopProtocol.kind_of(msg)
+	if role == "host" and kind == CoopProtocol.KIND_HELLO:
+		learn_guest_class(peer_id, str(msg.get("class_id", "")))
+	elif role == "guest" and peer_id == 1 and kind == CoopProtocol.KIND_SEAT and seat_id == 0:
+		var member: Variant = msg.get("member")
+		if member is int and member >= GUEST_MEMBER_ID and member <= PARTY_SIZE:
+			seat_id = member
+			guest.assign_member_id(seat_id)
 
-## Validates the guest's claimed class against the class table and adopts it.
-## An unknown id falls back to the default; the host never trusts a class name
-## from the wire enough to build from it unchecked.
+## Each peer chooses its own class. A first hello is also the signal that the
+## peer is ready to receive control messages and its initial build.
 func learn_guest_class(peer_id: int, class_id: String) -> void:
-	var rows := ClassRegistry.load_all("res://classes/classes.json")
-	var chosen := class_id if rows.has(class_id) else DEFAULT_GUEST_CLASS
-	guest_class = chosen
 	var member_id := member_id_for_peer(peer_id)
-	if member_id > 0 and is_instance_valid(_main) and _main.party != null:
-		_main.respawn_guest_body(member_id, chosen)
+	if member_id <= 0 or _guest_classes.has(peer_id):
+		return
+	var chosen := class_id if ClassRegistry.has_class(class_id) else DEFAULT_GUEST_CLASS
+	_guest_classes[peer_id] = chosen
+	if transport != null:
+		transport.send(peer_id, CoopProtocol.encode(CoopProtocol.seat_message(member_id)))
+	if is_instance_valid(_main) and _main.party != null:
+		_admit_guest(peer_id)
+
+func _admit_guest(peer_id: int) -> void:
+	if _main._finished:
+		return
+	var member_id := member_id_for_peer(peer_id)
+	if member_id <= 0 or not _guest_classes.has(peer_id):
+		return
+	var chosen := str(_guest_classes[peer_id])
+	var member := _main.party.member(member_id)
+	if member == null:
+		_main.spawn_guest_body(member_id, chosen)
+	elif int(_seat_owners.get(member_id, 0)) != peer_id:
+		_main.respawn_guest_body(member_id, chosen, true)
+	elif member.is_out():
+		_main.rejoin_guest_body(member_id)
+	_seat_owners[member_id] = peer_id
 
 ## What the lobby shows: the code when the router mapped the port, otherwise the
 ## manual instruction. Either way it names the port the friend must reach.
@@ -198,21 +222,24 @@ func attach_run(main: Main) -> void:
 		main.remote = true
 		main.guest = guest
 		guest.attach(main, transport)
+		if seat_id > 0:
+			guest.assign_member_id(seat_id)
 
-## Spawns the body of a guest that connected before the host's run began.
+## Admit the guests who were already in the lobby when the host started.
 func ensure_guest_body() -> void:
 	if role != "host" or _main == null or _main.party == null:
 		return
-	if _peers.is_empty():
-		return
-	var member_id := member_id_for_peer(_peers[0])
-	if member_id > 0:
-		_main.spawn_guest_body(member_id, guest_class)
+	for peer_id in _peers:
+		_admit_guest(peer_id)
 
-## The host names every player: itself is 1, the first connected peer is 2. A
-## peer the host never saw join (0) cannot be mapped to a body.
 func member_id_for_peer(peer_id: int) -> int:
 	return int(_peer_members.get(peer_id, 0))
+
+func peer_for_member(member_id: int) -> int:
+	for peer_id in _peers:
+		if member_id_for_peer(peer_id) == member_id and _guest_classes.has(peer_id):
+			return peer_id
+	return 0
 
 func poll() -> void:
 	if transport != null and not _stopped:
@@ -234,30 +261,34 @@ func stop() -> void:
 	remote = false
 	_peers.clear()
 	_peer_members.clear()
+	_seat_owners.clear()
+	_guest_classes.clear()
+	seat_id = 0
 	_main = null
 	error = ""
 	_stopped = true
 
 func _on_peer_joined(peer_id: int) -> void:
-	if role != "host":
+	if role != "host" or _peers.has(peer_id):
 		return
-	if not _peers.has(peer_id):
+	for seat in range(GUEST_MEMBER_ID, PARTY_SIZE + 1):
+		var occupied := false
+		for connected in _peers:
+			if member_id_for_peer(connected) == seat:
+				occupied = true
+				break
+		if occupied:
+			continue
+		for previous: int in _peer_members.keys():
+			if member_id_for_peer(previous) == seat and previous != peer_id:
+				_peer_members.erase(previous)
+		_peer_members[peer_id] = seat
 		_peers.append(peer_id)
-	# The run supports one guest body (member 2). Another peer still connects
-	# but gets no body; a spectator is not part of this plan.
-	if not _peer_members.has(peer_id):
-		_peer_members[peer_id] = 2 if _peers.size() == 1 else 0
-	var member_id := member_id_for_peer(peer_id)
-	if member_id > 0 and is_instance_valid(_main) and _main.party != null:
-		# A peer that dropped and came back keeps its slot, so it has to be
-		# brought back to life instead of ticking as a hidden OUT corpse.
-		if _main.party.member(member_id) != null:
-			_main.rejoin_guest_body(member_id)
-		else:
-			_main.spawn_guest_body(member_id, guest_class)
+		return
 
 func _on_peer_left(peer_id: int) -> void:
 	_peers.erase(peer_id)
+	_guest_classes.erase(peer_id)
 	if role != "guest" or peer_id != 1 or _stopped:
 		return
 	left.emit("host lost")

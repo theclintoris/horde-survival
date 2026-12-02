@@ -54,3 +54,24 @@ func test_gems_never_expire() -> void:
 		field.tick(0.1, Vector3.ZERO, 3.0)
 	assert_eq(field.gems.size(), 1, "ten minutes later it is still there")
 	assert_eq(field.gems[0]["value"], 20.0, "and still worth twenty")
+
+func test_party_pull_uses_the_nearest_eligible_hero_across_the_map_seam() -> void:
+	var field := _field()
+	field.drop(Vector3(179, 0, 0), 2.0)
+	var host := GemField.Collector.new(Vector3(177, 0, 0), 4.0)
+	var guest := GemField.Collector.new(Vector3(-179.5, 0, 0), 4.0)
+	field.tick_collectors(0.1, [host, guest], 360.0)
+	assert_almost_eq(field.gems[0]["position"].x, 179.9, 0.001, "pulls across the seam toward the closer guest")
+	guest.radius = 0.0
+	field.tick_collectors(0.1, [host, guest], 360.0)
+	assert_almost_eq(field.gems[0]["position"].x, 179.0, 0.001, "a hero without reach does not compete")
+
+func test_two_heroes_touching_one_gem_credit_it_once() -> void:
+	var field := _field()
+	field.drop(Vector3.ZERO, 5.0)
+	var collectors: Array[GemField.Collector] = [
+		GemField.Collector.new(Vector3.LEFT * 0.2, 3.0),
+		GemField.Collector.new(Vector3.RIGHT * 0.2, 3.0),
+	]
+	assert_almost_eq(field.tick_collectors(0.1, collectors), 5.0, 0.001, "one XP award")
+	assert_almost_eq(field.tick_collectors(0.1, collectors), 0.0, 0.001, "gem cannot be awarded again")

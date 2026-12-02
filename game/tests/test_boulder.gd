@@ -8,6 +8,7 @@ extends TestCase
 func _run() -> Main:
 	Boulder.reset_budget()
 	var main := Main.new()
+	main.profile_path = "user://test_boulder_physics_profile.json"
 	_tree().root.add_child(main)
 	main.start_run()
 	main.spawner.alive_cap = 0

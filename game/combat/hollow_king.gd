@@ -54,6 +54,12 @@ func fight_phase() -> int:
 static func attack_title(id: String) -> String:
 	return str(ATTACKS.get(id, {}).get("title", ""))
 
+func _cancel_piper_attack() -> void:
+	super._cancel_piper_attack()
+	current_attack = ""
+	_cast_elapsed = 0.0
+	_cast_left = maxf(_cast_left, 0.3)
+
 func _pursue(step: float, speed: float, attack_rate: float) -> void:
 	if current_attack != "":
 		_advance_attack(step * attack_rate)

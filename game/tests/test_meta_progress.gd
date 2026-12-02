@@ -66,14 +66,14 @@ func test_survival_gold_caps_at_fifteen_minutes_and_bounty_only_scales_kills() -
 	assert_eq(meta.run_payout(5, 1.5, 0, false, false, 9.0), 9, "floor after combining 7.5 kill and 1.5 survival Gold")
 	assert_eq(meta.run_payout(0, 2.0, 0, false, false, 1200.0), 150, "no more survival Gold after 15:00")
 
-func test_only_four_heroes_start_available_and_unlocks_persist() -> void:
+func test_starter_heroes_are_available_and_unlocks_persist() -> void:
 	var meta := _fresh()
 	var roster := ClassRegistry.load_all(ClassRegistry.ROSTER_PATH)
 	var starters: Array[String] = []
 	for id in roster:
 		if meta.hero_unlocked(id):
 			starters.append(id)
-	assert_eq(starters, ["wizard", "cleric", "knight", "ranger"], "only the starter classes")
+	assert_eq(starters, ["wizard", "cleric", "knight", "ranger", "bard"], "only the starter classes")
 	meta.gold = 499
 	assert_true(not meta.buy_hero("assassin"), "insufficient Gold")
 	meta.gold = 999

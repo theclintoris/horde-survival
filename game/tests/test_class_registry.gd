@@ -8,13 +8,16 @@ func get_class_row_for(id: String) -> Dictionary:
 
 func test_both_launch_classes_load() -> void:
 	var rows := _rows()
-	assert_eq(rows.size(), 10, "the whole launch roster")
+	assert_eq(rows.size(), 11, "the whole launch roster")
 	assert_eq(rows.keys(), ["wizard", "cleric", "paladin", "knight", "rogue",
-		"assassin", "ranger", "sorcerer", "necromancer", "warlock"], "roster order")
+		"assassin", "ranger", "sorcerer", "necromancer", "warlock", "bard"], "roster order")
 	for id in rows:
 		var row: Dictionary = rows[id]
 		for key in ["max_hp", "armour", "move_speed", "cast_speed", "class_damage", "crit_chance", "regen", "innates"]:
 			assert_true(row.has(key), id + " has " + key)
+		if id == "bard":
+			assert_true(row["coop_only"], "support class")
+			continue
 		assert_eq((row["innates"] as Array).size(), 3, id + " has three innates")
 		assert_eq(str(row["innates"][0]["kind"]), "party", "the first innate is party-wide")
 		assert_eq(int(row["innates"][0]["slot"]), 1, "slot one")

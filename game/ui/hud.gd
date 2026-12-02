@@ -37,14 +37,10 @@ var spell_help: SpellHelp = null
 var boss_name := ""
 var _arrow: Polygon2D = null
 var _arrow_label: Label = null
-## The second player's two lines. They are built in `_ready` rather than in the
-## scene so a solo `hud.tscn` stays exactly as it was; both start hidden.
-var _partner_label: Label = null
-var _partner_revive: Label = null
+var _party_labels: Array[Label] = []
 var boss_fraction := 0.0
 
 func _ready() -> void:
-	_ensure_partner_labels()
 	_ensure_help()
 	var debuff_hover := DEBUFF_HOVER.new()
 	debuff_hover.name = "DebuffHover"
@@ -97,49 +93,33 @@ func refresh_help() -> void:
 		return
 	_ensure_help().show_context(build.as_context())
 
-## Builds the partner labels inside the normal stats stack, so the scene needs
-## no new node and a test-driven HUD can create them off-tree too.
-func _ensure_partner_labels() -> void:
-	if not is_instance_valid(_partner_label):
-		_partner_label = _make_partner_label("Partner")
-	if not is_instance_valid(_partner_revive):
-		_partner_revive = _make_partner_label("PartnerRevive")
-
-func _make_partner_label(node_name: String) -> Label:
-	var label := Label.new()
-	label.name = node_name
-	label.add_theme_font_size_override("font_size", 12)
-	label.visible = false
-	var content := get_node_or_null("Stats/Content")
-	if content != null:
-		content.add_child(label)
-	else:
-		add_child(label)
-	return label
-
-## The second player's health and, while they are down, how far their revive bar
-## has filled: "Down 62%" is the share of `Party.REVIVE_SECONDS` a helper has
-## already stood for. A negative fraction means there is no partner at all.
-func show_partner(health_fraction: float, state: int, revive_progress: float) -> void:
-	_ensure_partner_labels()
-	if health_fraction < 0.0:
-		hide_partner()
-		return
-	_partner_label.text = "Partner %d%%" % int(round(clampf(health_fraction, 0.0, 1.0) * 100.0))
-	_partner_label.show()
-	if state == PartyMember.State.DOWNED:
-		var filled := clampf(revive_progress / Party.REVIVE_SECONDS, 0.0, 1.0)
-		_partner_revive.text = "Down %d%%" % int(round(filled * 100.0))
-		_partner_revive.show()
-	else:
-		_partner_revive.hide()
-
-## No second player in the run: both partner lines go away.
-func hide_partner() -> void:
-	if is_instance_valid(_partner_label):
-		_partner_label.hide()
-	if is_instance_valid(_partner_revive):
-		_partner_revive.hide()
+## One line per teammate. Downed players report revive progress so the other
+## three players can decide who should help without looking away from combat.
+func show_party(members: Array[PartyMember]) -> void:
+	while _party_labels.size() < members.size():
+		var label := Label.new()
+		label.add_theme_font_size_override("font_size", 16)
+		label.add_theme_color_override("font_color", Color("#b9d9df"))
+		var content := get_node_or_null("Stats/Content")
+		(content if content != null else self).add_child(label)
+		_party_labels.append(label)
+	for i in _party_labels.size():
+		var label := _party_labels[i]
+		label.visible = i < members.size()
+		if not label.visible:
+			continue
+		var member := members[i]
+		var name_text := "P%d %s" % [member.id, member.class_id.capitalize()]
+		match member.state:
+			PartyMember.State.DOWNED:
+				var progress := clampf(member.revive_progress / Party.REVIVE_SECONDS, 0.0, 1.0)
+				label.text = "%s  ·  Down %d%%" % [name_text, roundi(progress * 100.0)]
+			PartyMember.State.OUT:
+				label.text = "%s  ·  Out" % name_text
+			_:
+				var body := member.wizard
+				var hp := clampf(body.health / maxf(body.max_health, 1.0), 0.0, 1.0)
+				label.text = "%s  ·  %d%% HP" % [name_text, roundi(hp * 100.0)]
 
 func bind(new_clock: RunClock, new_xp: XpPool, new_player: Wizard, new_build: BuildState) -> void:
 	clock = new_clock

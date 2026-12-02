@@ -39,12 +39,20 @@ var _rng := RandomNumberGenerator.new()
 
 func tick(delta: float, enemies: Array, context: Dictionary = {}) -> void:
 	_cooldown = maxf(0.0, _cooldown - minf(delta, 0.10))
-	if _cooldown > 0.0:
+	if _cooldown > RunClock.EVENT_EPSILON:
 		return
 	if definition != null and definition.emitter == "revive":
 		if CastRules.wants(definition, true, context):
 			_arm_cast()
 			last_target = context["revive_target"]
+			last_damage = 0.0
+			last_crit = false
+			cast_fired.emit(origin, last_target, 0.0, last_target)
+		return
+	if definition != null and definition.emitter in ["song", "piper"]:
+		if CastRules.wants(definition, true, context):
+			_arm_cast()
+			last_target = context["support_target"]
 			last_damage = 0.0
 			last_crit = false
 			cast_fired.emit(origin, last_target, 0.0, last_target)
@@ -83,6 +91,9 @@ func tick(delta: float, enemies: Array, context: Dictionary = {}) -> void:
 		# caster's ground even when an enemy was in range to arm the cast.
 		var at := origin if definition.base_heal > 0.0 else last_target
 		cast_fired.emit(origin, aim, last_damage, at)
+
+func ready_this_tick(delta: float) -> bool:
+	return _cooldown <= minf(delta, 0.10) + RunClock.EVENT_EPSILON
 
 func _arm_cast() -> float:
 	var step := cast_cadence()
@@ -141,6 +152,8 @@ func heal_base() -> float:
 ## fraction of what is left -- and the floor keeps a deep stack from asking for
 ## a zero-second cadence. The step lives in `Aspects.PER_RANK`, never here.
 func cast_cadence() -> float:
+	if definition.emitter == "piper":
+		return definition.cadence
 	var speed := pow(1.0 - Aspects.per_rank(Aspects.SPEED), float(rank(Aspects.SPEED)))
 	return maxf(0.05, cadence(definition.cadence) * speed)
 

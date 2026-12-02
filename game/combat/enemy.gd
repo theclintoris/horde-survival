@@ -29,6 +29,7 @@ const GOLDEN_ANGLE := 2.399963
 ## and HOLD keeps it arrived out to twice that, so the state does not flicker.
 const ARRIVE_RADIUS := 0.4
 const STATUS_COLORS := {
+	"charmed": Color(0.89, 0.43, 0.89, 0.86),
 	"burn": Color(0.95, 0.32, 0.08, 0.86),
 	"poison": Color(0.28, 0.67, 0.29, 0.87),
 	"soaked": Color(0.11, 0.55, 0.94, 0.87),
@@ -97,6 +98,8 @@ var slot_angle := 0.0
 var _attack_elapsed := -1.0
 var _hurt_time := 0.0
 var _healed_time := 0.0
+var piper_leader: Node3D
+var _piper_owner: Wizard
 var _body: CollisionShape3D
 var _attack_marker: MeshInstance3D
 static var _marker_mesh: QuadMesh
@@ -391,6 +394,11 @@ func _physics_process(delta: float) -> void:
 		var chill: Dictionary = _effects["chilled"][0]
 		speed *= 1.0 - float(chill["move_slow"])
 		attack_rate -= float(chill["attack_slow"])
+	if is_piped():
+		_follow_piper(speed, step)
+		_update_pose(step)
+		snap_to_ground()
+		return
 	_pattern_time += step
 	_retarget_time = maxf(0.0, _retarget_time - step)
 	_pick_target()
@@ -403,6 +411,56 @@ func _physics_process(delta: float) -> void:
 		_pursue(step, speed, attack_rate)
 	_update_pose(step)
 	snap_to_ground()
+
+func is_piped() -> bool:
+	return is_instance_valid(_piper_owner)
+
+func begin_piper(caster: Wizard, leader: Node3D) -> void:
+	_piper_owner = caster
+	piper_leader = leader
+	_cancel_piper_attack()
+	if not statuses.has("charmed"):
+		statuses.append("charmed")
+		_update_status_tint()
+
+func _cancel_piper_attack() -> void:
+	_phase = Phase.CLOSE
+	_attack_elapsed = -1.0
+	_attack_form.clear()
+	_charge_left = 0.0
+	_charge_dir = Vector3.ZERO
+	_skid_left = 0.0
+	_throw_left = 0.0
+	_throw_ready = false
+
+func end_piper() -> void:
+	_piper_owner = null
+	piper_leader = null
+	if statuses.has("charmed"):
+		statuses.erase("charmed")
+		_update_status_tint()
+	_retarget_time = 0.0
+
+func _follow_piper(speed: float, step: float) -> void:
+	velocity = Vector3.ZERO
+	if not is_instance_valid(piper_leader):
+		return
+	var mark := _place(piper_leader)
+	var spacing := 1.30
+	if piper_leader == _piper_owner:
+		mark -= _piper_owner.facing * (1.55 * visual_scale())
+		spacing = 0.12
+	elif piper_leader is Enemy:
+		spacing *= maxf(1.0, (visual_scale() + piper_leader.visual_scale()) * 0.5)
+	var offset := Torus.wrap_point(mark - _place(self), ArenaCatalog.span_for(map_id))
+	offset.y = 0.0
+	if offset.length() <= spacing:
+		return
+	_facing = offset.normalized()
+	var controlled_speed := minf(maxf(5.0, speed), (offset.length() - spacing) / maxf(step, 0.001))
+	velocity = _facing * controlled_speed
+	if is_inside_tree():
+		move_and_slide()
 
 func _pursue(step: float, speed: float, attack_rate: float) -> void:
 	var offset := _place(target) - _place(self)

@@ -1,7 +1,7 @@
 extends TestCase
 
 const IDS := ["wizard", "cleric", "paladin", "knight", "rogue", "assassin",
-	"ranger", "sorcerer", "necromancer", "warlock"]
+	"ranger", "sorcerer", "necromancer", "warlock", "bard"]
 const PARTS := ["body", "head", "arm_left", "arm_right", "leg_left", "leg_right"]
 
 func test_model_for_class_is_total_over_the_roster() -> void:
@@ -26,7 +26,7 @@ func test_every_body_has_the_six_parts_and_geometry() -> void:
 			assert_true(mesh.get_surface_count() > 0, id + " " + part)
 			assert_true(mesh.surface_get_array_len(0) > 0, id + " " + part)
 
-func test_the_ten_bodies_are_not_one_body() -> void:
+func test_the_roster_bodies_are_distinct() -> void:
 	var counts := {}
 	for id in IDS:
 		var parts: Dictionary = ActorVisual._model_parts(ActorVisual.model_for_class(id))

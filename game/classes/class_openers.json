@@ -8,5 +8,6 @@
 	"ranger": "longbow",
 	"sorcerer": "arcane_dart",
 	"necromancer": "death_bolt",
-	"warlock": "shadow_bolt"
+	"warlock": "shadow_bolt",
+	"bard": "pied_piper"
 }

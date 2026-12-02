@@ -6,7 +6,7 @@ enum Model {
 	RANGER, SORCERER, NECROMANCER, WARLOCK,
 	BONE_RAIDER, BRAMBLE_HOUND, BRIAR_GUARD,
 	BONE_ARCHER, MIRE_SKITTER, BOG_TOAD, LANTERN_WISP, GRANITE_SENTINEL,
-	ROOTBOUND_MENDER, SHARDBACK, CINDER_IMP, DUSK_STALKER, HOLLOW_KING,
+	ROOTBOUND_MENDER, SHARDBACK, CINDER_IMP, DUSK_STALKER, HOLLOW_KING, BARD,
 }
 
 ## Every playable class owns exactly one body. The enemies that are not classes
@@ -22,6 +22,7 @@ const CLASS_MODELS := {
 	"sorcerer": Model.SORCERER,
 	"necromancer": Model.NECROMANCER,
 	"warlock": Model.WARLOCK,
+	"bard": Model.BARD,
 }
 
 static func model_for_class(class_id: String) -> Model:
@@ -62,6 +63,8 @@ static func _model_parts(model: Model) -> Dictionary:
 			parts = ActorModels.guard()
 		Model.HOLLOW_KING:
 			parts = EnemyModels.hollow_king()
+		Model.BARD:
+			parts = ActorModelsRoster.bard()
 		_:
 			parts = EnemyModels.parts(int(model) - int(Model.BONE_RAIDER))
 			if parts.is_empty():
@@ -253,6 +256,8 @@ static func _profile(model: Model) -> Dictionary:
 			return {"stride": 3.6, "arm_swing": 0.30, "arm_lift": 0.16, "lean": 0.00, "attack": "incant", "weapon_arm": "right"}
 		Model.NECROMANCER:
 			return {"stride": 3.5, "arm_swing": 0.28, "arm_lift": 0.12, "lean": 0.00, "attack": "cast", "weapon_arm": "left"}
+		Model.BARD:
+			return {"stride": 4.0, "arm_swing": 0.12, "arm_lift": 0.0, "lean": 0.01, "attack": "flute", "weapon_arm": "right"}
 		Model.WARLOCK:
 			return {"stride": 3.8, "arm_swing": 0.36, "arm_lift": 0.14, "lean": 0.02, "attack": "incant", "weapon_arm": "right"}
 		_:
@@ -317,6 +322,12 @@ func pose(heading: Vector3, speed: float, delta: float, attack: float = -1.0,
 		_pose_root.rotation.x += follow * 0.20 - windup * 0.08
 	elif model == Model.HOLLOW_KING:
 		_pose_king(swing, windup, follow, move)
+	elif model == Model.BARD:
+		var trill := sin(_idle_time * 9.0) * (0.032 if attack >= 0.0 else 0.012)
+		_arm_left.rotation.x = -0.09 - trill - windup * 0.13
+		_arm_right.rotation.x = -0.09 - trill - windup * 0.13
+		_head.rotation.x = -0.06 - windup * 0.12
+		_head.rotation.z = sin(_idle_time * 2.4) * 0.06
 	elif model >= Model.BONE_ARCHER:
 		_pose_specialist(swing, windup, follow)
 	else:

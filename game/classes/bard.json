@@ -1,0 +1,12 @@
+[
+	{"id": "pied_piper", "name": "Pied Piper", "emitter": "piper", "cooldown": 15, "duration": 5, "radius": 8, "aspects": ["reach"], "event_kinds": []},
+	{"id": "battle_ballad", "name": "Battle Ballad", "emitter": "song", "cooldown": 12, "radius": 9, "aspects": ["reach", "speed", "duration"], "duration": 6, "song_stat": "Damage", "song_amount": 25, "event_kinds": []},
+	{"id": "quickstep_reel", "name": "Quickstep Reel", "emitter": "song", "cooldown": 12, "radius": 9, "aspects": ["reach", "speed", "duration"], "duration": 6, "song_stat": "Cast Speed", "song_amount": 25, "event_kinds": []},
+	{"id": "iron_chorus", "name": "Iron Chorus", "emitter": "song", "cooldown": 14, "radius": 9, "aspects": ["reach", "speed", "duration"], "duration": 7, "song_stat": "Armour", "song_amount": 12, "event_kinds": []},
+	{"id": "falcon_fanfare", "name": "Falcon Fanfare", "emitter": "song", "cooldown": 12, "radius": 9, "aspects": ["reach", "speed", "duration"], "duration": 6, "song_stat": "Critical Chance", "song_amount": 12, "event_kinds": []},
+	{"id": "grand_crescendo", "name": "Grand Crescendo", "emitter": "song", "cooldown": 14, "radius": 9, "aspects": ["reach", "speed", "duration"], "duration": 7, "song_stat": "Critical Damage", "song_amount": 35, "event_kinds": []},
+	{"id": "warding_refrain", "name": "Warding Refrain", "emitter": "song", "cooldown": 14, "radius": 9, "aspects": ["reach", "speed", "duration", "shield"], "duration": 7, "shield": 32, "event_kinds": []},
+	{"id": "mending_melody", "name": "Mending Melody", "emitter": "song", "cooldown": 9, "radius": 9, "aspects": ["reach", "speed", "strength"], "base_heal": 26, "event_kinds": []},
+	{"id": "renewal_nocturne", "name": "Renewal Nocturne", "emitter": "song", "cooldown": 15, "radius": 9, "aspects": ["reach", "speed", "duration"], "duration": 6, "song_stat": "Regeneration", "song_amount": 4, "event_kinds": []},
+	{"id": "cleansing_canticle", "name": "Cleansing Canticle", "emitter": "song", "cooldown": 16, "radius": 9, "aspects": ["reach", "speed", "duration", "reduction"], "duration": 5, "reduction": 0.2, "cleanse": ["burn", "poison", "chilled", "soaked", "corroded"], "event_kinds": []}
+]

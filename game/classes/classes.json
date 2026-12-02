@@ -158,5 +158,18 @@
 			{"id": "warlock_affinity", "slot": 2, "kind": "self", "effect": "max_health_upgrade_mult", "value": 1.20, "label": "max health upgrades x1.2", "scales": false, "deferred": true},
 			{"id": "warlock_pact_price", "slot": 3, "kind": "unique", "effect": "pact_price", "value": 0.80, "label": "Pact Price: your demons explode for 80% of their damage on death", "deferred": true}
 		]
+	},
+	{
+		"id": "bard",
+		"name": "Bard",
+		"max_hp": 100.0,
+		"armour": 1,
+		"move_speed": 105.0,
+		"cast_speed": 100.0,
+		"class_damage": 0.0,
+		"crit_chance": 0.0,
+		"regen": 0.0,
+		"coop_only": true,
+		"innates": []
 	}
 ]

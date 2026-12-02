@@ -22,8 +22,11 @@ func test_the_carousel_uses_game_models_and_moves_through_the_roster() -> void:
 		assert_eq(selected._body.model, model, "starter models come first in order")
 		assert_true(not screen.get_node("Actions/Play").disabled, "starter is playable")
 	next.pressed.emit()
+	assert_eq(selected._body.model, ActorVisual.Model.BARD, "Bard is the fifth starter")
+	assert_true((screen.get_node("Actions/Play") as Button).disabled, "Bard needs a teammate")
+	next.pressed.emit()
 	assert_eq(selected._body.model, ActorVisual.Model.PALADIN, "first locked hero follows the starters")
-	for i in range(4):
+	for i in range(5):
 		screen.get_node("Previous").pressed.emit()
 	screen.get_node("Previous").pressed.emit()
 	assert_eq(selected._body.model, ActorVisual.Model.WARLOCK, "scroll wraps across the roster")
@@ -47,8 +50,8 @@ func test_the_last_row_is_the_warlock() -> void:
 	profile.gold = 500
 	assert_true(profile.buy_hero("warlock"), "buy Warlock")
 	screen.set_profile(profile)
-	screen.choose(9)
-	assert_eq(seen, ["warlock"], "index nine launches after purchase")
+	screen.choose(10)
+	assert_eq(seen, ["warlock"], "last hero launches after purchase")
 	screen.free()
 
 func test_an_out_of_range_choice_emits_nothing() -> void:
@@ -56,19 +59,19 @@ func test_an_out_of_range_choice_emits_nothing() -> void:
 	screen.bind(_rows())
 	var seen: Array = []
 	screen.hero_chosen.connect(func(id: String) -> void: seen.append(id))
-	screen.choose(10)
+	screen.choose(11)
 	assert_eq(seen.size(), 0, "nothing emitted")
 	screen.free()
 
 func test_the_model_hover_shows_stats_and_innates() -> void:
 	var screen := _screen()
 	screen.bind(_rows())
-	screen.choose(9)
+	screen.choose(10)
 	var card := screen.get_node("Carousel/Cards").get_child(1) as HeroPreview
 	var tooltip := card.tooltip_text
 	for phrase in ["Warlock", "HP 100", "Cast 95", "Crit 5%", "Armour 1"]:
 		assert_true(tooltip.contains(phrase), tooltip)
-	screen.choose(4)
+	screen.choose(5)
 	assert_true(card.tooltip_text.contains("(soon)"), "deferred innates are labeled")
 	screen.choose(0)
 	assert_true(not card.tooltip_text.contains("(soon)"), "active innates keep their existing labels")
@@ -83,7 +86,7 @@ func test_locked_model_can_be_previewed_and_blocks_play_host_and_join() -> void:
 	screen.hero_chosen.connect(func(id): chosen.append(id))
 	screen.host_requested.connect(func(id): chosen.append(id))
 	screen.join_requested.connect(func(id): chosen.append(id))
-	screen.choose(4)
+	screen.choose(5)
 	var card := screen.get_node("Carousel/Cards").get_child(1) as HeroPreview
 	assert_eq(card._body.model, ActorVisual.Model.PALADIN, "the locked character remains visible")
 	assert_true(card.get_node("Contents/View").material is ShaderMaterial, "the preview has grayscale")

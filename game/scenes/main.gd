@@ -134,6 +134,7 @@ var _shield_times: Dictionary = {}
 ## Live auras, one record per ability id. The record carries the circle, its
 ## clock, its reduction and the heal one pulse lands for the ability's level.
 var auras: Dictionary = {}
+var bard_music := BardMusic.new()
 ## Runes on the ground. One node each; Main resolves the hits they catch and
 ## frees them when their own clock runs out.
 var runes: Array[PlacedRune] = []
@@ -345,6 +346,8 @@ func _on_coop_ready(_host_class: String, _guest_class: String) -> void:
 ## boundary: input and pick only ever reach `CoopHost`, which re-checks the peer,
 ## and a guest never mutates a member from a message the host did not send.
 func _on_coop_message(peer_id: int, bytes: PackedByteArray) -> void:
+	if remote and (peer_id != 1 or (coop != null and coop.seat_id == 0)):
+		return
 	var decoded := CoopProtocol.decode(bytes)
 	if not bool(decoded.get("ok", false)):
 		return
@@ -358,15 +361,15 @@ func _on_coop_message(peer_id: int, bytes: PackedByteArray) -> void:
 		CoopProtocol.KIND_INPUT, CoopProtocol.KIND_PICK:
 			if coop_host != null:
 				coop_host.on_message(self, peer_id, msg)
-		CoopProtocol.KIND_HELLO:
-			if coop != null:
-				coop.learn_guest_class(peer_id, str(msg.get("class_id", "")))
 		CoopProtocol.KIND_OFFERS:
 			if remote and guest != null:
 				guest.on_offers(self, msg)
 		CoopProtocol.KIND_FORCED:
-			if remote and guest != null:
+			if remote and guest != null and coop == null:
 				guest.on_forced(self, msg)
+		CoopProtocol.KIND_DRAFT_DONE:
+			if remote:
+				_close_guest_offers()
 		CoopProtocol.KIND_BUILD:
 			# The host owns every build; a guest only ever receives its own.
 			if remote and guest != null:
@@ -379,7 +382,7 @@ func _on_coop_message(peer_id: int, bytes: PackedByteArray) -> void:
 		CoopProtocol.KIND_STATE:
 			# The host's next unpaused frame is the resume signal for a pause the
 			# guest opened from an offers message.
-			if remote and msg.get("paused", false) == false:
+			if remote and coop == null and msg.get("paused", false) == false:
 				_close_guest_offers()
 
 ## The host left; the run's numbers live on that machine, so nothing can be
@@ -596,6 +599,7 @@ func start_run(hero_id: String = "wizard") -> void:
 		return
 	_start_music()
 	run_score = RunScore.new()
+	bard_music = BardMusic.new()
 	_banked_gold = -1
 	map_time = 0.0
 	_vent_hits.clear()
@@ -666,7 +670,7 @@ func start_run(hero_id: String = "wizard") -> void:
 	# `abilities` or `kit_row` still means the local hero.
 	party = Party.new()
 	session = SessionModel.new()
-	var local_id := CoopSession.GUEST_MEMBER_ID if remote else 1
+	var local_id := _local_seat()
 	var member := _build_member(local_id, hero_id)
 	party.add(member)
 	# The vote only waits for players the session has been told about; without
@@ -721,6 +725,11 @@ func start_run(hero_id: String = "wizard") -> void:
 ## Builds one player's body, class numbers and starting build. The caller owns
 ## adding the body to the scene and registering the member: `start_run` does that
 ## for the host and `spawn_guest_body` for a second player.
+func _local_seat() -> int:
+	if not remote:
+		return CoopSession.HOST_MEMBER_ID
+	return guest.local_id if is_instance_valid(guest) and guest.local_id > 0 else CoopSession.GUEST_MEMBER_ID
+
 func _build_member(id: int, member_class: String) -> PartyMember:
 	var row := ClassRegistry.get_class_row(member_class)
 	if row.is_empty():
@@ -742,7 +751,7 @@ func _build_member(id: int, member_class: String) -> PartyMember:
 	# Meta purchases belong to the person at this machine: the host's player 1
 	# and the guest's own member 2 carry the profile; a body replicated from the
 	# other machine runs on its class baseline.
-	var local_id := CoopSession.GUEST_MEMBER_ID if remote else CoopSession.HOST_MEMBER_ID
+	var local_id := _local_seat()
 	if id == local_id and meta != null:
 		for stat in meta.levels:
 			if stat == "Armour" and member_class in ["assassin", "sorcerer"]:
@@ -775,6 +784,10 @@ func make_member(id: int, member_class: String) -> PartyMember:
 
 ## Adds a second player's body just beside the host and registers it. The
 ## meadow is flat, so the body is snapped to the ground plane.
+func _guest_offset(id: int) -> Vector3:
+	var angle := TAU * float(id - CoopSession.GUEST_MEMBER_ID) / float(CoopSession.PARTY_SIZE - 1)
+	return Vector3(cos(angle) * 1.5, 0.0, sin(angle) * 1.5)
+
 func spawn_guest_body(id: int, member_class: String) -> Wizard:
 	if party == null:
 		return null
@@ -792,13 +805,13 @@ func spawn_guest_body(id: int, member_class: String) -> Wizard:
 	# A free-standing Main (tests) is not in a tree, where global coordinates
 	# refuse to answer; the local transform means the same thing there.
 	var host_at := player.global_position if player.is_inside_tree() else player.position
-	var at := Vector3(host_at.x + 1.5, 0.0, host_at.z)
+	var at := host_at + _guest_offset(id)
 	if guest.is_inside_tree():
 		guest.global_position = at
 	else:
 		guest.position = at
 	party.add(member)
-	if session != null:
+	if session != null and not session.is_pending():
 		session.add_player(member.id)
 	_sync_member(member)
 	_sync_build_stats_for(member)
@@ -826,13 +839,13 @@ func rejoin_guest_body(id: int) -> Wizard:
 	body.collision_mask = 2
 	_set_member_casts(member, true)
 	var host_at := player.global_position if player.is_inside_tree() else player.position
-	var at := Vector3(host_at.x + 1.5, 0.0, host_at.z)
+	var at := host_at + _guest_offset(id)
 	if body.is_inside_tree():
 		body.global_position = at
 	else:
 		body.position = at
 	_sync_member(member)
-	if session != null and not session.players.has(member.id):
+	if session != null and not session.is_pending():
 		session.add_player(member.id)
 	_refresh_enemy_targets()
 	_send_member_build(member)
@@ -841,17 +854,27 @@ func rejoin_guest_body(id: int) -> Wizard:
 ## Replaces a guest body that joined before its chosen class was known. A body
 ## already built as the right class is reused; anything else is retired (its
 ## deaths, cards and abilities belong to the old class) and spawned fresh.
-func respawn_guest_body(id: int, member_class: String) -> Wizard:
+func respawn_guest_body(id: int, member_class: String, fresh_slot := false) -> Wizard:
 	if party == null:
 		return null
 	var old := party.member(id)
 	if old != null:
-		if old.class_id == member_class:
+		if old.class_id == member_class and not fresh_slot:
 			return old.wizard
 		if is_instance_valid(old.wizard):
 			old.wizard.visible = false
 			old.wizard.queue_free()
+		for slot in old.abilities:
+			if is_instance_valid(slot):
+				slot.queue_free()
 		party.members.erase(old)
+		_shield_times.erase(id)
+		if fresh_slot:
+			run_score.forget_member(id)
+			if coop_host != null:
+				coop_host.reset_input(id)
+			for refreshed in bard_music.remove_member(id, party):
+				_sync_build_stats_for(refreshed)
 	return spawn_guest_body(id, member_class)
 
 func members_alive() -> int:
@@ -933,7 +956,7 @@ func _send_member_build(member: PartyMember) -> void:
 	if member == _local_member():
 		return
 	var message := CoopProtocol.build_message(member.id, member.build.ability_rows(), clock.time)
-	coop_host.transport.send(0, CoopProtocol.encode(message))
+	_send_to_member(member.id, message)
 
 ## Loads a peer-owned build into this machine's member and rebuilds its live
 ## spells. Only the local member may be replaced: a host that accepted a build
@@ -1148,9 +1171,16 @@ func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target
 	var local := member.id == 1 and who == ability
 	var row := kit_row if local else ClassKit.row(member.class_id, who.definition.id)
 	var emitter := str(row.get("emitter", who.emitter_kind()))
-	if emitter != "revive":
+	if emitter == "song":
+		_cue("bard_song", 0.18)
+	elif emitter != "revive":
 		_cue(who.definition.id, 0.04)
 	match emitter:
+		"song":
+			_perform_song(member, who, origin)
+		"piper":
+			var caught := bard_music.nearby_enemies(spawner.get_children(), origin, who.cast_area(), arena_span)
+			bard_music.play_piper(member.wizard, caught, origin, arena_span, who.definition.duration)
 		"revive":
 			var downed := _rally_target(member, origin, who.cast_area())
 			if downed == null:
@@ -1319,6 +1349,22 @@ func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target
 	# payload resolves. One call site, so no new emitter can forget either.
 	_play_cast(member, who, row, origin, target, at)
 
+func _perform_song(member: PartyMember, who: Ability, origin: Vector3) -> void:
+	for ally in bard_music.recipients(party, member, origin, who.cast_area(), arena_span, who.definition):
+		bard_music.apply_song(who, member, ally)
+		if who.definition.shield > 0.0:
+			ally.wizard.shield = maxf(ally.wizard.shield, who.shield_value())
+			_shield_times[ally.id] = maxf(float(_shield_times.get(ally.id, 0.0)), who.effect_duration())
+		_sync_build_stats_for(ally)
+		ally.wizard.damage_scale = 1.0 - _reduction(ally)
+
+func _bard_cast_target(member: PartyMember, who: Ability) -> Vector3:
+	if who.emitter_kind() == "piper":
+		var near := bard_music.nearby_enemies(spawner.get_children(), who.origin, who.cast_area(), arena_span)
+		return who.origin if not near.is_empty() else Vector3.INF
+	var allies := bard_music.recipients(party, member, who.origin, who.cast_area(), arena_span, who.definition)
+	return allies[0].wizard.position if not allies.is_empty() else Vector3.INF
+
 ## Plays one cast on the body and in the world: the caster's performance, one
 ## `SpellFx` recipe scaled by the spell's numbers, and the blessing halo when the
 ## row is a body blessing. Called once per emission, after the payload resolved.
@@ -1431,6 +1477,8 @@ func _replay_cast(member: PartyMember, id: String, origin: Vector3, aim: Vector3
 				SpellRecipes.CLASS_TINTS["wizard"]),
 	}
 	_play_recipe(id, caster, ctx, duration)
+	if member.class_id == "bard":
+		_cue("pied_piper" if id == "pied_piper" else "bard_song", 0.18)
 	return true
 
 ## Tells the guests what this machine just staged, once per played cast. The
@@ -1806,7 +1854,7 @@ func _reduction(member: PartyMember = null) -> float:
 	var body := _body_of(member)
 	if body == null:
 		return 0.0
-	var total := 0.0
+	var total := bard_music.amount_for(_score_owner(member), "Reduction")
 	for id in auras:
 		var aura: Dictionary = auras[id]
 		if float(aura.get("time_left", 0.0)) <= 0.0:
@@ -1926,28 +1974,15 @@ func revive_progress_of(id: int) -> float:
 	var member := party.member(id)
 	return member.revive_progress if member != null else 0.0
 
-## The first player who is not the local hero, or null in a solo run. The HUD's
-## partner line is the only thing that reads it.
-func _partner_member() -> PartyMember:
-	if party == null:
-		return null
-	for member in party.members:
-		if member.wizard != player:
-			return member
-	return null
-
-## Pushes the partner's numbers to the HUD. A solo run, or a partner who is out
-## of the run, has no line to show.
 func _push_partner_line() -> void:
-	if not is_instance_valid(hud):
+	if not is_instance_valid(hud) or party == null:
 		return
-	var partner := _partner_member()
-	if partner == null or partner.is_out() or partner.wizard == null:
-		hud.hide_partner()
-		return
-	var body := partner.wizard
-	hud.show_partner(clampf(body.health / maxf(body.max_health, 1.0), 0.0, 1.0),
-			partner.state, partner.revive_progress)
+	var teammates: Array[PartyMember] = []
+	for member in party.members:
+		if is_instance_valid(member.wizard) and member.wizard != player:
+			teammates.append(member)
+	teammates.sort_custom(func(a: PartyMember, b: PartyMember) -> bool: return a.id < b.id)
+	hud.show_party(teammates)
 
 ## Connects the host's transport the first time one is attached, so a guest who
 ## drops out of the session stops a party pause waiting on them.
@@ -2347,6 +2382,8 @@ func tick(delta: float) -> void:
 	# Ground effects share the same clamped step as movement: a long frame buys
 	# them exactly one pulse, never a burst of catch-up healing or damage.
 	_tick_auras(step)
+	for refreshed in bard_music.tick(step, party):
+		_sync_build_stats_for(refreshed)
 	_tick_runes(step)
 	# Fields outlive the cast that placed them, so they age on the same clamped
 	# step as every other ground effect.
@@ -2359,10 +2396,7 @@ func tick(delta: float) -> void:
 	if field != null:
 		field.position = Vector3(player.position.x, 0.0, player.position.z)
 	_collect_scrolls(delta)
-	var gathered := gems.tick(delta, player.position, pickup_radius(), arena_span)
-	if gathered > 0.0:
-		_cue("gem_pickup", 0.06)
-	grant_xp(gathered)
+	_collect_experience(delta)
 	if gem_view != null:
 		gem_view.sync(gems.gems)
 
@@ -2392,6 +2426,12 @@ func tick(delta: float) -> void:
 						var ally := downed.wizard
 						target = ally.global_position if ally.is_inside_tree() else ally.position
 					who.tick(delta, [], {"revive_target": target})
+					continue
+				if who.emitter_kind() in ["song", "piper"]:
+					var support_target := Vector3.INF
+					if who.ready_this_tick(delta):
+						support_target = _bard_cast_target(member, who)
+					who.tick(delta, [], {"support_target": support_target})
 					continue
 				var missing := body.max_health - body.health
 				var context := {
@@ -2430,6 +2470,7 @@ func _remote_tick(delta: float) -> void:
 		guest.interpolate(delta)
 		_apply_remote_clock()
 		_sync_remote_boss()
+	_push_partner_line()
 	_wrap_world()
 	_track_camera(step)
 	if world != null:
@@ -2617,8 +2658,22 @@ func on_enemy_died(position: Vector3, xp_value: float = 1.0) -> void:
 	gems.drop(position, xp_value * XP_PER_KILL)
 	kill_times.assign(kill_times.filter(func(stamp): return clock.time - stamp <= 5.0))
 
-func pickup_radius() -> float:
-	var reach := BASE_PICKUP * (1.0 + build.stat_total("Pickup Range") / 100.0)
+func _collect_experience(delta: float) -> void:
+	var collectors: Array[GemField.Collector] = []
+	if not gems.gems.is_empty():
+		for member in party.living():
+			var body := member.wizard
+			if is_instance_valid(body) and body.health > 0.0:
+				var at := body.global_position if body.is_inside_tree() else body.position
+				collectors.append(GemField.Collector.new(at, pickup_radius(member)))
+	var gathered := gems.tick_collectors(delta, collectors, arena_span)
+	if gathered > 0.0:
+		_cue("gem_pickup", 0.06)
+	grant_xp(gathered)
+
+func pickup_radius(member: PartyMember = null) -> float:
+	var stats := member.build if member != null else build
+	var reach := BASE_PICKUP * (1.0 + stats.stat_total("Pickup Range") / 100.0)
 	return reach * mods.mult("pickup_radius_mult")
 
 func grant_xp(amount: float) -> void:
@@ -2662,6 +2717,7 @@ func begin_party_pause() -> void:
 	_offers_by_member.clear()
 	var me := _local_member()
 	for id in picker_ids():
+		session.add_player(id)
 		var member := party.member(id)
 		if member == null or member.build == null:
 			continue
@@ -2742,7 +2798,14 @@ func _broadcast_offers() -> void:
 			continue
 		var message := CoopProtocol.offers_message(
 				id, _offers_by_member[raw_id], member.build.as_context(), clock.time)
-		coop_host.transport.send(0, CoopProtocol.encode(message))
+		message["level"] = xp.level
+		message["xp_fraction"] = xp_fraction()
+		_send_to_member(id, message)
+
+func _send_to_member(id: int, message: Dictionary) -> void:
+	var peer_id := coop.peer_for_member(id) if coop != null else 0
+	if coop == null or peer_id > 0:
+		coop_host.transport.send(peer_id, CoopProtocol.encode(message))
 
 ## Shows the current pause's offers to the local player. The guest sees the
 ## same shell without the draft toolbox: its pick is the only action it owns.
@@ -2872,7 +2935,7 @@ func _force_picks() -> void:
 	if _finished or session == null:
 		return
 	var idle: Array[int] = []
-	for id in picker_ids():
+	for id in session.players:
 		if int(session.picks.get(id, -1)) == -1:
 			idle.append(id)
 	for id in idle:
@@ -2886,7 +2949,7 @@ func _force_picks() -> void:
 		if coop_host != null and coop_host.transport != null:
 			# Reliable: a forced pick that never lands leaves a guest screen open
 			# after the poll already resolved.
-			coop_host.transport.send(0, CoopProtocol.encode(coop_host.forced_pick(id, index, clock.time)))
+			_send_to_member(id, coop_host.forced_pick(id, index, clock.time))
 		if session.resolved():
 			break
 
@@ -2901,6 +2964,8 @@ func _resolve_party_pause() -> void:
 	pause_reason = ""
 	_duck_music(0.0)
 	var picks := session.take_picks()
+	if coop != null and coop_host != null and coop_host.transport != null:
+		coop_host.transport.send(0, CoopProtocol.encode({"kind": CoopProtocol.KIND_DRAFT_DONE, "tick": clock.time}))
 	for key in picks.keys():
 		var id := int(key)
 		var index := int(picks[key])
@@ -2977,7 +3042,7 @@ func _draw_offers(context: Dictionary, member: PartyMember = null) -> Array[Dict
 					pool.append(str(row["id"]))
 			if not member.abilities.is_empty():
 				var first := member.abilities[0] as Ability
-				if first != null and first.definition != null and not first.definition.event_kinds.is_empty():
+				if first != null and first.definition != null:
 					kinds = first.definition.event_kinds
 	# The deck owns the four-card rule and already excludes banished ids; the
 	# draw is not retried, so a banish costs that card instead of a slot on every
@@ -3072,18 +3137,18 @@ func _sync_build_stats_for(member: PartyMember) -> void:
 		return
 	var body := member.wizard
 	var stats_build := member.build
-	body.armour = stats_build.stat_total("Armour")
+	body.armour = stats_build.stat_total("Armour") + bard_music.amount_for(member.id, "Armour")
 	body.speed_multiplier = 1.0 + stats_build.stat_total("Move Speed") / 100.0
 	body.set_max_health(member.base_health * (1.0 + stats_build.stat_total("Max HP") / 100.0))
 	for slot in member.abilities:
 		var who := slot as Ability
 		if who == null:
 			continue
-		who.cast_speed_multiplier = 1.0 + stats_build.stat_total("Cast Speed") / 100.0
+		who.cast_speed_multiplier = 1.0 + (stats_build.stat_total("Cast Speed") + bard_music.amount_for(member.id, "Cast Speed")) / 100.0
 		who.character_dps = DamageModel.char_dps(member.damage)
-		who.damage_bonus = stats_build.stat_total("Damage") / 100.0
-		who.crit_chance = BASE_CRIT_CHANCE + stats_build.stat_total("Critical Chance") / 100.0
-		who.crit_damage = stats_build.stat_total("Critical Damage") / 100.0
+		who.damage_bonus = (stats_build.stat_total("Damage") + bard_music.amount_for(member.id, "Damage")) / 100.0
+		who.crit_chance = BASE_CRIT_CHANCE + (stats_build.stat_total("Critical Chance") + bard_music.amount_for(member.id, "Critical Chance")) / 100.0
+		who.crit_damage = (stats_build.stat_total("Critical Damage") + bard_music.amount_for(member.id, "Critical Damage")) / 100.0
 
 ## Fires a bolt from `origin` toward `target` on behalf of `caster`. The element
 ## is the host's imbue for this slice: the run has one card deck, so a guest's

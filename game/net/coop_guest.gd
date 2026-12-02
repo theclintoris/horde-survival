@@ -59,36 +59,23 @@ func attach(main_node: Main, t: Transport) -> void:
 		# signal arity is fixed, so the guest adapts to it instead of asking it
 		# to drop the peer id. `on_bytes` stays the public byte entry point.
 		t.received.connect(_on_received)
-	if main == null or main.party == null or main.party.members.is_empty():
-		return
-	# The host names its first peer member 2 (CoopSession.GUEST_MEMBER_ID). That
-	# constant is the guest's own body id from the start; the random ENet unique
-	# id must never replace it, or no host row can ever match the local body.
-	main.party.members[0].id = CoopSession.GUEST_MEMBER_ID
-	if t == null:
-		local_id = CoopSession.GUEST_MEMBER_ID
+	if main != null and main.coop == null:
+		if t == null or t.local_id > 0:
+			assign_member_id(CoopSession.GUEST_MEMBER_ID)
+
+## Lobby sessions use the host's reliable seat assignment. A bare reducer
+## without a lobby retains the original two-seat defaults for local fixtures.
+func assign_member_id(member_id: int) -> void:
+	local_id = member_id
+	if main != null and main.party != null and not main.party.members.is_empty():
+		main.party.members[0].id = member_id
 		ensure_host_member()
-		return
-	# With a transport the provisional id stays 0 until the link is up, so a
-	# state that arrives before then is not attributed to the wrong row.
-	local_id = 0
-	_adopt_transport_id()
 
-## The host names every player, so the guest's member id is the constant 2. The
-## transport only tells us the link is up; its unique id is not a party id.
 func _adopt_transport_id() -> void:
-	if transport == null or transport.local_id <= 0:
-		return
-	if main == null or main.party == null or main.party.members.is_empty():
-		return
-	main.party.members[0].id = CoopSession.GUEST_MEMBER_ID
-	local_id = CoopSession.GUEST_MEMBER_ID
-	ensure_host_member()
+	if local_id == 0 and main != null and main.coop == null and transport != null and transport.local_id > 0:
+		assign_member_id(CoopSession.GUEST_MEMBER_ID)
 
-## A guest's party always has the host's slot, so the ids are exactly [1, 2]
-## before the first state arrives. The host's class is not in the protocol's
-## connect path: the slot is seeded without a body, and the first row for id 1
-## rebuilds it from the class the host actually reports.
+## The host slot is seeded until the first snapshot supplies its actual class.
 func ensure_host_member() -> void:
 	if main == null or main.party == null or main.party.members.is_empty():
 		return
@@ -108,12 +95,14 @@ func ensure_host_member() -> void:
 		member.wizard = null
 	main.party.add(member)
 
-func _on_received(_peer_id: int, bytes: PackedByteArray) -> void:
+func _on_received(peer_id: int, bytes: PackedByteArray) -> void:
 	# Before the transport links there is no mapping to trust: row 1 (the host)
 	# must not be attached to this guest's only body.
-	if transport != null and transport.local_id <= 0:
+	if peer_id != 1 or (transport != null and transport.local_id <= 0):
 		return
 	_adopt_transport_id()
+	if main != null and main.coop != null and local_id == 0:
+		return
 	on_bytes(bytes)
 
 func on_bytes(bytes: PackedByteArray) -> void:
@@ -128,6 +117,8 @@ func on_bytes(bytes: PackedByteArray) -> void:
 func apply(state: Dictionary) -> void:
 	if main == null:
 		last_state = state
+		return
+	if main.party == null or (main.coop != null and local_id == 0):
 		return
 	var arena: Variant = state.get("arena", ArenaCatalog.Map.MEADOW)
 	if arena is int and ArenaCatalog.valid(arena):
@@ -244,6 +235,7 @@ func _apply_players(rows: Array) -> void:
 		var at := _near_local(Vector3(float(row[2]), 0.0, float(row[3])))
 		if id == _my_id():
 			_set_place(body, correction_for(id, _place(body), at))
+			_sync_xp(row[7], row[8])
 		else:
 			_remote_bodies[id] = body
 			if fresh:
@@ -258,6 +250,15 @@ func _apply_players(rows: Array) -> void:
 		body.visible = member.state == PartyMember.State.ALIVE
 		if body.rig != null:
 			body.rig.set_debuff_mask(row[13] if row.size() > 13 and row[13] is int else 0)
+
+func _sync_xp(level: Variant, fraction: Variant) -> void:
+	if main == null or main.xp == null or not _is_number(level) or not _is_number(fraction):
+		return
+	var received := int(clampf(float(level), 1.0, 10000.0))
+	if received < main.xp.level:
+		return
+	main.xp.level = received
+	main.xp.experience = clampf(float(fraction), 0.0, 1.0) * main.xp.next_threshold()
 
 ## Removes a replicated slot before its rebuilt replacement is added. The body is
 ## freed here, not left to the party: a rebuilt member must never keep two bodies.
@@ -443,7 +444,7 @@ func local_move_allowed() -> bool:
 ## Sends the guest's steering intent. The host clamps it again; the client-side
 ## limit only keeps an obviously bad vector off the wire.
 func send_input(move: Vector2, tick: float) -> void:
-	if transport == null:
+	if transport == null or (main != null and main.coop != null and local_id == 0):
 		return
 	_seq += 1
 	var clamped := move.limit_length(1.0)
@@ -482,6 +483,7 @@ func on_offers(main_node: Main, message: Dictionary) -> bool:
 	var build: Dictionary = build_row if build_row is Dictionary else {}
 	var tick_row: Variant = message.get("tick", 0.0)
 	var tick := float(tick_row) if CoopProtocol.is_number(tick_row) else 0.0
+	_sync_xp(message.get("level"), message.get("xp_fraction"))
 	main_node._open_guest_offers(offers, build, tick)
 	return true
 

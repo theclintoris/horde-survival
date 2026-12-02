@@ -420,7 +420,29 @@ def ui_click() -> np.ndarray:
     return tick
 
 
+def flute_phrase(pitches: tuple[float, ...], note_length: float) -> np.ndarray:
+    phrase = np.zeros(round((len(pitches) * note_length + 0.05) * SR))
+    for i, pitch in enumerate(pitches):
+        t = timeline(note_length)
+        phase = 2.0 * np.pi * pitch * t + 0.21 * np.sin(2.0 * np.pi * 5.2 * t)
+        flute = np.sin(phase) + 0.18 * np.sin(2.0 * phase) + 0.06 * np.sin(3.0 * phase)
+        breath = bandpass(noise(note_length, 431 + i), 450.0, 2600.0)[:len(t)]
+        start = round(i * note_length * SR)
+        phrase[start:start + len(t)] += (flute + 0.07 * breath) * env_adsr(note_length, 0.028, 0.062)
+    return reverb(phrase, decay=0.28, mix=0.16)
+
+
+def pied_piper() -> np.ndarray:
+    return flute_phrase((587.33, 698.46, 880.00, 783.99), 0.17)
+
+
+def bard_song() -> np.ndarray:
+    return flute_phrase((523.25, 659.25, 783.99), 0.115)
+
+
 SFX = {
+    "pied_piper": pied_piper,
+    "bard_song": bard_song,
     "arcane_bolt": arcane_bolt,
     "arcane_blast": arcane_blast,
     "mana_lance": mana_lance,

@@ -419,3 +419,57 @@ static func warlock() -> Dictionary:
 	rune.box(Vector3.ZERO, Vector3(0.20, 0.08, 0.13), Color("#f0a05a"), Vector3(0, 0, PI / 4.0))
 	_part(parts, &"rune", Vector3(0.46, 1.60, 0.16), rune)
 	return parts
+
+## A traveling flautist in a teal doublet, plum cap, and gold piping.
+static func bard() -> Dictionary:
+	var parts := {}
+	var teal := Color("#338c85")
+	var plum := Color("#753e69")
+	var pale := Color("#b9eee0")
+	var leather := Color("#563b31")
+	var body := LowPolyMesh.new()
+	body.taper(Vector3(0, 0.93, 0), 0.25, 0.34, 0.47, teal, 9)
+	body.taper(Vector3(0, 0.63, 0), 0.36, 0.25, 0.38, plum, 10)
+	body.taper(Vector3(0, 0.39, 0), 0.36, 0.344, 0.055, GOLD, 10)
+	body.taper(Vector3(0, 0.82, 0), 0.31, 0.30, 0.095, leather, 9)
+	body.box(Vector3(0, 0.82, 0.29), Vector3(0.12, 0.092, 0.035), GOLD)
+	body.taper(Vector3(0, 1.30, 0), 0.25, 0.16, 0.10, pale, 8)
+	for side: float in [-1.0, 1.0]:
+		body.segment(Vector3(side * 0.24, 1.30, 0.16), Vector3(side * 0.09, 0.94, 0.26), 0.029, 0.023, GOLD, 5)
+		_double_face(body, Vector3(0, 1.32, -0.23), Vector3(side * 0.29, 1.31, -0.17),
+				Vector3(side * 0.35, 0.60, -0.43), plum)
+	_part(parts, &"body", Vector3.ZERO, body)
+
+	var head := LowPolyMesh.new()
+	head.oval(Vector3(0, 0.01, 0.0), Vector3(0.42, 0.48, 0.40), SKIN)
+	head.oval(Vector3(0, 0.11, -0.065), Vector3(0.45, 0.36, 0.39), leather)
+	head.box(Vector3(0, -0.04, 0.19), Vector3(0.09, 0.08, 0.085), SKIN)
+	head.taper(Vector3(0, 0.19, 0), 0.35, 0.35, 0.048, plum, 12)
+	head.taper(Vector3(-0.04, 0.25, 0), 0.26, 0.20, 0.19, plum, 9, Vector3(0.03, 0, -0.17))
+	head.taper(Vector3(-0.02, 0.235, 0), 0.272, 0.255, 0.051, GOLD, 10)
+	head.segment(Vector3(-0.21, 0.24, 0), Vector3(-0.50, 0.66, -0.05), 0.023, 0.006, GOLD, 5)
+	_double_face(head, Vector3(-0.24, 0.26, 0), Vector3(-0.59, 0.52, -0.01), Vector3(-0.50, 0.68, -0.05), pale)
+	_double_face(head, Vector3(-0.26, 0.31, -0.01), Vector3(-0.43, 0.56, -0.11), Vector3(-0.50, 0.68, -0.05), teal)
+	_part(parts, &"head", Vector3(0, 1.57, 0), head)
+
+	for side: float in [-1.0, 1.0]:
+		var arm := LowPolyMesh.new()
+		var elbow := Vector3(side * 0.14, -0.20, 0.17)
+		var hand := Vector3(0.13 if side > 0.0 else 0.38, 0.14, 0.41)
+		arm.segment(Vector3.ZERO, elbow, 0.13, 0.12, teal, 8)
+		arm.segment(elbow, hand, 0.099, 0.075, plum, 8)
+		arm.segment(hand.lerp(elbow, 0.22), hand, 0.093, 0.082, pale, 7)
+		arm.oval(hand, Vector3(0.15, 0.14, 0.17), SKIN)
+		if side > 0.0:
+			arm.segment(Vector3(-0.37, 0.16, 0.38), Vector3(0.50, 0.16, 0.39), 0.043, 0.037, GOLD, 8)
+			for hole in range(5):
+				arm.oval(Vector3(-0.21 + 0.12 * hole, 0.20, 0.386), Vector3(0.036, 0.012, 0.033), INK)
+			arm.segment(Vector3(0.47, 0.16, 0.39), Vector3(0.51, 0.16, 0.39), 0.051, 0.051, pale, 8)
+		_part(parts, _side("arm", side), Vector3(side * 0.29, 1.30, 0.0), arm)
+
+		var leg := LowPolyMesh.new()
+		leg.segment(Vector3.ZERO, Vector3(0, -0.24, 0), 0.125, 0.095, INK, 7)
+		leg.segment(Vector3(0, -0.17, 0), Vector3(0, -0.42, 0), 0.107, 0.092, leather, 7)
+		leg.oval(Vector3(0, -0.40, 0.065), Vector3(0.23, 0.18, 0.32), leather)
+		_part(parts, _side("leg", side), Vector3(side * 0.15, 0.50, 0), leg)
+	return parts

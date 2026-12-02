@@ -34,6 +34,8 @@ const KIND_FORCED := "forced"
 const KIND_BUILD := "build"
 const KIND_SUMMARY := "summary"
 const KIND_HELLO := "hello"
+const KIND_SEAT := "seat"
+const KIND_DRAFT_DONE := "draft_done"
 const KIND_CAST := "cast"
 
 const STATE_ALIVE := 0
@@ -59,7 +61,7 @@ static func decode(bytes: PackedByteArray) -> Dictionary:
 static func kind_of(state: Dictionary) -> String:
 	var kind := str(state.get("kind", ""))
 	match kind:
-		KIND_STATE, KIND_INPUT, KIND_OFFERS, KIND_PICK, KIND_FORCED, KIND_BUILD, KIND_SUMMARY, KIND_HELLO, KIND_CAST:
+		KIND_STATE, KIND_INPUT, KIND_OFFERS, KIND_PICK, KIND_FORCED, KIND_BUILD, KIND_SUMMARY, KIND_HELLO, KIND_SEAT, KIND_DRAFT_DONE, KIND_CAST:
 			return kind
 	return ""
 
@@ -87,6 +89,9 @@ static func build_message(player: int, abilities: Array, tick: float) -> Diction
 
 static func hello_message(class_id: String) -> Dictionary:
 	return {"kind": KIND_HELLO, "tick": 0.0, "class_id": class_id}
+
+static func seat_message(member_id: int) -> Dictionary:
+	return {"kind": KIND_SEAT, "tick": 0.0, "member": member_id}
 
 ## One cast this machine resolved, for the guests to replay as visuals. It
 ## carries the spell and the numbers its recipe reads, never a hit: the guest

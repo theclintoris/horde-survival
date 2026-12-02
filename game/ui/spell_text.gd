@@ -25,6 +25,8 @@ const VERBS := {
 	"weapon": "Swings in an arc in front of you",
 	"blessing": "Blesses the whole party",
 	"aura": "Radiates while you stand in it",
+	"piper": "Charms nearby enemies into following you in single file without attacking",
+	"song": "Buffs nearby teammates",
 }
 
 ## A row that heals says so instead of describing its shape: "Bursts around
@@ -41,7 +43,7 @@ const AURA_HEAL_VERB := "Radiates healing while you stand in it"
 ## Emitters whose area is worth naming. A projectile's `area` is its splash,
 ## but a bolt's line already says "nearest enemy", so the metres are noise.
 const AREA_EMITTERS := ["nova", "aura", "barrier", "placed_rune", "pull_zone",
-		"slow_field", "delayed_strike", "revive"]
+		"slow_field", "delayed_strike", "revive", "song", "piper"]
 
 ## Rank tags are abbreviated: the panel is 380 wide and a spell can hold four
 ## aspects, so full names would wrap the line into three rows.
@@ -129,6 +131,18 @@ static func _tag_bits(ranks: Dictionary, imbue: String) -> PackedStringArray:
 static func verb_for(definition: AbilityDef) -> String:
 	if definition == null:
 		return ""
+	if definition.emitter == "song":
+		if definition.song_stat == "Regeneration":
+			return "Restores %s HP per second to nearby teammates" % number(definition.song_amount)
+		if definition.song_stat == "Armour":
+			return "Grants nearby teammates +%s Armour" % number(definition.song_amount)
+		if not definition.song_stat.is_empty():
+			return "Grants nearby teammates +%s%% %s" % [number(definition.song_amount), definition.song_stat]
+		if definition.base_heal > 0.0:
+			return "Heals nearby teammates"
+		if definition.shield > 0.0:
+			return "Shields nearby teammates"
+		return "Protects and cleanses nearby teammates"
 	if heal_is_the_message(definition):
 		return AURA_HEAL_VERB if definition.emitter == "aura" else HEAL_VERB
 	if definition.emitter == "blessing":
@@ -176,6 +190,8 @@ static func duration_of(definition: AbilityDef, ranks: Dictionary = {}) -> float
 static func cadence_of(definition: AbilityDef, ranks: Dictionary = {}) -> float:
 	if definition == null:
 		return 0.0
+	if definition.emitter == "piper":
+		return definition.cadence
 	var speed := pow(1.0 - Aspects.per_rank(Aspects.SPEED), _rank(ranks, Aspects.SPEED))
 	return maxf(0.05, definition.cadence * speed)
 

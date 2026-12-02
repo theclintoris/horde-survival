@@ -12,11 +12,13 @@ var _session: CoopSession = null
 var _mode := "host"
 var _class_id := "wizard"
 var _share: LineEdit = null
+var _requires_teammate := false
 
 func bind(session: CoopSession, mode: String, class_id: String) -> void:
 	_session = session
 	_mode = mode
 	_class_id = class_id
+	_requires_teammate = bool(ClassRegistry.get_class_row(class_id).get("coop_only", false))
 	var hosting := mode == "host"
 	$Title.text = "Host a co-op run" if hosting else "Join a co-op run"
 	$Code.visible = hosting
@@ -33,8 +35,18 @@ func bind(session: CoopSession, mode: String, class_id: String) -> void:
 		$Actions/Copy.text = "Copy code" if code != "" else "Copy address"
 		_ensure_share_field()
 		$Instructions.text = _session.lobby_text()
+		if _requires_teammate:
+			$Instructions.text += "\nThe Bard needs a teammate to start."
 	else:
 		$Instructions.text = "Paste the address the host sent you (like 127.0.0.1:7777 or name.playit.gg:12345), or clear the address and paste their code."
+
+func _process(_delta: float) -> void:
+	_update_start_button()
+
+func _update_start_button() -> void:
+	if _requires_teammate and _mode == "host" and _session != null:
+		$Actions/Start.disabled = _session.transport == null or _session.transport.get_peer_count() == 0
+		$Actions/Start.tooltip_text = "Waiting for a teammate." if $Actions/Start.disabled else ""
 
 func _wire() -> void:
 	if not $Actions/Start.pressed.is_connected(_on_start):
@@ -149,7 +161,9 @@ static func _is_hostname(text: String) -> bool:
 	return text.contains(".") or text == "localhost"
 
 func _on_start() -> void:
-	_session.start(_class_id, CoopSession.DEFAULT_GUEST_CLASS)
+	_update_start_button()
+	if not $Actions/Start.disabled:
+		_session.start(_class_id, CoopSession.DEFAULT_GUEST_CLASS)
 
 func _on_back() -> void:
 	closed.emit()

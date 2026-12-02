@@ -211,6 +211,8 @@ func _retire_stragglers(at: Vector3, quota: int) -> int:
 	for enemy: Node3D in get_children():
 		if retired >= quota:
 			break
+		if enemy is Enemy and enemy.is_piped():
+			continue
 		if _position_of(enemy).distance_squared_to(at) > STRAGGLER_DISTANCE * STRAGGLER_DISTANCE:
 			# A distant enemy leaves the simulation without an XP-granting death.
 			remove_child(enemy)

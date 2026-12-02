@@ -46,7 +46,7 @@ func set_profile(profile: MetaProgress) -> void:
 	_profile = profile
 	select_arena(_arena)
 	_select(_selected)
-	if is_inside_tree() and _hero_available() and (_mode != "solo" or _profile.arena_unlocked(_arena)):
+	if is_inside_tree() and _hero_available() and (_mode != "solo" or _can_play_solo()):
 		var action := $Actions/Play if _mode == "solo" else $Actions/Join
 		action.grab_focus()
 
@@ -57,7 +57,7 @@ func choose(index: int) -> void:
 	if index < 0 or index >= _ids.size():
 		return
 	_select(index)
-	if _hero_available() and _profile.arena_unlocked(_arena):
+	if _can_play_solo():
 		hero_chosen.emit(_ids[_selected])
 
 func _step(direction: int) -> void:
@@ -100,11 +100,20 @@ func _select(index: int) -> void:
 func _refresh_launch_actions() -> void:
 	var available := _hero_available()
 	var arena_ready := _profile.arena_unlocked(_arena)
-	$Actions/Play.disabled = not (available and arena_ready)
+	$Actions/Play.disabled = not _can_play_solo()
+	var needs_party := _coop_hero()
+	$Actions/Play.tooltip_text = "The Bard supports teammates. Choose Co-op from the Play menu." if needs_party else ""
+	$HeroMode.text = "Co-op support" if needs_party else ""
 	$Actions/Host.disabled = not (available and arena_ready)
 	# The remote party uses its host's selection. The guest checks its own
 	# progress against that arena when the host sends it.
 	$Actions/Join.disabled = not available
+
+func _coop_hero() -> bool:
+	return not _ids.is_empty() and bool(_rows[_ids[_selected]].get("coop_only", false))
+
+func _can_play_solo() -> bool:
+	return _hero_available() and _profile.arena_unlocked(_arena) and not _coop_hero()
 
 func _hero_available() -> bool:
 	return not _ids.is_empty() and _profile.hero_unlocked(_ids[_selected])
@@ -117,6 +126,8 @@ func _details(class_id: String, row: Dictionary) -> String:
 		int(row.get("class_damage", 100.0)), int(row.get("cast_speed", 100.0)), int(row.get("crit_chance", 5.0))])
 	for innate in row.get("innates", []):
 		lines.append(str(innate.get("label", "")) + ("  (soon)" if innate.get("deferred", false) else ""))
+	if bool(row.get("coop_only", false)):
+		lines.append("Co-op support · No attacks")
 	if not _profile.hero_unlocked(class_id):
 		lines.append("Locked · Unlock for %d Gold" % MetaProgress.HERO_UNLOCK_COST)
 	return "\n".join(lines)

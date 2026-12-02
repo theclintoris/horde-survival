@@ -77,6 +77,10 @@ static func _def_from_row(row: Dictionary) -> AbilityDef:
 	def.delay = float(row.get("delay", 0.0))
 	def.shield = float(row.get("shield", 0.0))
 	def.reduction = float(row.get("reduction", 0.0))
+	def.song_stat = str(row.get("song_stat", ""))
+	def.song_amount = float(row.get("song_amount", 0.0))
+	if row.has("event_kinds"):
+		def.event_kinds.assign(row["event_kinds"])
 	def.instant = bool(row.get("instant", false))
 	if row.has("cleanse"):
 		def.cleanse.assign(row["cleanse"])

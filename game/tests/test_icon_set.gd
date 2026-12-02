@@ -1,7 +1,7 @@
 extends TestCase
 
 const ICON_DIRS := ["abilities", "upgrades", "debuffs"]
-const ROSTER_SIZE := 100
+const ROSTER_SIZE := 110
 
 
 ## Every class row in classes.json, so a new class cannot ship without icons.
@@ -71,7 +71,7 @@ func test_every_shipped_icon_imports() -> void:
 			assert_true(ResourceLoader.exists(path), "imported " + path)
 	assert_eq(counts["abilities"], ROSTER_SIZE, "ability pngs")
 	assert_eq(counts["upgrades"], 21, "upgrade pngs")
-	assert_eq(counts["debuffs"], 5, "debuff pngs")
+	assert_eq(counts["debuffs"], 6, "debuff pngs")
 
 func test_actor_badges_follow_active_debuffs() -> void:
 	var player := Wizard.new()

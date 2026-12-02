@@ -1,13 +1,14 @@
-# Playing with a friend over the internet
+# Playing co-op
 
-Two ways in, in order of how much setup they need.
+A host can play with up to three guests. Use the same build on all four machines.
+The host chooses the arena. Every guest needs that arena unlocked.
 
 ## Same network (zero setup)
 
-The host opens `Co-op`, picks a class, presses `Host`, then `Start`. The lobby
-prints a code; press `Copy`. The friend opens `Co-op`, picks a class, and either
-pastes the code with `Paste` or types the host's local address into `Address`
-(for example `192.168.88.2:7777`), then presses `Join`.
+The host opens Play → Co-op, picks a class, and presses Host. Copy the code or
+share the host's local address (for example 192.168.88.2:7777). Each guest opens
+Play → Co-op, picks their own class, pastes the code or enters the address, and
+presses Join. The host presses Start.
 
 ## Different networks (host installs one small program)
 
@@ -15,7 +16,7 @@ Most home connections in New Zealand sit behind the internet provider's own
 address sharing (CGNAT). That means the router cannot open a port to you, no
 matter what you configure — a port forward is impossible. The fix is a tunnel:
 the game traffic goes out to a public relay that the host's machine keeps open,
-and the friend connects to the relay's address. **Only the host installs
+and the guests connect to the relay's address. **Only the host installs
 anything.**
 
 1. Install the playit agent once: <https://playit.gg/download>. Make a free
@@ -26,9 +27,9 @@ anything.**
 3. The agent shows the public address it gave you, something like
    `something.playit.gg:12345`. Write it down.
 4. Start the game, `Co-op` → pick a class → `Host` → `Start`, and send the
-   `something.playit.gg:12345` address to your friend however you like (Discord,
+   `something.playit.gg:12345` address to your guests however you like (Discord,
    text, voice).
-5. Your friend opens `Co-op` → picks a class → types that address into
+5. Each guest opens `Co-op` → picks a class → types that address into
    `Address` → `Join`. They install nothing.
 
 If the agent's address changes after a reboot, send the friend the new one — the

@@ -2,7 +2,7 @@ extends TestCase
 
 const EMITTERS := ["weapon", "projectile", "nova", "barrier", "blessing", "aura",
 	"placed_rune", "line", "pull_zone", "mobility", "orbit", "slow_field",
-	"delayed_strike", "summon_persistent", "raise_corpse", "revive"]
+	"delayed_strike", "summon_persistent", "raise_corpse", "revive", "song", "piper"]
 const BUFF_KEYS := ["damage_bonus", "cast_speed_bonus", "speed_bonus", "dodge_bonus", "reduction", "base_heal"]
 
 func _rows() -> Dictionary:
@@ -10,7 +10,7 @@ func _rows() -> Dictionary:
 
 func test_every_class_has_a_kit_with_its_opener_first() -> void:
 	var openers := JSON.parse_string(FileAccess.get_file_as_string("res://classes/class_openers.json")) as Dictionary
-	assert_eq(openers.size(), 10)
+	assert_eq(openers.size(), 11)
 	for id in _rows():
 		var rows := ClassKit.rows_for(str(id))
 		assert_true(rows.size() >= 9, str(id) + " kit rows " + str(rows.size()))

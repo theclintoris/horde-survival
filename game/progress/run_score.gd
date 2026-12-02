@@ -28,6 +28,11 @@ func add(id: int, field: StringName, amount: float) -> void:
 	var row: Dictionary = _players[id]
 	row[field] = float(row.get(field, 0.0)) + amount
 
+func forget_member(id: int) -> void:
+	_players.erase(id)
+	_ability_damage.erase(id)
+	_kills.erase(id)
+
 func row_for(id: int) -> Dictionary:
 	var row: Dictionary = _players.get(id, {}).duplicate()
 	row["abilities"] = _ability_damage.get(id, {})
