@@ -68,7 +68,7 @@ func test_sanctuary_reduction_ranks_cut_more_damage() -> void:
 	rank_zero.player.shield = 0.0
 	rank_zero.player.health = 100.0
 	rank_zero._damage_taken(20.0)
-	assert_almost_eq(rank_zero.player.health, 83.0, 0.01, "rank 0 keeps the authored 15%")
+	assert_almost_eq(rank_zero.player.health, 100.0 - 17.0 * 100.0 / 101.0, 0.01, "15% aura stacks with 1 armour")
 	rank_zero.free()
 
 	var rank_three := _cleric()
@@ -80,6 +80,6 @@ func test_sanctuary_reduction_ranks_cut_more_damage() -> void:
 	rank_three.player.shield = 0.0
 	rank_three.player.health = 100.0
 	rank_three._damage_taken(20.0)
-	assert_almost_eq(rank_three.player.health, 84.2, 0.01, "three Reduction ranks add 6%, so 21% is cut")
+	assert_almost_eq(rank_three.player.health, 100.0 - 15.8 * 100.0 / 101.0, 0.01, "21% aura stacks with 1 armour")
 	rank_three.free()
 	who.free()

@@ -2,8 +2,11 @@ extends Control
 class_name Hud
 
 signal restart_requested
+signal play_menu_requested
 
-@onready var clock_label: Label = $Top/Clock
+const DEBUFF_HOVER := preload("res://ui/debuff_hover.gd")
+
+@onready var clock_label: Label = $Top/Content/Clock
 @onready var level_label: Label = $Stats/Content/Level
 @onready var ability_label: Label = $Stats/Content/Ability
 @onready var health_bar: ProgressBar = $Stats/Content/Health
@@ -13,7 +16,7 @@ signal restart_requested
 @onready var result: Control = $Result
 @onready var result_title: Label = $Result/Panel/Content/Title
 @onready var result_detail: Label = $Result/Panel/Content/Detail
-@onready var restart: Button = $Result/Panel/Content/Restart
+@onready var restart: Button = $Result/Panel/Content/Actions/Restart
 
 var clock: RunClock
 var xp: XpPool
@@ -43,6 +46,9 @@ var boss_fraction := 0.0
 func _ready() -> void:
 	_ensure_partner_labels()
 	_ensure_help()
+	var debuff_hover := DEBUFF_HOVER.new()
+	debuff_hover.name = "DebuffHover"
+	add_child(debuff_hover)
 	# The bar now carries the equipped names, so the old one-line readout in the
 	# stats stack is retired. Its text stays available for the tests and for the
 	# unsynced fallback a bare HUD still prints.
@@ -166,20 +172,68 @@ func _process(_delta: float) -> void:
 	if frames_label.visible:
 		frames_label.text = "%d fps" % Engine.get_frames_per_second()
 
-func show_result(survived: bool, kills: int) -> void:
+func show_result(survived: bool, kills: int, personal: Dictionary = {}, gold := 0, elapsed := -1.0, unlocked_arena := "") -> void:
 	_process(0.0)
 	if is_instance_valid(spell_help):
 		spell_help.set_available(false)
-	result_title.text = "Run complete" if survived else "Wizard defeated"
-	result_detail.text = "%s %s  ·  %d enemies defeated" % [
-		clock_label.text, "survived" if survived else "fell", kills]
+	result_title.text = "Run complete" if survived else "Run ended"
+	var seconds := elapsed if elapsed >= 0.0 else (clock.time if clock != null else 0.0)
+	var duration := "%d:%02d" % [floori(seconds / 60.0), floori(seconds) % 60]
+	result_detail.text = "%s  ·  %d enemies defeated" % [
+		"Time survived " + duration if survived else "Hero fell at " + duration, kills]
+	var totals := RunScore.validated(personal)
+	for field: StringName in RunScore.FIELDS:
+		var value := $Result/Panel/Content/Stats.get_node(NodePath(field)) as Label
+		value.text = "%.1f" % totals[field]
+	_show_ability_damage(totals["abilities"], seconds)
+	$Result/Panel/Content/Gold.text = "%d Gold earned" % gold
+	var unlock := $Result/Panel/Content/ArenaUnlocked as Label
+	unlock.visible = not unlocked_arena.is_empty()
+	unlock.text = "%s unlocked" % unlocked_arena
 	result.show()
-	restart.grab_focus()
+	if is_inside_tree():
+		restart.grab_focus()
+
+func _show_ability_damage(damage: Dictionary, seconds: float) -> void:
+	var section := $Result/Panel/Content/Breakdown as VBoxContainer
+	var rows := $Result/Panel/Content/Breakdown/Scroll/Rows as VBoxContainer
+	for child in rows.get_children():
+		rows.remove_child(child)
+		child.queue_free()
+	section.visible = not damage.is_empty()
+	var ids := damage.keys()
+	ids.sort_custom(func(a: String, b: String) -> bool:
+		return damage[a] > damage[b] if damage[a] != damage[b] else a < b
+	)
+	for id: String in ids:
+		var name_text := str(ClassKit.any_row(id).get("name", "Other damage" if id == "other" else id.capitalize()))
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 10)
+		rows.add_child(line)
+		var icon := TextureRect.new()
+		icon.custom_minimum_size = Vector2(34, 34)
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.texture = IconSet.ability_icon(id)
+		icon.tooltip_text = name_text
+		line.add_child(icon)
+		var name_label := Label.new()
+		name_label.text = name_text
+		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		line.add_child(name_label)
+		var total := float(damage[id])
+		var dps := total / seconds if seconds > 0.0 else 0.0
+		for value: float in [total, dps]:
+			var label := Label.new()
+			label.custom_minimum_size.x = 95
+			label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			label.text = "%.1f" % value
+			line.add_child(label)
 
 ## Points at the nearest scroll when it is off screen: the arrow rides the frame
 ## edge closest to it, so a scroll dropped behind the camera is still findable.
 ## `camera` may be null in a headless test, in which case the arrow hides.
-func show_scroll_arrow(pickup: Node3D, camera: Camera3D, _player_at: Vector3) -> void:
+func show_scroll_arrow(pickup: Node3D, camera: Camera3D, player_at: Vector3, span := Torus.SPAN) -> void:
 	var arrow := _ensure_arrow()
 	# A screen driven outside the tree (a headless test) has no camera to project
 	# with, so the arrow simply stays hidden.
@@ -197,7 +251,7 @@ func show_scroll_arrow(pickup: Node3D, camera: Camera3D, _player_at: Vector3) ->
 		var edge := edge_point(screen - size * 0.5, size, margin)
 		arrow.position = edge["position"]
 		arrow.rotation = edge["rotation"]
-		var away := Torus.wrap_point(pickup.global_position - _player_at).length()
+		var away := Torus.wrap_point(pickup.global_position - player_at, span).length()
 		var label := _ensure_arrow_label()
 		label.text = distance_text(away)
 		label.position = edge["position"] + Vector2(-14.0, 14.0)
@@ -250,25 +304,43 @@ func _ensure_arrow() -> Polygon2D:
 func show_boss(new_name: String, fraction: float) -> void:
 	boss_name = new_name
 	boss_fraction = fraction
-	var boss := get_node_or_null("Top/Boss") as Label
+	var boss := get_node_or_null("Top/Content/Boss") as Label
 	if boss != null:
 		boss.text = new_name
 		boss.show()
-	var bar := get_node_or_null("Top/BossBar") as ProgressBar
+	var bar := get_node_or_null("Top/Content/BossBar") as ProgressBar
 	if bar != null:
 		bar.value = fraction
 		bar.show()
 
+func show_boss_cast(phase: int, attack: String) -> void:
+	var label := get_node_or_null("Top/Content/BossCast") as Label
+	if label != null:
+		label.text = "Phase %d" % phase if attack == "" else "Phase %d · %s" % [phase, attack]
+		label.show()
+		var map_label := get_node_or_null("MapName") as Label
+		if map_label != null:
+			map_label.hide()
+
 func hide_boss() -> void:
+	var cast := get_node_or_null("Top/Content/BossCast") as Label
+	if cast != null:
+		cast.hide()
+	var map_label := get_node_or_null("MapName") as Label
+	if map_label != null:
+		map_label.show()
 	boss_name = ""
 	boss_fraction = 0.0
-	var boss := get_node_or_null("Top/Boss") as Label
+	var boss := get_node_or_null("Top/Content/Boss") as Label
 	if boss != null:
 		boss.text = ""
 		boss.hide()
-	var bar := get_node_or_null("Top/BossBar") as ProgressBar
+	var bar := get_node_or_null("Top/Content/BossBar") as ProgressBar
 	if bar != null:
 		bar.hide()
 
 func _on_restart_pressed() -> void:
 	restart_requested.emit()
+
+func _on_play_menu_pressed() -> void:
+	play_menu_requested.emit()

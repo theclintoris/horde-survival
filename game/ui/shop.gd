@@ -1,40 +1,56 @@
 extends Control
 class_name Shop
 
-## The between-runs shop: one row per stat the player can buy with gold.
-##
-## The seventeen live rows map straight onto `MetaProgress`. The three locked
-## rows have nothing behind them yet (the co-op revive trio), so they are shown
-## with a reason, cost nothing and refuse purchase.
-##
-## `rows()` rebuilds the list on every call from `PURCHASABLE` + `LOCKED`
-## instead of caching it: after a purchase the screen and the profile cannot
-## drift apart, because there is only one copy of the state to read.
+## The between-runs shop reads and updates the saved profile through MetaProgress.
+## Planned effects are visible so players can inspect them before they are available.
 
 const PURCHASABLE: Array[String] = [
 	"Damage",
 	"Critical Chance",
 	"Critical Damage",
 	"Cast Speed",
-	"Ability Size",
 	"Max HP",
 	"Move Speed",
 	"Luck",
 	"Reroll",
 	"Banish",
 	"Lock",
-	"Exp Gain",
 	"Bounty",
 	"Regen",
 	"Armour",
-	"Dodge",
 	"Pickup Range",
 ]
 
 const LOCKED := {
-	"Revive Speed": "Co-op only",
-	"Revive Charges": "Co-op only",
-	"Revive AoE": "Co-op only",
+	"Ability Size": "Planned",
+	"Exp Gain": "Planned",
+	"Dodge": "Planned",
+	"Revive Speed": "Planned · Co-op",
+	"Revive Charges": "Planned · Co-op",
+	"Revive AoE": "Planned · Co-op",
+}
+
+const DESCRIPTIONS := {
+	"Damage": "Increases damage from weapons and abilities.",
+	"Critical Chance": "Raises the chance for a hit to deal critical damage.",
+	"Critical Damage": "Increases the extra damage dealt by critical hits.",
+	"Cast Speed": "Makes abilities fire more often.",
+	"Ability Size": "Increases the area covered by abilities.",
+	"Max HP": "Increases maximum health.",
+	"Move Speed": "Increases running speed.",
+	"Luck": "Improves the chance of drawing higher-rarity cards.",
+	"Reroll": "Replace the current level-up offers with a new draw.",
+	"Banish": "Remove the last hovered card from future offers for this run, then draw new offers.",
+	"Lock": "Save the current set of cards to reappear at the next level-up.",
+	"Exp Gain": "Increases experience earned.",
+	"Bounty": "Increases Gold earned from enemy kills.",
+	"Regen": "Restores additional health each second.",
+	"Armour": "Reduces incoming damage before it reaches health or shields.",
+	"Dodge": "Planned chance to avoid incoming damage. This effect is pending.",
+	"Pickup Range": "Increases the range at which you collect experience gems.",
+	"Revive Speed": "Planned co-op upgrade to shorten the time needed to revive an ally.",
+	"Revive Charges": "Planned co-op upgrade to grant additional revives.",
+	"Revive AoE": "Planned co-op upgrade to increase revive range.",
 }
 
 signal bought(stat: String)
@@ -52,8 +68,8 @@ func bind(new_meta: MetaProgress) -> void:
 func _on_back_pressed() -> void:
 	closed.emit()
 
-## Twenty entries: the sixteen purchasable rows in display order, then the four
-## locked ones. A live row carries the current level and next cost, and reads
+## The purchasable rows come first, followed by the locked rows.
+## A live row carries the current level and next cost, and reads
 ## "MAX" once the stat is capped; a locked row costs 0 and carries its reason.
 func rows() -> Array:
 	var out: Array = []
@@ -97,29 +113,60 @@ func purchase(index: int) -> bool:
 	var ok := meta.buy(str(row["stat"]))
 	if ok:
 		bought.emit(str(row["stat"]))
-	_build_rows()
+		_refresh_rows()
 	return ok
 
 func _build_rows() -> void:
-	# `get_node` after the scene is instantiated, never `@onready`: the headless
-	# harness skips `_ready`, so an `@onready` field would still be null here.
-	if not has_node("Scroll/Rows"):
+	var grid := get_node_or_null("Scroll/Rows") as GridContainer
+	if grid == null:
 		return
-	var box: VBoxContainer = get_node("Scroll/Rows")
-	for child in box.get_children():
-		box.remove_child(child)
+	for child in grid.get_children():
+		grid.remove_child(child)
 		child.queue_free()
-	var gold := get_node_or_null("Gold") as Label
-	if gold != null:
-		gold.text = "%d gold" % (meta.gold if meta != null else 0)
-	var listing := rows()
-	for i in listing.size():
-		var row: Dictionary = listing[i]
-		var button := Button.new()
-		var label := str(row["label"])
-		button.text = label if label != "" else "%s  Lv %d  %d gold" % [
-			str(row["stat"]), int(row["level"]), int(row["cost"]),
-		]
-		button.disabled = not bool(row["purchasable"])
-		button.pressed.connect(purchase.bind(i))
-		box.add_child(button)
+	var entries := rows()
+	for i in entries.size():
+		var entry: Dictionary = entries[i]
+		var stat := str(entry["stat"])
+		var tile := Button.new()
+		tile.custom_minimum_size = Vector2(220, 164)
+		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tile.icon = IconSet.meta_stat_icon(stat)
+		tile.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tile.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		tile.add_theme_constant_override("icon_max_width", 66)
+		tile.add_theme_constant_override("outline_size", 1)
+		tile.add_theme_font_size_override("font_size", 20)
+		tile.pressed.connect(purchase.bind(i))
+		grid.add_child(tile)
+	_refresh_rows()
+
+func _refresh_rows() -> void:
+	var grid := get_node_or_null("Scroll/Rows") as GridContainer
+	if grid == null:
+		return
+	var balance := meta.gold if meta != null else 0
+	$Gold.text = "%d Gold" % balance
+	var entries := rows()
+	for i in entries.size():
+		var entry: Dictionary = entries[i]
+		var tile := grid.get_child(i) as Button
+		var stat := str(entry["stat"])
+		var price := int(entry["cost"])
+		var purchasable := bool(entry["purchasable"])
+		var cost_text := "%d Gold" % price if purchasable else str(entry["label"])
+		var rank := "Lv %d / %d  ·  " % [entry["level"], MetaProgress.MAX_LEVEL] if price > 0 else ""
+		tile.text = "%s\n%s%s" % [stat, rank, cost_text]
+		tile.disabled = not purchasable or balance < price
+		tile.tooltip_text = "%s\n%s" % [DESCRIPTIONS[stat], _effect_text(stat)]
+		if purchasable and balance < price:
+			tile.tooltip_text += "\nNeed %d more Gold." % (price - balance)
+
+func _effect_text(stat: String) -> String:
+	if stat in LOCKED:
+		return "Upgrade unavailable."
+	var value := CardText.fmt(float(MetaProgress.BONUS[stat]))
+	match stat:
+		"Armour", "Luck": return "+%s points per rank." % value
+		"Regen": return "+%s HP per second per rank." % value
+		"Reroll", "Banish", "Lock": return "+%s use per run per rank." % value
+	return "+%s%% per rank." % value

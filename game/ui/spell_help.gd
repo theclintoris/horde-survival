@@ -170,7 +170,7 @@ func _style(target: Button) -> void:
 	target.add_theme_stylebox_override("pressed", pressed)
 	target.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 
-static func row_for(entry: Dictionary) -> HBoxContainer:
+static func row_for(entry: Dictionary, definition: AbilityDef = null) -> HBoxContainer:
 	var id := str(entry.get("ability_id", ""))
 	var ranks: Dictionary = entry.get("aspects", {})
 	var row := HBoxContainer.new()
@@ -195,13 +195,14 @@ static func row_for(entry: Dictionary) -> HBoxContainer:
 	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(text)
 
-	var definition := ClassKit.any_definition(id)
+	if definition == null:
+		definition = ClassKit.any_definition(id)
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 6)
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	text.add_child(head)
 	var name_label := _make_solid(_display_name(definition, id), HEADLINE)
-	name_label.add_theme_font_size_override("font_size", 16)
+	name_label.add_theme_font_size_override("font_size", 18)
 	head.add_child(name_label)
 	var push := Control.new()
 	push.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -213,12 +214,12 @@ static func row_for(entry: Dictionary) -> HBoxContainer:
 
 	var imbue := str(entry.get("imbue", ""))
 	var effect := _make_plain(SpellText.effect_line(definition, ranks), MUTED)
-	effect.add_theme_font_size_override("font_size", 13)
+	effect.add_theme_font_size_override("font_size", 16)
 	text.add_child(effect)
 	var tags := SpellText.tag_line(ranks)
 	if tags != "":
 		var tag_label := _make_plain(tags, TAG)
-		tag_label.add_theme_font_size_override("font_size", 12)
+		tag_label.add_theme_font_size_override("font_size", 14)
 		text.add_child(tag_label)
 
 	for element in [imbue, str(entry.get("second_imbue", ""))]:
@@ -226,7 +227,7 @@ static func row_for(entry: Dictionary) -> HBoxContainer:
 		if note == "":
 			continue
 		var imbue_label := _make_plain(note, ElementFx.color(element))
-		imbue_label.add_theme_font_size_override("font_size", 12)
+		imbue_label.add_theme_font_size_override("font_size", 14)
 		text.add_child(imbue_label)
 	return row
 

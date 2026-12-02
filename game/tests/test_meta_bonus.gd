@@ -25,14 +25,25 @@ func test_every_purchasable_stat_has_a_per_level_bonus() -> void:
 func test_a_run_starts_with_the_purchased_stats_already_applied() -> void:
 	var path := "user://test_meta_seed.json"
 	var meta := MetaProgress.new()
-	meta.levels = {"Pickup Range": 2, "Max HP": 1}
+	meta.levels = {"Pickup Range": 2, "Max HP": 1, "Armour": 3}
 	assert_true(meta.save_to(path), "profile written")
 	var main := Main.new()
 	main.profile_path = path
 	main.start_run("wizard")
 	assert_almost_eq(main.build.stat_total("Pickup Range"), 12.0, 0.001, "two levels are twelve percent")
 	assert_almost_eq(main.build.stat_total("Max HP"), 6.0, 0.001, "one level is six percent")
+	assert_almost_eq(main.player.armour, 6.0, 0.001, "profile armour reaches the wizard body")
 	# 2.2 m base widened by twelve percent.
 	assert_almost_eq(main.pickup_radius(), 2.2 * 1.12, 0.001, "the radius grows with the stat")
 	main.free()
+	var cleric := Main.new()
+	cleric.profile_path = path
+	cleric.start_run("cleric")
+	assert_almost_eq(cleric.player.armour, 7.0, 0.001, "class and profile armour add")
+	cleric.free()
+	var assassin := Main.new()
+	assassin.profile_path = path
+	assassin.start_run("assassin")
+	assert_almost_eq(assassin.player.armour, 0.0, 0.001, "assassin cannot use shop armour")
+	assassin.free()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))

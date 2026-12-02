@@ -17,21 +17,21 @@ func test_face_for_replace_names_both_spells() -> void:
 
 func test_detail_for_an_aspect_prints_the_field_change() -> void:
 	var card := {"kind": "aspect", "ability_id": "arcane_bolt", "ability_name": "Arcane Bolt", "aspect": Aspects.STRENGTH, "ranks": 2, "rarity": 0, "field": "base", "before": 18.0, "after": 20.88, "scope": "self"}
-	assert_eq(CardText.detail(card, {}), "base 18 → 20.9 · applies to you")
+	assert_eq(CardText.detail(card, {}), "Damage 18 → 20.9 · applies to you")
 
 func test_detail_for_learn_prints_its_ranks() -> void:
 	var card := {"kind": "learn", "ability_id": "meteor", "ability_name": "Meteor", "aspect": Aspects.STRENGTH, "ranks": 2, "rarity": 3, "scope": "self"}
-	assert_eq(CardText.detail(card, {}), "New spell · 2 ranks")
+	assert_eq(CardText.detail(card, {}), "Calls down a delayed strike · 2 ranks")
 
 func test_detail_for_a_learn_with_no_ranks_drops_the_rank_clause() -> void:
 	var card := {"kind": "learn", "ability_id": "meteor", "ability_name": "Meteor", "ranks": 0, "rarity": 0, "scope": "self"}
-	assert_eq(CardText.detail(card, {}), "New spell")
+	assert_eq(CardText.detail(card, {}), "Calls down a delayed strike")
 	var ranked := {"kind": "learn", "ability_id": "meteor", "ability_name": "Meteor", "ranks": 3, "rarity": 0, "scope": "self"}
-	assert_eq(CardText.detail(ranked, {}), "New spell · 3 ranks")
+	assert_eq(CardText.detail(ranked, {}), "Calls down a delayed strike · 3 ranks")
 
 func test_detail_for_replace_prints_the_real_arrival() -> void:
 	var card := {"kind": "replace", "ability_id": "meteor", "ability_name": "Meteor", "replaces": "mace", "replaces_name": "Mace", "new_level": 9, "rarity": 2, "scope": "self"}
-	assert_eq(CardText.detail(card, {}), "Keeps 8 ranks · arrives at level 9 · 80% of the leaving spell")
+	assert_eq(CardText.detail(card, {}), "Calls down a delayed strike\nLevel 9 · keeps 8 ranks (80%)")
 
 func test_face_for_imbue_names_the_element() -> void:
 	assert_eq(CardText.face({"kind": "imbue", "element": "Fire"}), "Imbue: Fire")
@@ -66,8 +66,8 @@ func test_fmt_strips_trailing_zeroes() -> void:
 
 func test_detail_prints_reduction_as_a_percentage_and_seconds_to_one_decimal() -> void:
 	var reduction := {"kind": "aspect", "field": "reduction", "before": 0.15, "after": 0.17, "scope": "self"}
-	assert_eq(CardText.detail(reduction, {}), "reduction 15% → 17% · applies to you")
+	assert_eq(CardText.detail(reduction, {}), "Damage reduced 15% → 17% · applies to you")
 	var duration := {"kind": "aspect", "field": "duration", "before": 6.0, "after": 7.2, "scope": "self"}
-	assert_eq(CardText.detail(duration, {}), "duration 6.0 → 7.2 · applies to you")
+	assert_eq(CardText.detail(duration, {}), "Duration (s) 6.0 → 7.2 · applies to you")
 	var cooldown := {"kind": "aspect", "field": "cooldown", "before": 1.1, "after": 1.0, "scope": "self"}
-	assert_eq(CardText.detail(cooldown, {}), "cooldown 1.1 → 1.0 · applies to you")
+	assert_eq(CardText.detail(cooldown, {}), "Cooldown (s) 1.1 → 1.0 · applies to you")

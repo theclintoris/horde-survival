@@ -81,17 +81,17 @@ grow_horizontal = 2
 grow_vertical = 2
 theme_override_constants/separation = 14
 
-[node name="Solo" type="Button" parent="Menu/Items"]
+[node name="Play" type="Button" parent="Menu/Items"]
 custom_minimum_size = Vector2(0, 56)
 mouse_filter = 0
 theme_override_font_sizes/font_size = 24
-text = "Play solo"
+text = "Play"
 
-[node name="Coop" type="Button" parent="Menu/Items"]
+[node name="History" type="Button" parent="Menu/Items"]
 custom_minimum_size = Vector2(0, 56)
 mouse_filter = 0
 theme_override_font_sizes/font_size = 24
-text = "Co-op"
+text = "History"
 
 [node name="Options" type="Button" parent="Menu/Items"]
 custom_minimum_size = Vector2(0, 56)
@@ -104,6 +104,50 @@ custom_minimum_size = Vector2(0, 56)
 mouse_filter = 0
 theme_override_font_sizes/font_size = 24
 text = "Quit"
+
+[node name="PlayMenu" type="Control" parent="."]
+visible = false
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -150.0
+offset_top = -60.0
+offset_right = 150.0
+offset_bottom = 220.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Items" type="VBoxContainer" parent="PlayMenu"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/separation = 14
+
+[node name="Solo" type="Button" parent="PlayMenu/Items"]
+custom_minimum_size = Vector2(0, 56)
+mouse_filter = 0
+theme_override_font_sizes/font_size = 24
+text = "Play solo"
+
+[node name="Coop" type="Button" parent="PlayMenu/Items"]
+custom_minimum_size = Vector2(0, 56)
+mouse_filter = 0
+theme_override_font_sizes/font_size = 24
+text = "Co-op"
+
+[node name="MetaUpgrades" type="Button" parent="PlayMenu/Items"]
+custom_minimum_size = Vector2(0, 56)
+mouse_filter = 0
+theme_override_font_sizes/font_size = 24
+text = "Meta Upgrades"
+
+[node name="Back" type="Button" parent="PlayMenu/Items"]
+custom_minimum_size = Vector2(0, 56)
+mouse_filter = 0
+theme_override_font_sizes/font_size = 24
+text = "Back"
 
 [node name="Options" type="PanelContainer" parent="."]
 visible = false

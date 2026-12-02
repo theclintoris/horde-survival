@@ -14,6 +14,8 @@ class_name PlacedRune
 ## bodies, and then `position` is the only frame they share.
 
 var radius := 0.0
+var arena_span := Torus.SPAN
+var owner_id := 0
 var duration := 0.0
 var damage := 0.0
 ## The row's raw heal. Main lands the real amount through `HealMath` on each
@@ -69,4 +71,4 @@ func expired() -> bool:
 func _contains(body: Node3D) -> bool:
 	if body == null:
 		return false
-	return Torus.wrap_point(body.position - position).length() <= radius
+	return Torus.wrap_point(body.position - position, arena_span).length() <= radius

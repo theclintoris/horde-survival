@@ -5,6 +5,7 @@ signal defeated
 ## Emitted after a hit lands: `lost` is the health it took, `absorbed` the share
 ## a shield ate. A fully soaked hit emits (0.0, hit).
 signal damaged(lost: float, absorbed: float)
+signal healed(restored: float, source_id: int)
 
 const SPEED := 5.0
 const BODY_RADIUS := 0.38
@@ -20,10 +21,11 @@ var shield := 0.0
 ## it. `Main` refreshes it each tick from the auras the body stands in, so an
 ## enemy can call `take_damage` directly and still have Sanctuary apply once.
 var damage_scale := 1.0
+var armour := 0.0
 var speed_multiplier := 1.0
 var arena_limit := 0.0
 ## Debuffs the hero is carrying, as ids a cleanse can answer ("burn", "poison",
-## "chilled"). Nothing else on the run reads this yet.
+## "chilled"). The rig shows each supported id as a badge.
 var statuses: Array[String] = []
 var facing := Vector3.BACK
 var rig: ActorVisual
@@ -43,6 +45,7 @@ func _ready() -> void:
 	rig = ActorVisual.new()
 	rig.model = body_model
 	add_child(rig)
+	sync_debuff_icons()
 
 ## The meadow is flat, so a body belongs at y = 0. A collision resolve can push
 ## a body out along a downward normal, and with no floor collider and no gravity
@@ -107,29 +110,38 @@ func set_max_health(value: float) -> void:
 	max_health = value
 
 ## Damage spends the shield before it reaches health, so a fully absorbed hit
-## leaves the hero untouched. The sheet is the first layer; reduction rides on
-## `damage_scale` and is applied here, once, before the shield soaks the hit.
+## leaves the hero untouched. Armour and aura reduction multiply before the
+## shield soaks the hit.
 func take_damage(amount: float) -> void:
 	if health <= 0.0:
 		return
-	var hit := amount * damage_scale
+	var hit := amount * damage_scale * DamageModel.armour_multiplier(armour)
 	var soak := minf(shield, hit)
 	shield -= soak
+	var before := health
 	health = maxf(0.0, health - (hit - soak))
 	_hurt_time = 0.18
 	# What the hit cost the body and what the shield took for it, so the run can
 	# float the two numbers without the body knowing a HUD exists.
-	damaged.emit(maxf(0.0, hit - soak), soak)
+	damaged.emit(maxf(0.0, before - health), soak)
 	if health == 0.0:
 		defeated.emit()
 
 ## Restores health without ever passing the maximum. Callers hand in the amount
 ## `HealMath.landing` already capped at the missing health; the clamp here is
 ## the last word so a heal can never be a revive or an overheal.
-func heal(amount: float) -> void:
+func heal(amount: float, source_id := 0) -> void:
+	var before := health
 	health = clampf(health + amount, 0.0, max_health)
+	if health > before:
+		healed.emit(health - before, source_id)
 
 ## Adds a debuff by id. Statuses are a set, so the same id twice is one entry.
 func apply_status(id: String) -> void:
 	if not statuses.has(id):
 		statuses.append(id)
+		sync_debuff_icons()
+
+func sync_debuff_icons() -> void:
+	if rig != null:
+		rig.set_debuff_mask(IconSet.debuff_mask(statuses))

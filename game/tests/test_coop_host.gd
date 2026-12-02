@@ -102,3 +102,16 @@ func test_a_guest_barrier_does_not_restart_the_host_clock() -> void:
 	assert_almost_eq(main.player.shield, 0.0, 0.001, "host clock still expired")
 	assert_almost_eq(guest.shield, 40.0, 0.001, "guest shield still up")
 	main.free()
+
+func test_actual_healing_and_damage_are_scored_for_each_member() -> void:
+	var main := _host()
+	var other := main.spawn_guest_body(2, "cleric")
+	other.health -= 15.0
+	other.heal(30.0, 1)
+	assert_almost_eq(main.run_score.row_for(1)[&"healing_given"], 15.0, 0.001, "only restored HP")
+	assert_almost_eq(main.run_score.row_for(2)[&"healing_received"], 15.0, 0.001, "recipient is credited")
+	other.health = 4.0
+	other.take_damage(500.0)
+	assert_almost_eq(main.run_score.row_for(2)[&"damage_received"], 4.0, 0.001, "overkill is excluded")
+	assert_eq(main.run_score.row_for(1)[&"damage_received"], 0.0, "host did not take damage")
+	main.free()

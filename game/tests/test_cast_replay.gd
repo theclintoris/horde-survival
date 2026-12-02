@@ -15,6 +15,7 @@ class _Wire extends Transport:
 	func send(_peer_id: int, bytes: PackedByteArray) -> void:
 		if target != null:
 			target._on_coop_message(1, bytes)
+		received.emit(1, bytes)
 
 
 ## A guest is a normal run that renders the host's state. `remote` and the guest
@@ -174,3 +175,35 @@ func test_rally_replay_lifts_and_lights_the_recipient_for_one_second() -> void:
 	assert_almost_eq(rig._rally_height, 0.0, 0.001, "the recipient lands at one second")
 	assert_true(not rig._rally_shell.visible, "the glow clears at one second")
 	main.free()
+
+func test_a_coop_snapshot_carries_status_badges_and_tick_numbers() -> void:
+	var guest := _guest_main()
+	var host := Main.new()
+	host.profile_path = "user://test_meta_cast_replay.json"
+	host.start_run("wizard")
+	var wire := _Wire.new()
+	wire.target = guest
+	wire.local_id = 2
+	guest.guest.attach(guest, wire)
+	host.coop_host = CoopHost.new()
+	host.coop_host.attach(wire)
+	host.player.apply_status("chilled")
+	var foe := Enemy.new()
+	host.spawner.add_child(foe)
+	foe.apply_status("burn", 1.0, 3.0)
+	foe.apply_status("poison", 1.0, 5.0)
+	foe.status_damage.connect(host._report_status_damage)
+	foe.tick_statuses(0.5)
+	var previous_setting := Settings.damage_numbers
+	Settings.damage_numbers = true
+	host.coop_host.tick(host, 0.05)
+	assert_true(guest.party.member(1) != null and guest.party.member(1).wizard != null,
+			"snapshot created the host body")
+	var host_body: Wizard = guest.party.member(1).wizard
+	assert_eq(host_body.rig._debuff_icons[0].texture, IconSet.debuff_icon("chilled"))
+	var replica: Enemy = guest.guest.actors.values()[0]
+	assert_eq(replica.rig._debuff_icons.size(), 2, "both status badges travelled")
+	assert_eq(guest.numbers.active_count(), 2, "both status damage numbers travelled")
+	Settings.damage_numbers = previous_setting
+	host.free()
+	guest.free()

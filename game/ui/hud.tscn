@@ -85,16 +85,36 @@ anchor_right = 0.5
 offset_left = -68.0
 offset_top = 24.0
 offset_right = 68.0
+grow_horizontal = 2
 mouse_filter = 2
 theme_override_styles/panel = SubResource("Panel")
 
-[node name="Clock" type="Label" parent="Top"]
+[node name="MapName" type="Label" parent="."]
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -150.0
+offset_top = 98.0
+offset_right = 150.0
+offset_bottom = 121.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.87, 0.94, 0.90, 1)
+theme_override_colors/font_outline_color = Color(0.05, 0.08, 0.09, 0.94)
+theme_override_constants/outline_size = 5
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 1
+
+[node name="Content" type="VBoxContainer" parent="Top"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 4
+
+[node name="Clock" type="Label" parent="Top/Content"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 32
 text = "0:00"
 horizontal_alignment = 1
 
-[node name="Boss" type="Label" parent="Top"]
+[node name="Boss" type="Label" parent="Top/Content"]
 visible = false
 layout_mode = 2
 theme_override_colors/font_color = Color(0.94, 0.55, 0.48, 1)
@@ -102,7 +122,7 @@ theme_override_font_sizes/font_size = 20
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="BossBar" type="ProgressBar" parent="Top"]
+[node name="BossBar" type="ProgressBar" parent="Top/Content"]
 visible = false
 custom_minimum_size = Vector2(0, 6)
 layout_mode = 2
@@ -111,6 +131,13 @@ theme_override_styles/background = SubResource("MeterTrack")
 theme_override_styles/fill = SubResource("HealthFill")
 max_value = 1.0
 show_percentage = false
+
+[node name="BossCast" type="Label" parent="Top/Content"]
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(0.98, 0.82, 0.64, 1)
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 1
 
 [node name="Stats" type="PanelContainer" parent="."]
 layout_mode = 1
@@ -201,10 +228,10 @@ anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -230.0
-offset_top = -110.0
-offset_right = 230.0
-offset_bottom = 110.0
+offset_left = -325.0
+offset_top = -314.0
+offset_right = 325.0
+offset_bottom = 314.0
 theme_override_styles/panel = SubResource("Panel")
 
 [node name="Content" type="VBoxContainer" parent="Result/Panel"]
@@ -222,8 +249,125 @@ layout_mode = 2
 theme_override_colors/font_color = Color(0.73, 0.83, 0.86, 1)
 horizontal_alignment = 1
 
-[node name="Restart" type="Button" parent="Result/Panel/Content"]
+[node name="Stats" type="GridContainer" parent="Result/Panel/Content"]
 layout_mode = 2
+columns = 2
+theme_override_constants/v_separation = 12
+
+[node name="damage_dealtLabel" type="Label" parent="Result/Panel/Content/Stats"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 22
+text = "Damage dealt"
+
+[node name="damage_dealt" type="Label" parent="Result/Panel/Content/Stats"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.78, 0.64, 1)
+theme_override_font_sizes/font_size = 22
+text = "0"
+horizontal_alignment = 2
+
+[node name="damage_receivedLabel" type="Label" parent="Result/Panel/Content/Stats"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 22
+text = "Damage received"
+
+[node name="damage_received" type="Label" parent="Result/Panel/Content/Stats"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.78, 0.64, 1)
+theme_override_font_sizes/font_size = 22
+text = "0"
+horizontal_alignment = 2
+
+[node name="healing_givenLabel" type="Label" parent="Result/Panel/Content/Stats"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 22
+text = "Healing given"
+
+[node name="healing_given" type="Label" parent="Result/Panel/Content/Stats"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.63, 0.88, 0.76, 1)
+theme_override_font_sizes/font_size = 22
+text = "0"
+horizontal_alignment = 2
+
+[node name="healing_receivedLabel" type="Label" parent="Result/Panel/Content/Stats"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 22
+text = "Healing received"
+
+[node name="healing_received" type="Label" parent="Result/Panel/Content/Stats"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.63, 0.88, 0.76, 1)
+theme_override_font_sizes/font_size = 22
+text = "0"
+horizontal_alignment = 2
+
+[node name="Breakdown" type="VBoxContainer" parent="Result/Panel/Content"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Head" type="HBoxContainer" parent="Result/Panel/Content/Breakdown"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Ability" type="Label" parent="Result/Panel/Content/Breakdown/Head"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.73, 0.83, 0.86, 1)
+text = "Ability / weapon"
+
+[node name="Damage" type="Label" parent="Result/Panel/Content/Breakdown/Head"]
+custom_minimum_size = Vector2(95, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.73, 0.83, 0.86, 1)
+text = "Damage"
+horizontal_alignment = 2
+
+[node name="DPS" type="Label" parent="Result/Panel/Content/Breakdown/Head"]
+custom_minimum_size = Vector2(110, 0)
+layout_mode = 2
+mouse_filter = 0
+tooltip_text = "Damage divided by total active run time."
+theme_override_colors/font_color = Color(0.73, 0.83, 0.86, 1)
+text = "Avg. DPS"
+horizontal_alignment = 2
+
+[node name="Scroll" type="ScrollContainer" parent="Result/Panel/Content/Breakdown"]
+custom_minimum_size = Vector2(0, 144)
+layout_mode = 2
+horizontal_scroll_mode = 0
+vertical_scroll_mode = 4
+
+[node name="Rows" type="VBoxContainer" parent="Result/Panel/Content/Breakdown/Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 3
+
+[node name="Gold" type="Label" parent="Result/Panel/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.83, 0.43, 1)
+theme_override_font_sizes/font_size = 29
+text = "0 Gold earned"
+horizontal_alignment = 1
+
+[node name="ArenaUnlocked" type="Label" parent="Result/Panel/Content"]
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(0.64, 0.89, 0.83, 1)
+theme_override_font_sizes/font_size = 22
+horizontal_alignment = 1
+
+[node name="Actions" type="HBoxContainer" parent="Result/Panel/Content"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Restart" type="Button" parent="Result/Panel/Content/Actions"]
+layout_mode = 2
+size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 22
 theme_override_styles/normal = SubResource("Button")
 theme_override_styles/hover = SubResource("ButtonHover")
@@ -231,4 +375,15 @@ theme_override_styles/pressed = SubResource("ButtonHover")
 theme_override_styles/focus = SubResource("ButtonFocus")
 text = "Play again"
 
-[connection signal="pressed" from="Result/Panel/Content/Restart" to="." method="_on_restart_pressed"]
+[node name="PlayMenu" type="Button" parent="Result/Panel/Content/Actions"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 22
+theme_override_styles/normal = SubResource("Button")
+theme_override_styles/hover = SubResource("ButtonHover")
+theme_override_styles/pressed = SubResource("ButtonHover")
+theme_override_styles/focus = SubResource("ButtonFocus")
+text = "Play menu"
+
+[connection signal="pressed" from="Result/Panel/Content/Actions/Restart" to="." method="_on_restart_pressed"]
+[connection signal="pressed" from="Result/Panel/Content/Actions/PlayMenu" to="." method="_on_play_menu_pressed"]

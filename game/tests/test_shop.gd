@@ -10,7 +10,7 @@ func _shop(gold: int) -> Shop:
 	shop.bind(_meta(gold))
 	return shop
 
-func test_there_are_twenty_rows_and_seventeen_are_buyable() -> void:
+func test_there_are_twenty_tiles_and_fourteen_are_buyable() -> void:
 	var shop := _shop(1000)
 	var rows: Array = shop.rows()
 	assert_eq(rows.size(), 20, "twenty rows")
@@ -18,10 +18,10 @@ func test_there_are_twenty_rows_and_seventeen_are_buyable() -> void:
 	for row in rows:
 		if bool(row["purchasable"]):
 			buyable += 1
-	assert_eq(buyable, 17, "seventeen live rows")
+	assert_eq(buyable, 14, "fourteen live upgrades")
 	shop.free()
 
-func test_the_three_locked_rows_are_named_and_labelled() -> void:
+func test_planned_upgrades_are_named_and_labelled() -> void:
 	var shop := _shop(1000)
 	var locked: Array[String] = []
 	for row in shop.rows():
@@ -29,13 +29,13 @@ func test_the_three_locked_rows_are_named_and_labelled() -> void:
 			locked.append(str(row["stat"]))
 			assert_true(str(row["label"]) != "", "%s explains itself" % row["stat"])
 			assert_eq(int(row["cost"]), 0, "%s costs nothing" % row["stat"])
-	assert_eq(locked, ["Revive Speed", "Revive Charges", "Revive AoE"], "the three locked rows")
+	assert_eq(locked, ["Ability Size", "Exp Gain", "Dodge", "Revive Speed", "Revive Charges", "Revive AoE"], "planned upgrades")
 	shop.free()
 
 func test_a_locked_row_cannot_be_bought() -> void:
 	var shop := _shop(1000)
-	var index := 17
-	assert_eq(str(shop.rows()[index]["stat"]), "Revive Speed", "first locked row")
+	var index := 14
+	assert_eq(str(shop.rows()[index]["stat"]), "Ability Size", "first planned upgrade")
 	assert_true(not shop.purchase(index), "refused")
 	assert_eq(shop.meta.gold, 1000, "nothing spent")
 	shop.free()
@@ -79,3 +79,29 @@ func test_a_purchase_is_persisted_before_the_shop_moves_on() -> void:
 	assert_eq(reread.level("Damage"), 1, "and so is the level")
 	main.free()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+func test_tiles_show_art_tooltips_and_the_higher_next_price() -> void:
+	var shop := _shop(1000)
+	var grid := shop.get_node("Scroll/Rows") as GridContainer
+	assert_eq(grid.columns, 4, "the tiles form a grid")
+	var reroll: Button
+	var banish: Button
+	for i in grid.get_child_count():
+		var tile := grid.get_child(i) as Button
+		var stat := str(shop.rows()[i]["stat"])
+		assert_true(tile.icon != null, "%s has art" % stat)
+		assert_true(tile.tooltip_text.contains(Shop.DESCRIPTIONS[stat]), "%s has a hover description" % stat)
+		if stat == "Reroll":
+			reroll = tile
+		if stat == "Banish":
+			banish = tile
+	var screen: CardScreen = preload("res://ui/card_screen.tscn").instantiate()
+	screen._connect_actions()
+	assert_eq(screen.get_node("Actions/Reroll").icon, reroll.icon, "draft uses the shop Reroll icon")
+	assert_eq(screen.get_node("Actions/Banish").icon, banish.icon, "draft uses the shop Banish icon")
+	var damage := grid.get_child(0) as Button
+	assert_true(damage.text.contains("130 Gold"), "first rank costs 130")
+	damage.pressed.emit()
+	assert_true(damage.text.contains("195 Gold"), "second rank costs 195")
+	screen.free()
+	shop.free()

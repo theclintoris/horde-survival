@@ -70,7 +70,7 @@ func test_an_imbued_spell_explains_the_element_on_its_own_line() -> void:
 	assert_eq(text.get_child_count(), 4, "ranks and the imbue each add a line")
 	var note: Label = text.get_child(3)
 	assert_eq(note.text, SpellText.imbue_note("Fire"), "the element's own explanation")
-	assert_true(note.text.contains("burn"), "not just a tag: %s" % note.text)
+	assert_true(note.text.to_lower().contains("burn"), "not just a tag: %s" % note.text)
 	_free_help(help)
 
 func test_the_button_toggles_the_box() -> void:

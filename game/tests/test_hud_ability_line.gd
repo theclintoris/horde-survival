@@ -82,3 +82,18 @@ func test_a_failed_run_reads_as_fell_not_survived() -> void:
 	assert_true(hud.result_detail.text.contains("survived"), "a won run says survived")
 	hud.free()
 	player.free()
+
+func test_results_show_damage_and_average_dps_by_ability() -> void:
+	var hud := HUD_SCENE.instantiate() as Hud
+	(Engine.get_main_loop() as SceneTree).root.add_child(hud)
+	var player := Wizard.new()
+	hud.bind(RunClock.new(), XpPool.new(), player, BuildState.new())
+	hud.show_result(true, 12, {"abilities": {"mace": 300.0, "mend": 0.0}}, 42, 120.0)
+	var rows := hud.get_node("Result/Panel/Content/Breakdown/Scroll/Rows")
+	assert_eq(rows.get_child_count(), 2, "both equipped abilities are listed")
+	assert_eq(rows.get_child(0).get_child(1).text, "Mace", "weapon name")
+	assert_eq(rows.get_child(0).get_child(2).text, "300.0", "total damage")
+	assert_eq(rows.get_child(0).get_child(3).text, "2.5", "damage over the full run")
+	assert_eq(rows.get_child(1).get_child(1).text, "Mend", "zero-damage ability is visible")
+	hud.free()
+	player.free()

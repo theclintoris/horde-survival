@@ -12,6 +12,14 @@ class_name TitleScreen
 const ARENA := "res://scenes/arena.tscn"
 const MENU_SCENE := "res://scenes/title.tscn"
 
+const HISTORY_SCENE := preload("res://ui/history_screen.tscn")
+const SHOP_SCENE := preload("res://ui/shop.tscn")
+
+static var open_play_on_ready := false
+static var arrival_notice := ""
+
+var _shop: Shop
+var _history_screen: HistoryScreen
 var navigate := true
 var next_scene := ""
 var progress_path := "user://meta.json"
@@ -25,7 +33,20 @@ func _ready() -> void:
 	# The bed starts here and never restarts: the autoload outlives every scene
 	# change, so a run inherits the stream that was already playing.
 	_start_music()
-	$Menu/Items/Solo.call_deferred("grab_focus")
+	if open_play_on_ready:
+		open_play_on_ready = false
+		show_play()
+	else:
+		$Menu/Items/Play.grab_focus()
+	if not arrival_notice.is_empty():
+		var notice := AcceptDialog.new()
+		notice.title = "Arena locked"
+		notice.dialog_text = arrival_notice
+		arrival_notice = ""
+		add_child(notice)
+		notice.confirmed.connect(notice.queue_free)
+		notice.canceled.connect(notice.queue_free)
+		notice.popup_centered()
 
 func _start_music() -> void:
 	var audio := get_node_or_null("/root/Audio")
@@ -44,6 +65,14 @@ func choose(next: String) -> void:
 		"coop":
 			Settings.mode = "coop"
 			_go()
+		"play":
+			show_play()
+		"meta":
+			open_meta_upgrades()
+		"play_back":
+			hide_play()
+		"history":
+			open_history()
 		"options":
 			show_options()
 		"quit":
@@ -58,10 +87,13 @@ func _go() -> void:
 		get_tree().change_scene_to_file(ARENA)
 
 func _wire() -> void:
-	for row in [["Solo", "solo"], ["Coop", "coop"], ["Options", "options"], ["Quit", "quit"]]:
-		var button := get_node_or_null("Menu/Items/" + str(row[0])) as Button
-		if button != null and not button.pressed.is_connected(choose.bind(str(row[1]))):
-			button.pressed.connect(choose.bind(str(row[1])))
+	for row in [
+		["Menu/Items/Play", "play"], ["Menu/Items/History", "history"], ["Menu/Items/Options", "options"], ["Menu/Items/Quit", "quit"],
+		["PlayMenu/Items/Solo", "solo"], ["PlayMenu/Items/Coop", "coop"],
+		["PlayMenu/Items/MetaUpgrades", "meta"], ["PlayMenu/Items/Back", "play_back"],
+	]:
+		var button := get_node(row[0]) as Button
+		button.pressed.connect(choose.bind(row[1]))
 	var back := get_node_or_null("Options/Rows/BackRow/Back") as Button
 	if back != null and not back.pressed.is_connected(hide_options):
 		back.pressed.connect(hide_options)
@@ -88,10 +120,67 @@ func _apply_audio() -> void:
 	if audio != null:
 		audio.apply_settings()
 
+func show_play() -> void:
+	$Menu.hide()
+	$PlayMenu.show()
+	if is_inside_tree():
+		$PlayMenu/Items/Solo.grab_focus()
+
+func hide_play() -> void:
+	$PlayMenu.hide()
+	$Menu.show()
+	if is_inside_tree():
+		$Menu/Items/Play.grab_focus()
+
+func open_meta_upgrades() -> void:
+	if is_instance_valid(_shop):
+		return
+	var profile := MetaProgress.new()
+	profile.load_from(progress_path)
+	_shop = SHOP_SCENE.instantiate() as Shop
+	add_child(_shop)
+	_shop.bind(profile)
+	_shop.bought.connect(_save_purchase)
+	_shop.closed.connect(_close_meta_upgrades)
+	$PlayMenu.hide()
+	if is_inside_tree():
+		_shop.get_node("Back").grab_focus()
+
+func _save_purchase(_stat: String) -> void:
+	_shop.meta.save_to(progress_path)
+
+func _close_meta_upgrades() -> void:
+	_shop.hide()
+	_shop.queue_free()
+	_shop = null
+	show_play()
+	if is_inside_tree():
+		$PlayMenu/Items/MetaUpgrades.grab_focus()
+
+func open_history() -> void:
+	if is_instance_valid(_history_screen):
+		return
+	var profile := MetaProgress.new()
+	profile.load_from(progress_path)
+	_history_screen = HISTORY_SCENE.instantiate() as HistoryScreen
+	add_child(_history_screen)
+	_history_screen.bind(profile.history, ClassRegistry.load_all("res://classes/classes.json"))
+	_history_screen.closed.connect(_close_history)
+	$Menu.hide()
+
+func _close_history() -> void:
+	_history_screen.hide()
+	_history_screen.queue_free()
+	_history_screen = null
+	$Menu.show()
+	if is_inside_tree():
+		$Menu/Items/History.grab_focus()
+
 # --- options ---------------------------------------------------------------
 
 func show_options() -> void:
 	$Menu.visible = false
+	$PlayMenu.hide()
 	$Options.visible = true
 	_sync_options()
 

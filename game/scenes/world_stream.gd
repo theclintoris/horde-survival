@@ -10,6 +10,8 @@ const VIEW := 2  # cells in each direction: a 5x5 window, 300 m across
 const SEED := 73019
 
 var kit: MeadowKit = null
+var _biome := BiomeScenery.new()
+var _map_id := ArenaCatalog.Map.MEADOW
 var _cells: Dictionary = {}
 var _center_cell := Vector2i(1 << 30, 1 << 30)
 var _plant: ShaderMaterial = null
@@ -51,18 +53,85 @@ func update(center: Vector3) -> void:
 		if not live.has(at):
 			_free(at)
 
+func configure(map_id: int) -> void:
+	if map_id == _map_id:
+		return
+	_map_id = map_id
+	for cell in _cells.keys():
+		_free(cell)
+	_center_cell = Vector2i(1 << 30, 1 << 30)
+
+func rebase(shift: Vector3) -> void:
+	if _cells.is_empty():
+		return
+	var tiles := Vector2i(roundi(shift.x / Torus.CELL), roundi(shift.z / Torus.CELL))
+	var moved := {}
+	for key: Vector2i in _cells:
+		var tile: Node3D = _cells[key]
+		tile.position += shift
+		moved[key + tiles] = tile
+	_cells = moved
+	_center_cell += tiles
+
 func _build(cell: Vector2i) -> void:
 	var root := Node3D.new()
 	root.name = "Cell%d_%d" % [cell.x, cell.y]
 	add_child(root)
 	_cells[cell] = root
 	var rng := RandomNumberGenerator.new()
-	rng.seed = Torus.cell_seed(cell)
+	rng.seed = Torus.cell_seed(cell, ArenaCatalog.span_for(_map_id)) + _map_id * SEED
 	var origin := Vector3(cell.x * Torus.CELL, 0.0, cell.y * Torus.CELL)
-	_grass(root, rng, origin)
-	_flowers(root, rng, origin)
+	match _map_id:
+		ArenaCatalog.Map.FEN:
+			_build_fen(root, rng, origin)
+		ArenaCatalog.Map.CALDERA:
+			_build_caldera(root, rng, origin)
+		_:
+			_grass(root, rng, origin)
+			_flowers(root, rng, origin)
+			_rocks(root, rng, origin)
+			_trees(root, rng, origin)
+
+func _build_fen(root: Node3D, rng: RandomNumberGenerator, origin: Vector3) -> void:
+	var pool := ArenaCatalog.FEN_POOL
+	var rim: Array[Transform3D] = []
+	for i in 26:
+		var angle := TAU * i / 26.0
+		var edge := pool + Vector2(cos(angle), sin(angle)) * ArenaCatalog.FEN_RADII * rng.randf_range(0.85, 1.24)
+		rim.append(_transform(rng, origin + Vector3(edge.x, 0.0, edge.y), Vector3.ONE * rng.randf_range(0.7, 1.25)))
+	_batch(root, &"ShoreReeds", _biome.prop(&"reeds"), _plant, rim)
+	_prop_group(root, rng, origin, &"lilies", [pool, pool + Vector2(3.2, -1.6), pool + Vector2(-2.3, 1.9)], 0, false)
+	_prop_group(root, rng, origin, &"willow", [Vector2(4, 54), Vector2(49, 10), Vector2(12, 6)], 6, true)
+	_prop_group(root, rng, origin, &"obelisk", [Vector2(6, 7), Vector2(8.3, 5.4), Vector2(53, 46)], 4, true)
+	_prop_group(root, rng, origin, &"reeds", [Vector2(6, 57), Vector2(2.2, 7.4), Vector2(58, 3.4)], 54, false)
 	_rocks(root, rng, origin)
-	_trees(root, rng, origin)
+
+func _build_caldera(root: Node3D, rng: RandomNumberGenerator, origin: Vector3) -> void:
+	var vent := ArenaCatalog.VENT
+	var rim := [vent + Vector2(-3.5, 0), vent + Vector2(2.6, -2.3), vent + Vector2(3, 2.7)]
+	_prop_group(root, rng, origin, &"embers", rim + [Vector2(4, 7), Vector2(58, 8), Vector2(10, 52)], 27, false)
+	_prop_group(root, rng, origin, &"spires", [Vector2(8, 53), Vector2(8, 8), Vector2(51, 5), Vector2(2.3, 55)], 10, true)
+	_prop_group(root, rng, origin, &"deadwood", [Vector2(1, 9), Vector2(48, 58), Vector2(58, 14)], 8, true)
+	_rocks(root, rng, origin)
+
+func _prop_group(root: Node3D, rng: RandomNumberGenerator, origin: Vector3, id: StringName,
+		landmarks: Array, scatter: int, shadowed: bool) -> void:
+	var points := landmarks.duplicate()
+	for i in scatter:
+		points.append(Vector2(rng.randf_range(3.0, 57.0), rng.randf_range(3.0, 57.0)))
+	var transforms: Array[Transform3D] = []
+	var shadows: Array[Transform3D] = []
+	for point: Vector2 in points:
+		if shadowed and _map_id == ArenaCatalog.Map.CALDERA and point.distance_to(ArenaCatalog.VENT) < ArenaCatalog.VENT_RADIUS + 1.7:
+			continue
+		var at := origin + Vector3(point.x, 0, point.y)
+		var size := rng.randf_range(0.75, 1.4)
+		transforms.append(_transform(rng, at, Vector3.ONE * size))
+		if shadowed:
+			shadows.append(_shadow_at(at, size * 2.9, size * 2.3))
+	_batch(root, id, _biome.prop(id), _scenery if shadowed else _plant, transforms)
+	if shadowed:
+		_add_shadows(root, StringName("%sShadows" % id), shadows)
 
 func _free(cell: Vector2i) -> void:
 	var root: Node3D = _cells.get(cell, null)

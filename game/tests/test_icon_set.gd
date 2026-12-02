@@ -1,6 +1,6 @@
 extends TestCase
 
-const ICON_DIRS := ["abilities", "upgrades"]
+const ICON_DIRS := ["abilities", "upgrades", "debuffs"]
 const ROSTER_SIZE := 100
 
 
@@ -71,3 +71,22 @@ func test_every_shipped_icon_imports() -> void:
 			assert_true(ResourceLoader.exists(path), "imported " + path)
 	assert_eq(counts["abilities"], ROSTER_SIZE, "ability pngs")
 	assert_eq(counts["upgrades"], 21, "upgrade pngs")
+	assert_eq(counts["debuffs"], 5, "debuff pngs")
+
+func test_actor_badges_follow_active_debuffs() -> void:
+	var player := Wizard.new()
+	Engine.get_main_loop().root.add_child(player)
+	player.apply_status("burn")
+	player.apply_status("poison")
+	player.apply_status("poison")
+	player.apply_status("unknown")
+	var icons := player.rig._debuff_icons
+	assert_eq(icons.size(), 2, "two unique icons for the known statuses")
+	assert_eq(icons[0].texture, IconSet.debuff_icon("burn"))
+	assert_eq(icons[1].texture, IconSet.debuff_icon("poison"))
+	assert_true(icons[1].offset.x > icons[0].offset.x, "both have room to show")
+	player.statuses.erase("burn")
+	player.sync_debuff_icons()
+	assert_eq(icons[0].texture, IconSet.debuff_icon("poison"))
+	assert_true(not icons[1].visible, "the extra icon was hidden")
+	player.free()

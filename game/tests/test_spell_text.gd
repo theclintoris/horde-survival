@@ -88,11 +88,11 @@ func test_the_imbue_appends_and_explains_itself() -> void:
 		seen[note] = true
 	assert_eq(SpellText.imbue_note("Mud"), "", "an unknown element explains nothing")
 
-func test_an_unknown_emitter_keeps_its_own_token() -> void:
+func test_an_unknown_emitter_explains_its_projectile_fallback() -> void:
 	var def := AbilityDef.new()
 	def.emitter = "beam"
 	def.base_1 = 1.0
-	assert_eq(SpellText.verb_for(def), "beam", "visible instead of blank")
+	assert_eq(SpellText.verb_for(def), SpellText.VERBS["projectile"], "describes the live cast")
 
 func test_numbers_stay_whole_when_they_are() -> void:
 	assert_eq(SpellText.number(18.0), "18", "whole")

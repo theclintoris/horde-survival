@@ -54,3 +54,18 @@ func test_numbers_rise_and_fade_away() -> void:
 	numbers.tick(0.7)
 	assert_eq(numbers.active_count(), 0, "gone when its life runs out")
 	numbers.free()
+
+func test_burn_and_poison_numbers_are_distinct_and_bounded() -> void:
+	var numbers := _numbers()
+	numbers.show_status_hit(Vector3.ZERO, 0.5, "burn")
+	numbers.show_status_hit(Vector3.ZERO, 2.0, "poison")
+	assert_eq(numbers.label_text(0), "0.5", "fractional ticks are visible")
+	assert_eq(numbers.label_text(1), "2", "whole ticks stay compact")
+	assert_eq(numbers._colors[0], DamageNumbers.DOT_COLORS["burn"])
+	assert_eq(numbers._colors[1], DamageNumbers.DOT_COLORS["poison"])
+	assert_true(numbers.label_position(0).x < numbers.label_position(1).x, "the two kinds separate")
+	for i in DamageNumbers.POOL:
+		numbers.show_status_hit(Vector3.ZERO, 1.0, "burn")
+	numbers.show_hit(Vector3.ZERO, 20.0, true)
+	assert_eq(numbers.active_count(), DamageNumbers.DOT_LIMIT + 1, "direct hits still fit")
+	numbers.free()

@@ -31,10 +31,12 @@ func _done(title: TitleScreen) -> void:
 	tree.root.remove_child(title)
 	title.free()
 
-func test_the_title_offers_four_ways_in() -> void:
+func test_the_title_offers_play_options_and_quit() -> void:
 	var title := _title()
-	assert_true(title.get_node_or_null("Menu/Items/Solo") is Button, "solo")
-	assert_true(title.get_node_or_null("Menu/Items/Coop") is Button, "coop")
+	assert_true(title.get_node_or_null("Menu/Items/Play") is Button, "play")
+	assert_true(title.get_node_or_null("PlayMenu/Items/MetaUpgrades") is Button, "meta upgrades")
+	assert_true(title.get_node_or_null("PlayMenu/Items/Solo") is Button, "solo")
+	assert_true(title.get_node_or_null("PlayMenu/Items/Coop") is Button, "coop")
 	assert_true(title.get_node_or_null("Menu/Items/Options") is Button, "options")
 	assert_true(title.get_node_or_null("Menu/Items/Quit") is Button, "quit")
 	_done(title)
@@ -154,3 +156,39 @@ func test_the_hero_screen_back_button_asks_for_the_title() -> void:
 	assert_eq(asked[0], 1, "back asks for the title")
 	tree.root.remove_child(hero)
 	hero.free()
+
+func test_buying_an_upgrade_from_play_saves_the_profile() -> void:
+	var title := _title()
+	title.progress_path = "user://test_title_shop.json"
+	var profile := MetaProgress.new()
+	profile.gold = 130
+	assert_true(profile.save_to(title.progress_path), "seed profile")
+	title.choose("play")
+	title.choose("meta")
+	assert_true(title._shop.purchase(0), "buy damage")
+	assert_true(profile.load_from(title.progress_path), "reload profile")
+	assert_eq(profile.gold, 0, "spent gold saved")
+	assert_eq(profile.level("Damage"), 1, "level saved")
+	title._shop.closed.emit()
+	assert_true((title.get_node("PlayMenu") as Control).visible, "Back returns to Play")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(title.progress_path))
+	_done(title)
+
+func test_title_history_loads_account_and_character_tabs() -> void:
+	var title := _title()
+	title.progress_path = "user://test_title_history.json"
+	var profile := MetaProgress.new()
+	profile.history.record("wizard", true, 45.0, 4, 23, {"kills": 3})
+	profile.history.record("cleric", false, 26.0, 2, 6, {"kills": 1})
+	assert_true(profile.save_to(title.progress_path), "seed history")
+	title.choose("history")
+	var history := title._history_screen
+	assert_eq(history._values["kills"].text, "4", "account totals are displayed first")
+	history.get_node("%Tabs").get_child(1).pressed.emit()
+	assert_eq(history._values["kills"].text, "3", "wizard tab shows personal stats")
+	history.get_node("%Tabs").get_child(2).pressed.emit()
+	assert_eq(history._values["highest_level"].text, "2", "cleric tab shows its own best level")
+	history.get_node("%Back").pressed.emit()
+	assert_true(title.get_node("Menu").visible, "back returns to the main menu")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(title.progress_path))
+	_done(title)

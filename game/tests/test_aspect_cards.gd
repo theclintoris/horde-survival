@@ -238,7 +238,7 @@ func test_reach_previews_the_field_its_emitter_actually_reads() -> void:
 	assert_almost_eq(float(bolt_values["after"]), 15.12, 0.001, "14 x 1.08")
 	assert_eq(CardText.detail({"kind": "aspect", "field": bolt_values["field"],
 			"before": bolt_values["before"], "after": bolt_values["after"], "scope": "self"}, {}),
-			"range 14 → 15.1 · applies to you", "and the card prints that field")
+			"Range (m) 14 → 15.1 · applies to you", "and the card prints that field")
 
 	var mace := ClassKit.row("cleric", "mace")
 	var mace_values := CardDeck._aspect_values(mace, Aspects.REACH, 0, 1)
@@ -247,4 +247,4 @@ func test_reach_previews_the_field_its_emitter_actually_reads() -> void:
 	assert_almost_eq(float(mace_values["after"]), 2.808, 0.001, "2.6 x 1.08")
 	assert_eq(CardText.detail({"kind": "aspect", "field": mace_values["field"],
 			"before": mace_values["before"], "after": mace_values["after"], "scope": "self"}, {}),
-			"area 2.6 → 2.8 · applies to you", "and the card prints that field")
+			"Radius (m) 2.6 → 2.8 · applies to you", "and the card prints that field")

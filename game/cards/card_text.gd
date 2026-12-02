@@ -12,6 +12,18 @@ const IMBUE_DETAILS := {
 	"Water": "Soaks enemies hit by the bolt.",
 }
 
+const ASPECT_FIELDS := {
+	"base": "Damage",
+	"heal": "Healing",
+	"cooldown": "Cooldown (s)",
+	"area": "Radius (m)",
+	"range": "Range (m)",
+	"targets": "Casts or pulses",
+	"shield": "Shield",
+	"duration": "Duration (s)",
+	"reduction": "Damage reduced",
+}
+
 static func fmt(value: float) -> String:
 	if is_equal_approx(value, roundf(value)):
 		return str(int(roundf(value)))
@@ -41,18 +53,11 @@ static func detail(card: Dictionary, context: Dictionary) -> String:
 		return IMBUE_DETAILS.get(card.get("element", ""), "%s · %s" % [face(card), scope])
 	if kind == "aspect":
 		var field := str(card.get("field", ""))
-		return "%s %s → %s · %s" % [field,
+		return "%s %s → %s · %s" % [ASPECT_FIELDS.get(field, field),
 				_aspect_amount(field, float(card.get("before", 0.0))),
 				_aspect_amount(field, float(card.get("after", 0.0))), scope]
-	var is_rally := str(card.get("ability_id", "")) == "rally"
-	if kind == "learn":
-		var ranks := int(card.get("ranks", 0))
-		var effect := "Instantly revives a nearby downed ally" if is_rally else "New spell"
-		return effect if ranks <= 0 else "%s · %d ranks" % [effect, ranks]
-	if kind == "replace":
-		var level := int(card.get("new_level", 1))
-		var result := "Keeps %d ranks · arrives at level %d · 80%% of the leaving spell" % [level - 1, level]
-		return "Instantly revives a nearby downed ally · " + result if is_rally else result
+	if kind == "learn" or kind == "replace":
+		return _incoming_spell(card, kind)
 	var before: float = context.get("stat_total", 0.0)
 	# `totals` is the whole map, so an absent stat means the build holds none of it -
 	# not that it holds whatever `stat_total` (one hardcoded stat) happens to be.
@@ -65,6 +70,17 @@ static func detail(card: Dictionary, context: Dictionary) -> String:
 		return "%s · %s → %s · %s" % [face(card), fmt(before), fmt(after), scope]
 	return "%s · %s%% → %s%% · %s" % [face(card), fmt(before), fmt(after), scope]
 
+static func _incoming_spell(card: Dictionary, kind: String) -> String:
+	var definition := ClassKit.any_definition(str(card.get("ability_id", "")))
+	var effect := SpellText.verb_for(definition)
+	if effect.is_empty():
+		effect = "New spell"
+	if kind == "replace":
+		var level := int(card.get("new_level", 1))
+		return "%s\nLevel %d · keeps %d ranks (80%%)" % [effect, level, level - 1]
+	var ranks := int(card.get("ranks", 0))
+	return effect if ranks <= 0 else "%s · %d ranks" % [effect, ranks]
+
 static func _aspect_amount(field: String, value: float) -> String:
 	if field == "reduction":
 		return "%d%%" % int(roundf(value * 100.0))
@@ -76,13 +92,16 @@ static func _ability_name(card: Dictionary) -> String:
 	var named := str(card.get("ability_name", ""))
 	if named != "":
 		return named
-	return {"arcane_bolt": "Arcane Bolt"}.get(str(card.get("ability_id", "")), str(card.get("ability_id", "Ability")))
+	return _name_for(str(card.get("ability_id", "")))
 
 static func _leaving_name(card: Dictionary) -> String:
 	var named := str(card.get("replaces_name", ""))
 	if named != "":
 		return named
-	var id := str(card.get("replaces", ""))
-	if id == "":
-		return "Ability"
-	return {"arcane_bolt": "Arcane Bolt"}.get(id, id)
+	return _name_for(str(card.get("replaces", "")))
+
+static func _name_for(id: String) -> String:
+	var definition := ClassKit.any_definition(id)
+	if definition != null:
+		return definition.display_name
+	return id.capitalize() if id != "" else "Ability"

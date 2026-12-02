@@ -1,6 +1,6 @@
 extends SceneTree
-## Renders the hero select grid and its detail panel as the owner will see them,
-## so the ten-class layout can be reviewed without opening the title screen.
+## Renders the hero carousel as the owner will see it,
+## so the ten-class carousel can be reviewed without opening the title screen.
 ##   godot --path game --script res://tests/shot_hero_select.gd [index]
 
 const OUT := "D:/Deepseek Workspaces/horde survival/builds/shots"

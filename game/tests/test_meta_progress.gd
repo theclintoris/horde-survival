@@ -60,3 +60,48 @@ func test_a_corrupt_or_missing_file_loads_a_fresh_profile() -> void:
 	assert_eq(recovered.level("Luck"), 0, "fresh levels")
 	if FileAccess.file_exists(PATH):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(PATH))
+
+func test_survival_gold_caps_at_fifteen_minutes_and_bounty_only_scales_kills() -> void:
+	var meta := _fresh()
+	assert_eq(meta.run_payout(5, 1.5, 0, false, false, 9.0), 9, "floor after combining 7.5 kill and 1.5 survival Gold")
+	assert_eq(meta.run_payout(0, 2.0, 0, false, false, 1200.0), 150, "no more survival Gold after 15:00")
+
+func test_only_four_heroes_start_available_and_unlocks_persist() -> void:
+	var meta := _fresh()
+	var roster := ClassRegistry.load_all(ClassRegistry.ROSTER_PATH)
+	var starters: Array[String] = []
+	for id in roster:
+		if meta.hero_unlocked(id):
+			starters.append(id)
+	assert_eq(starters, ["wizard", "cleric", "knight", "ranger"], "only the starter classes")
+	meta.gold = 499
+	assert_true(not meta.buy_hero("assassin"), "insufficient Gold")
+	meta.gold = 999
+	assert_true(not meta.buy_hero("wizard"), "starters are already available")
+	assert_true(not meta.buy_hero("invalid"), "unknown class cannot take Gold")
+	assert_true(meta.buy_hero("assassin"), "buy a locked hero")
+	assert_eq(meta.gold, 499, "costs 500 Gold")
+	assert_true(not meta.buy_hero("assassin"), "cannot buy the same hero twice")
+	assert_true(meta.save_to(PATH), "persist unlock")
+	var reopened := MetaProgress.new()
+	assert_true(reopened.load_from(PATH), "read saved profile")
+	assert_true(reopened.hero_unlocked("assassin"), "unlocked after reload")
+	assert_true(not reopened.hero_unlocked("warlock"), "other heroes still locked")
+	assert_eq(reopened.gold, 499, "Gold and unlock are kept together")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(PATH))
+
+func test_arena_victories_unlock_exactly_the_next_map_and_survive_reload() -> void:
+	var meta := _fresh()
+	assert_true(meta.arena_unlocked(ArenaCatalog.Map.MEADOW), "starts in Briar Meadow")
+	assert_true(not meta.arena_unlocked(ArenaCatalog.Map.FEN), "Moonfen starts locked")
+	assert_true(not meta.clear_arena(ArenaCatalog.Map.FEN), "cannot skip the meadow")
+	assert_true(meta.clear_arena(ArenaCatalog.Map.MEADOW), "first win")
+	assert_true(meta.arena_unlocked(ArenaCatalog.Map.FEN), "Moonfen opens after the first win")
+	assert_true(not meta.clear_arena(ArenaCatalog.Map.MEADOW), "repeat wins cannot advance the route")
+	assert_true(not meta.arena_unlocked(ArenaCatalog.Map.CALDERA), "Caldera waits for Moonfen")
+	assert_true(meta.clear_arena(ArenaCatalog.Map.FEN), "second win")
+	assert_true(meta.save_to(PATH), "save route")
+	var reopened := MetaProgress.new()
+	assert_true(reopened.load_from(PATH), "load route")
+	assert_true(reopened.arena_unlocked(ArenaCatalog.Map.CALDERA), "the third arena stays unlocked")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(PATH))

@@ -2,16 +2,23 @@ extends CharacterBody3D
 class_name Enemy
 
 signal died(position: Vector3)
+signal status_damage(position: Vector3, amount: float, status: String)
+signal projectile_launched(origin: Vector3, aim: Vector3, style: String)
 
-enum Archetype { BONE_RAIDER, BRAMBLE_HOUND, BRIAR_GUARD }
+enum Archetype {
+	BONE_RAIDER, BRAMBLE_HOUND, BRIAR_GUARD,
+	BONE_ARCHER, MIRE_SKITTER, BOG_TOAD, LANTERN_WISP, GRANITE_SENTINEL,
+	ROOTBOUND_MENDER, SHARDBACK, CINDER_IMP, DUSK_STALKER,
+}
 
 ## A surrounder's place in its cycle: walk to the ring, hold it, plant and let
 ## the boulder go. A raider never leaves CLOSE. A charger adds the crouch
 ## (WINDUP), the committed run (LUNGE) and the overshoot (SKID).
-enum Phase { CLOSE, HOLD, RECOVER, WINDUP, LUNGE, SKID, THROW }
+enum Phase { CLOSE, HOLD, RECOVER, WINDUP, LUNGE, SKID, THROW, DIVE }
 
 const BASE_HEALTH := 30.0
 const FOLLOW_THROUGH := 0.26
+const DOT_DISPLAY_INTERVAL := 0.5
 ## How often a standing horde re-sorts itself. Looking twice a second is enough
 ## to follow a party swap without paying for a sort on every physics frame.
 const RETARGET_SECONDS := 0.5
@@ -30,6 +37,7 @@ const STATUS_COLORS := {
 }
 
 var archetype: int = Archetype.BONE_RAIDER
+var map_id := ArenaCatalog.Map.MEADOW
 var base_health := BASE_HEALTH
 var max_health := BASE_HEALTH
 ## The share of its walk this body keeps while a ground field holds it: 1.0 is
@@ -53,6 +61,17 @@ var _phase := Phase.CLOSE
 ## one, the distance at which a ready guard plants instead of walking, and the
 ## clocks that drive them. Only a guard owns a throw.
 var _throws := false
+var _mode := ""
+var remote_attack := -1.0
+var remote_heading := Vector3.ZERO
+var remote_warning := PackedFloat32Array()
+var _attack_form := PackedFloat32Array()
+var _pattern_time := 0.0
+var _turn_sign := 1.0
+var _special_reach := 0.0
+var _support_scan := 0.0
+var _support_anchor: Enemy
+var _body_size := Vector2.ZERO
 var _throw_windup := 0.0
 var _throw_cd := 0.0
 var _throw_cd_left := 0.0
@@ -77,6 +96,7 @@ var _charge_dir := Vector3.ZERO
 var slot_angle := 0.0
 var _attack_elapsed := -1.0
 var _hurt_time := 0.0
+var _healed_time := 0.0
 var _body: CollisionShape3D
 var _attack_marker: MeshInstance3D
 static var _marker_mesh: QuadMesh
@@ -94,6 +114,8 @@ var is_boss := false
 var boss_name := ""
 var element := ""
 var statuses: Array[String] = []
+var _pending_dot := {}
+var _dot_display_clock := 0.0
 var _effects: Dictionary = {}
 var _contact_cooldown := 0.0
 var _alive := true
@@ -147,11 +169,29 @@ func _place(node: Node3D) -> Vector3:
 ## keeps a batch spread around the circle without a table to keep in sync.
 func set_slot(ordinal: int) -> void:
 	slot_angle = fposmod(float(ordinal) * GOLDEN_ANGLE + randf_range(-0.12, 0.12), TAU)
+	_turn_sign = 1.0 if ordinal % 2 == 0 else -1.0
+	_pattern_time = fposmod(float(ordinal) * 0.193, 2.8)
+	_support_scan = fposmod(float(ordinal) * 0.11, 0.85)
 
 func configure(kind: int) -> void:
-	archetype = kind
-	# Only the hound owns a charge. Clearing it up front keeps every other row
-	# (and a body reconfigured in place) from inheriting one.
+	archetype = kind if kind >= 0 and kind < Archetype.size() else Archetype.BONE_RAIDER
+	family = "undead"
+	base_health = BASE_HEALTH
+	_move_speed = 3.15
+	_damage = 7.0
+	_strike_offset = 0.60
+	_strike_radius = 0.43
+	_windup = 0.32
+	_cooldown = 0.85
+	_surrounds = false
+	_standoff = 0.0
+	_retreat_scale = 1.0
+	_mode = ""
+	_attack_form.clear()
+	_special_reach = 0.0
+	_support_anchor = null
+	_body_size = Vector2.ZERO
+	# Reconfiguring a body clears its previous attack configuration.
 	_charges = false
 	_charge_range = 0.0
 	_charge_windup = 0.0
@@ -212,6 +252,34 @@ func configure(kind: int) -> void:
 			_throw_cd = 3.0
 			_throw_stop = 6.0
 			_throw_cd_left = 1.0
+		_:
+			var entry := EnemyRoster.info(archetype)
+			if not entry.is_empty():
+				_configure_specialist(entry)
+
+func _configure_specialist(entry: Dictionary) -> void:
+	family = entry["family"]
+	base_health = entry["hp"]
+	_move_speed = entry["speed"]
+	_damage = entry["damage"]
+	_mode = entry["mode"]
+	_body_size = entry["capsule"]
+	_windup = entry["windup"]
+	_cooldown = entry["cadence"]
+	_standoff = float(entry.get("ring", 0.0))
+	_surrounds = _standoff > 0.0
+	_throws = _mode in ["arrow", "glob", "heal", "ember"]
+	if _throws:
+		_throw_stop = entry["reach"]
+		_throw_windup = _windup
+		_throw_cd = _cooldown
+		_throw_cd_left = 0.9
+	if _mode == "flank":
+		_strike_offset = 0.75
+		_strike_radius = 0.58
+		_retreat_scale = 1.25
+	if _mode in ["wisp", "slam", "shard", "blink"]:
+		_special_reach = entry["reach"]
 
 func make_elite(element: String) -> void:
 	is_elite = true
@@ -238,6 +306,9 @@ func make_boss(boss_name: String, multiplier: float, element: String) -> void:
 	# refusing to bite, and a stale heading is the rig fighting the wrong way
 	# until the first frame retargets it.
 	_phase = Phase.CLOSE
+	_attack_form.clear()
+	_special_reach = 0.0
+	_mode = ""
 	_attack_elapsed = -1.0
 	_charge_left = 0.0
 	_charge_cd_left = 0.0
@@ -270,8 +341,19 @@ func effective_speed() -> float:
 func snap_to_ground() -> void:
 	position.y = 0.0
 
+func visual_model() -> ActorVisual.Model:
+	return (int(ActorVisual.Model.BONE_RAIDER) + archetype) as ActorVisual.Model
+
+func visual_scale() -> float:
+	return 1.0
+
+func attack_style() -> String:
+	return ""
+
 func _ready() -> void:
 	rig = ActorVisual.new()
+	rig.model = visual_model()
+	rig.model_scale = visual_scale()
 	_body = get_node_or_null("CollisionShape3D") as CollisionShape3D
 	var capsule := _body.shape as CapsuleShape3D if _body != null else null
 	match archetype:
@@ -289,7 +371,10 @@ func _ready() -> void:
 				capsule.height = 2.10
 				_body.position.y = 1.04
 		_:
-			rig.model = ActorVisual.Model.BONE_RAIDER
+			if capsule != null and _body_size.x > 0.0:
+				capsule.radius = _body_size.x
+				capsule.height = _body_size.y
+				_body.position.y = _body_size.y * 0.5
 	add_child(rig)
 
 func _physics_process(delta: float) -> void:
@@ -300,14 +385,20 @@ func _physics_process(delta: float) -> void:
 	if health <= 0.0:
 		_die()
 		return
-	var speed := effective_speed()
+	var speed := effective_speed() * ArenaCatalog.movement_scale(map_id, position)
 	var attack_rate := 1.0
 	if _effects.has("chilled"):
 		var chill: Dictionary = _effects["chilled"][0]
 		speed *= 1.0 - float(chill["move_slow"])
 		attack_rate -= float(chill["attack_slow"])
+	_pattern_time += step
 	_retarget_time = maxf(0.0, _retarget_time - step)
 	_pick_target()
+	if _mode == "heal":
+		_support_scan -= step
+		if _support_scan <= 0.0:
+			_support_scan = 0.85
+			_find_wounded_ally()
 	if is_instance_valid(target):
 		_pursue(step, speed, attack_rate)
 	_update_pose(step)
@@ -347,10 +438,10 @@ func _pursue(step: float, speed: float, attack_rate: float) -> void:
 	# inside its reach, so the wind-up is cancelled and reset. Not while skidding
 	# though: a skid stands still by design, so "wants no velocity" would start a
 	# bite beside any target in reach and the swing would freeze the skid clock.
-	if _phase != Phase.SKID and desired == Vector3.ZERO and _contact_cooldown == 0.0 and strike_reaches(offset, _facing):
+	if _phase != Phase.SKID and desired == Vector3.ZERO and _contact_cooldown == 0.0 and _in_swing_range(offset):
 		if _phase == Phase.WINDUP:
 			_phase = Phase.CLOSE
-		_attack_elapsed = 0.0
+		_begin_swing()
 	if desired == Vector3.ZERO or _attack_elapsed >= 0.0:
 		velocity = Vector3.ZERO
 		return
@@ -359,19 +450,72 @@ func _pursue(step: float, speed: float, attack_rate: float) -> void:
 	move_and_slide()
 	velocity = (global_position - start) / step if step > 0.0 else Vector3.ZERO
 
-## The swing already in flight: advance it, land the hit at the wind-up boundary
-## and start the cooldown when the follow-through ends.
+func _in_swing_range(offset: Vector3) -> bool:
+	if _special_reach > 0.0:
+		return offset.length_squared() <= _special_reach * _special_reach
+	return strike_reaches(offset, _facing)
+
+func _begin_swing() -> void:
+	_attack_elapsed = 0.0
+	var at := _place(self)
+	match _mode:
+		"wisp":
+			var diameter := EnemyFootprint.WISP_RADIUS * 2.0
+			_attack_form = EnemyFootprint.make(at, _facing, diameter, diameter, EnemyFootprint.Shape.RING)
+		"slam":
+			var length := EnemyFootprint.SLAM_LENGTH
+			_attack_form = EnemyFootprint.make(at + _facing * length * 0.5, _facing,
+				EnemyFootprint.SLAM_WIDTH, length, EnemyFootprint.Shape.LANE)
+		"blink":
+			var diameter := EnemyFootprint.BLINK_RADIUS * 2.0
+			var arrival := _place(target) + _facing * 0.92
+			_attack_form = EnemyFootprint.make(arrival, _facing, diameter, diameter, EnemyFootprint.Shape.DISC)
+		"shard":
+			var length := 5.4
+			_attack_form = EnemyFootprint.make(at + _facing * length * 0.5, _facing, 5.0, length, EnemyFootprint.Shape.FAN)
+
+## The swing lands at its committed shape, or at the ordinary melee hitbox.
 func _advance_swing(offset: Vector3, step: float, attack_rate: float) -> void:
 	var previous := _attack_elapsed
 	_attack_elapsed += step * attack_rate
 	if previous < _windup and _attack_elapsed >= _windup:
-		if strike_reaches(offset, _facing) and target.has_method("take_damage"):
-			target.take_damage(_damage)
+		match _mode:
+			"wisp", "slam":
+				_hit_footprint()
+			"blink":
+				_hit_footprint()
+				if is_inside_tree() and not _attack_form.is_empty():
+					global_position = _nearby_point(Vector3(_attack_form[0], 0.0, _attack_form[1]))
+			"shard":
+				_release_attack_projectiles()
+			"flank":
+				_hit_target(offset, _damage * 0.62)
+			_:
+				_hit_target(offset, _damage)
+	if _mode == "flank" and previous < _windup + 0.17 and _attack_elapsed >= _windup + 0.17:
+		_hit_target(offset, _damage * 0.62)
 	if _attack_elapsed >= _windup + FOLLOW_THROUGH:
 		_attack_elapsed = -1.0
 		_contact_cooldown = _cooldown
+		_attack_form.clear()
+		if _mode == "flank":
+			slot_angle += _turn_sign * 1.65
+			_turn_sign *= -1.0
 		if _surrounds and not is_boss:
 			_phase = Phase.RECOVER
+
+func _hit_target(offset: Vector3, damage: float) -> void:
+	if is_instance_valid(target) and strike_reaches(offset, _facing) and target.has_method("take_damage"):
+		target.take_damage(damage)
+
+func _hit_footprint() -> void:
+	if _attack_form.is_empty():
+		return
+	var victims := targets if not targets.is_empty() else [target]
+	for body in victims:
+		var victim := body as Wizard
+		if is_instance_valid(victim) and victim.health > 0.0 and EnemyFootprint.contains(_attack_form, _place(victim), Wizard.BODY_RADIUS, ArenaCatalog.span_for(map_id)):
+			victim.take_damage(_damage)
 
 ## The velocity this body wants this frame. A body whose target is already in
 ## reach never walks: the strike wins over the ring. The one exception is backing
@@ -387,14 +531,35 @@ func steer_velocity(offset: Vector3, step: float, speed: float) -> Vector3:
 	if _charges and not is_boss:
 		return _charge_velocity(offset, step, speed)
 	if not _surrounds or is_boss:
+		if _special_reach > 0.0:
+			return _specialist_stride(offset, to_target, speed)
 		if strike_reaches(offset, to_target):
 			return Vector3.ZERO
 		return to_target * speed
 	if _phase == Phase.RECOVER and _contact_cooldown > 0.0:
 		return _ring_velocity(step, speed)
-	if strike_reaches(offset, to_target):
+	# Spacing archers and bombers keep moving even when a player closes in.
+	if _mode not in ["arrow", "ember"] and strike_reaches(offset, to_target):
 		return Vector3.ZERO
 	return _ring_velocity(step, speed)
+
+func _specialist_stride(offset: Vector3, inward: Vector3, speed: float) -> Vector3:
+	var gap := offset.length()
+	if _contact_cooldown == 0.0 and gap <= _special_reach:
+		return Vector3.ZERO
+	var across := Vector3.UP.cross(inward) * _turn_sign
+	match _mode:
+		"wisp":
+			return (across * 0.84 + inward * clampf((gap - 1.65) * 0.57, -0.55, 1.0)).limit_length() * speed
+		"slam":
+			var stride := 0.38 + 0.62 * pow(absf(sin(_pattern_time * 3.35)), 1.8)
+			return inward * speed * stride if gap > _special_reach else Vector3.ZERO
+		"shard":
+			return (inward * clampf((gap - 2.9) * 0.62, -0.65, 0.88) + across * 0.66).limit_length() * speed
+		_:
+			# The stalker slips across the player's flank between ambushes.
+			var advance := clampf((gap - 4.4) * 0.40, -0.57, 0.84)
+			return (inward * advance + across * 0.79).limit_length() * speed
 
 ## The charge cycle, driven instead of the ring. Out of range the hound hunts at
 ## charger speed; inside it crouches (WINDUP) but keeps running the target down,
@@ -481,6 +646,11 @@ func _slot_point() -> Vector3:
 func _ring_velocity(step: float, speed: float) -> Vector3:
 	var to_slot := _slot_point() - _place(self)
 	to_slot.y = 0.0
+	# A skitter cuts inward only when its next strike is ready. On cooldown it
+	# darts back to its bearing, opening space for the next flank.
+	if _mode == "flank" and (_phase == Phase.DIVE or (to_slot.length() <= ARRIVE_RADIUS and _contact_cooldown == 0.0)):
+		_phase = Phase.DIVE
+		return (_place(target) - _place(self)).normalized() * speed
 	if _phase == Phase.CLOSE or _phase == Phase.HOLD or _phase == Phase.RECOVER:
 		_throw_cd_left = maxf(0.0, _throw_cd_left - step)
 	if _throws and _throw_cd_left == 0.0 and (_phase == Phase.CLOSE or _phase == Phase.HOLD):
@@ -488,6 +658,28 @@ func _ring_velocity(step: float, speed: float) -> Vector3:
 			_phase = Phase.THROW
 			_throw_left = _throw_windup
 			return Vector3.ZERO
+	if _phase != Phase.THROW:
+		var offset := _place(target) - _place(self)
+		offset.y = 0.0
+		match _mode:
+			"arrow":
+				return offset.normalized() * clampf((offset.length() - _standoff) * 0.72, -1.0, 0.86) * speed
+			"glob":
+				var hop := fposmod(_pattern_time, 0.73)
+				return to_slot.normalized() * speed * 1.85 if hop < 0.39 and to_slot.length() > ARRIVE_RADIUS else Vector3.ZERO
+			"ember":
+				var inward := offset.normalized()
+				var across := Vector3.UP.cross(inward)
+				var side_step := sin(_pattern_time * 6.2 + slot_angle) * 0.76
+				return (inward * clampf((offset.length() - _standoff) * 0.52, -0.85, 0.95)
+					+ across * side_step).limit_length() * speed
+			"heal":
+				if is_instance_valid(_support_anchor) and _support_anchor.health > 0.0:
+					var to_ally := _place(_support_anchor) - _place(self)
+					to_ally.y = 0.0
+					if offset.length() < 2.1:
+						return -offset.normalized() * speed
+					return to_ally.normalized() * speed if to_ally.length() > 2.25 else Vector3.ZERO
 	match _phase:
 		Phase.HOLD:
 			if to_slot.length() > ARRIVE_RADIUS * 2.0:
@@ -532,24 +724,90 @@ func _release_throw(_offset: Vector3) -> bool:
 		# The spawner is never a legal host, and neither is no host at all.
 		_throw_cd_left = 0.5
 		return false
-	var rock := Boulder.new()
-	host.add_child(rock)
-	var launched := rock.launch(_place(self) + Vector3.UP * 1.2, _place(target), _damage)
+	# Capture the destination once. Every shot in the volley gets a fixed
+	# origin and destination, and none of the bodies follows the player.
+	var aim := _place(target)
+	var launched := false
+	match _mode:
+		"heal":
+			_mend_pack()
+			_launch_projectile(host, aim, aim, "root", _damage)
+			launched = true
+		"ember":
+			var across := Vector3.UP.cross((aim - _place(self)).normalized())
+			var origin := _place(self) + Vector3.UP * 1.2
+			for index: float in [0.0, -1.0, 1.0]:
+				var point := aim + across * index * 1.52
+				launched = _launch_projectile(host, origin, point, "ember", _damage * 0.44) or launched
+		_:
+			var lift := 0.72 if _mode == "glob" else 1.2
+			var style := _mode if _mode in ["arrow", "glob"] else "rock"
+			if style == "arrow":
+				aim.y += 0.8
+			launched = _launch_projectile(host, _place(self) + Vector3.UP * lift, aim, style, _damage)
 	if launched:
 		_throw_cd_left = _throw_cd
-	else:
-		# A refused launch would otherwise leave an inert rock in the field.
-		rock.free()
 	return launched
+
+func _release_attack_projectiles() -> void:
+	if not is_instance_valid(target) or target.get_parent() == null or _attack_form.is_empty():
+		return
+	var host := target.get_parent()
+	var origin := _place(self) + Vector3.UP * 0.78
+	var bearing := Vector3(sin(_attack_form[2]), 0.0, cos(_attack_form[2]))
+	for spread: float in [0.0, -0.39, 0.39]:
+		var endpoint := origin + bearing.rotated(Vector3.UP, spread) * 5.8
+		_launch_projectile(host, origin, endpoint, "shard", _damage * 0.46)
+
+func _launch_projectile(host: Node, origin: Vector3, aim: Vector3, style: String, damage: float) -> bool:
+	var shot := Boulder.new()
+	shot.style = style
+	shot.arena_span = ArenaCatalog.span_for(map_id)
+	host.add_child(shot)
+	if not shot.launch(origin, aim, damage):
+		shot.free()
+		return false
+	projectile_launched.emit(origin, aim, style)
+	return true
+
+func _find_wounded_ally() -> void:
+	_support_anchor = null
+	if get_parent() == null:
+		return
+	var best := 121.0
+	for node in get_parent().get_children():
+		var ally := node as Enemy
+		if ally == null or ally == self or ally.is_boss or ally.health <= 0.0 or ally.health >= ally.max_health - 4.0:
+			continue
+		var distance := _place(self).distance_squared_to(_place(ally))
+		if distance < best:
+			best = distance
+			_support_anchor = ally
+
+func _mend_pack() -> void:
+	var pack := get_parent()
+	if pack == null:
+		return
+	var healed := 0
+	for node in pack.get_children():
+		var ally := node as Enemy
+		if ally == null or ally.health <= 0.0 or ally.is_boss or ally.health >= ally.max_health:
+			continue
+		if _place(ally).distance_squared_to(_place(self)) > 25.0:
+			continue
+		ally.health = minf(ally.max_health, ally.health + 10.0)
+		ally._healed_time = 0.36
+		healed += 1
+		if healed >= 5:
+			break
+	_healed_time = 0.36
 
 func strike_reaches(offset: Vector3, direction: Vector3) -> bool:
 	var reach := _strike_radius + Wizard.BODY_RADIUS
 	var relative := Vector2(offset.x - direction.x * _strike_offset, offset.z - direction.z * _strike_offset)
 	return relative.length_squared() <= reach * reach
 
-func _update_pose(delta: float) -> void:
-	if rig == null:
-		return
+func attack_pose() -> float:
 	var motion := -1.0
 	# The crouch is a pose of its own: it deepens over the wind-up exactly the
 	# way a bite's wind-up does, then snaps into the run.
@@ -564,10 +822,30 @@ func _update_pose(delta: float) -> void:
 			motion = 0.5 * _attack_elapsed / _windup
 		else:
 			motion = 0.5 + 0.5 * (_attack_elapsed - _windup) / FOLLOW_THROUGH
+	return motion
+
+func tick_remote_pose(delta: float, speed: float, heading: Vector3) -> void:
+	if rig == null:
+		return
+	if remote_attack >= 0.0 and not remote_heading.is_zero_approx():
+		_facing = remote_heading
+	elif not heading.is_zero_approx():
+		_facing = heading
+	rig.pose(_facing, speed, delta, remote_attack, attack_style())
+	var show_warning := remote_attack >= 0.0 and remote_attack < 0.5
+	_draw_strike_marker(show_warning and (not remote_warning.is_empty() or not _throws),
+		remote_attack * 2.0, remote_warning)
+
+func _update_pose(delta: float) -> void:
+	if rig == null:
+		return
 	var heading := pose_heading()
-	rig.pose(heading, velocity.length(), delta, motion)
+	rig.pose(heading, velocity.length(), delta, attack_pose(), attack_style())
 	_hurt_time = maxf(0.0, _hurt_time - delta)
 	rig.set_hit_flash(_hurt_time / 0.13)
+	if _healed_time > 0.0:
+		_healed_time = maxf(0.0, _healed_time - delta)
+		rig.set_aura(0.85, _healed_time / 0.36)
 	if archetype == Archetype.BRAMBLE_HOUND and _body != null:
 		_body.rotation.y = atan2(heading.x, heading.z)
 	_update_strike_marker()
@@ -595,6 +873,40 @@ func _update_strike_marker() -> void:
 	if not telegraphing and _charges and _phase == Phase.WINDUP:
 		telegraphing = true
 		urgency = 1.0 - _charge_left / _charge_windup if _charge_windup > 0.0 else 1.0
+	var form := attack_warning()
+	if not form.is_empty() and _phase == Phase.THROW:
+		telegraphing = true
+		urgency = 1.0 - _throw_left / _throw_windup
+	_draw_strike_marker(telegraphing, urgency, form)
+
+func attack_warning() -> PackedFloat32Array:
+	if _attack_elapsed >= 0.0 and _attack_elapsed < _windup and not _attack_form.is_empty():
+		return _attack_form
+	var at := _place(self)
+	if _charges and _phase == Phase.WINDUP:
+		var length := _charge_speed * _charge_time
+		return EnemyFootprint.make(at + _facing * length * 0.5, _facing, 1.20, length, EnemyFootprint.Shape.LANE)
+	if _mode == "arrow" and _phase == Phase.THROW and is_instance_valid(target):
+		var length := maxf(0.6, at.distance_to(_place(target)))
+		return EnemyFootprint.make(at + _facing * length * 0.5, _facing, 0.34, length, EnemyFootprint.Shape.LANE)
+	return PackedFloat32Array()
+
+func _nearby_point(point: Vector3) -> Vector3:
+	var at := _place(self)
+	return Torus.near(point, at, ArenaCatalog.span_for(map_id))
+
+func rebase(shift: Vector3) -> void:
+	position += shift
+	if not _attack_form.is_empty():
+		_attack_form[0] += shift.x
+		_attack_form[1] += shift.z
+	if not remote_warning.is_empty():
+		remote_warning[0] += shift.x
+		remote_warning[1] += shift.z
+	if is_instance_valid(_attack_marker):
+		_attack_marker.global_position += shift
+
+func _draw_strike_marker(telegraphing: bool, urgency: float, form: PackedFloat32Array) -> void:
 	if not telegraphing:
 		if _attack_marker != null:
 			_attack_marker.hide()
@@ -607,24 +919,45 @@ func _update_strike_marker() -> void:
 		_attack_marker = MeshInstance3D.new()
 		_attack_marker.mesh = _marker_mesh
 		_attack_marker.material_override = _marker_material
-		_attack_marker.rotation.x = -PI * 0.5
-		_attack_marker.scale = Vector3(_strike_radius * 2.0, _strike_radius * 2.0, 1.0)
+		_attack_marker.top_level = true
 		_attack_marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(_attack_marker)
-	_attack_marker.position = _facing * _strike_offset + Vector3.UP * 0.036
-	_attack_marker.set_instance_shader_parameter("urgency", urgency)
+	var at := _place(self)
+	var diameter := _strike_radius * 2.0
+	var area := form
+	if area.is_empty():
+		area = EnemyFootprint.make(at + _facing * _strike_offset, _facing, diameter, diameter, EnemyFootprint.Shape.DISC)
+	_attack_marker.global_position = _nearby_point(Vector3(area[0], 0.036, area[1]))
+	_attack_marker.rotation = Vector3(-PI * 0.5, area[2], 0.0)
+	_attack_marker.scale = Vector3(area[3], area[4], 1.0)
+	_attack_marker.set_instance_shader_parameter("footprint", int(area[5]))
+	_attack_marker.set_instance_shader_parameter("warning_tint", warning_color())
+	_attack_marker.set_instance_shader_parameter("urgency", clampf(urgency, 0.0, 1.0))
 	_attack_marker.show()
 
-func take_damage(amount: float, element: String = "") -> void:
+func warning_color() -> Color:
+	if _mode == "wisp":
+		return Color("#92c9ff")
+	if _mode in ["blink", "shard"]:
+		return Color("#e29cfc")
+	return Color("#ff9650")
+
+func take_damage(amount: float, element: String = "", credit := Callable()) -> void:
 	if not _alive:
 		return
 	var dealt := amount
+	# A shardback exposes its underside while winding up or recovering.
+	if _mode == "shard" and _attack_elapsed < 0.0 and _contact_cooldown == 0.0:
+		dealt *= 0.60
 	# An imbued elite takes half from its own element, even when the blow is
 	# lethal: resistance is even, so the halving is never skipped. The execute
 	# path calls take_damage without an element and is therefore never halved.
 	if element != "" and element == self.element:
 		dealt *= 0.5
+	var removed := minf(health, maxf(dealt, 0.0))
 	health -= dealt
+	if removed > 0.0 and credit.is_valid():
+		credit.call(removed, health <= 0.0)
 	_hurt_time = 0.13
 	if health <= 0.0:
 		_die()
@@ -636,10 +969,11 @@ func _die() -> void:
 	collision_layer = 0
 	collision_mask = 0
 	health = 0.0
+	_flush_status_damage()
 	died.emit(global_position if is_inside_tree() else position)
 	queue_free()
 
-func apply_status(status: String, duration: float, damage_per_second: float, rule: Dictionary = {}) -> bool:
+func apply_status(status: String, duration: float, damage_per_second: float, rule: Dictionary = {}, credit := Callable()) -> bool:
 	# An imbued elite ignores its own element's status; plain enemies keep the
 	# old behaviour, so an empty element never refuses anything.
 	if element != "" and str(rule.get("element", "")) == element:
@@ -648,7 +982,7 @@ func apply_status(status: String, duration: float, damage_per_second: float, rul
 	if active.size() >= maxi(1, int(rule.get("stacks", 1))):
 		active.pop_front()
 	active.append({
-		"time_left": duration, "dps": damage_per_second,
+		"time_left": duration, "dps": damage_per_second, "credit": credit,
 		"move_slow": rule.get("move_slow", 0.0), "attack_slow": rule.get("attack_slow", 0.0),
 	})
 	_effects[status] = active
@@ -660,19 +994,43 @@ func apply_status(status: String, duration: float, damage_per_second: float, rul
 func tick_statuses(delta: float) -> void:
 	if _effects.is_empty():
 		return
+	_dot_display_clock += delta
 	for status in _effects.keys():
 		var active: Array = _effects[status]
+		var total := 0.0
 		for i in range(active.size() - 1, -1, -1):
 			var effect: Dictionary = active[i]
 			var step := minf(delta, float(effect["time_left"]))
-			health -= float(effect["dps"]) * step
+			var removed := clampf(float(effect["dps"]) * step, 0.0, maxf(0.0, health))
+			health -= removed
+			total += removed
+			var credit: Callable = effect.get("credit", Callable())
+			if removed > 0.0 and credit.is_valid():
+				credit.call(removed, health <= 0.0)
 			effect["time_left"] -= delta
 			if float(effect["time_left"]) <= 0.0:
 				active.remove_at(i)
+		if total > 0.0:
+			_pending_dot[status] = float(_pending_dot.get(status, 0.0)) + total
 		if active.is_empty():
 			_effects.erase(status)
 			statuses.erase(status)
 			_update_status_tint()
+			_flush_status_damage_kind(status)
+	if _dot_display_clock >= DOT_DISPLAY_INTERVAL or health <= 0.0 or _pending_dot.is_empty():
+		_flush_status_damage()
+
+func _flush_status_damage_kind(status: String) -> void:
+	if not _pending_dot.has(status):
+		return
+	var at := global_position if is_inside_tree() else position
+	status_damage.emit(at, _pending_dot[status], status)
+	_pending_dot.erase(status)
+
+func _flush_status_damage() -> void:
+	for status: String in _pending_dot.keys():
+		_flush_status_damage_kind(status)
+	_dot_display_clock = 0.0
 
 func _update_status_tint() -> void:
 	if rig == null:
@@ -681,6 +1039,7 @@ func _update_status_tint() -> void:
 	if not statuses.is_empty():
 		tint = STATUS_COLORS.get(statuses.back(), Color.TRANSPARENT)
 	rig.set_status_tint(tint)
+	rig.set_debuff_mask(IconSet.debuff_mask(statuses))
 	_show_status_ring(tint)
 
 ## A ring of the element's colour at the feet while a status is on. The body

@@ -86,6 +86,15 @@ func tick(delta: float) -> void:
 			_finish(effect)
 			_effects.remove_at(i)
 
+func rebase(shift: Vector3) -> void:
+	for effect in _effects:
+		for beat: Dictionary in effect["beats"]:
+			beat["at"] += shift
+			beat["origin"] += shift
+			var node := beat["node"] as Node3D
+			if is_instance_valid(node):
+				node.position += shift
+
 func active_effects() -> int:
 	return _effects.size()
 

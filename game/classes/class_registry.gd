@@ -1,6 +1,8 @@
 extends RefCounted
 class_name ClassRegistry
 
+const ROSTER_PATH := "res://classes/classes.json"
+
 static var _rows: Dictionary = {}
 
 static func load_all(path: String) -> Dictionary:
@@ -12,6 +14,11 @@ static func load_all(path: String) -> Dictionary:
 			rows[str(row.get("id", ""))] = row
 	_rows = rows
 	return rows
+
+static func has_class(id: String) -> bool:
+	if _rows.is_empty():
+		load_all(ROSTER_PATH)
+	return _rows.has(id)
 
 static func get_class_row(id: String) -> Dictionary:
 	return _rows.get(id, {}).duplicate(true)

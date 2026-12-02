@@ -2,6 +2,11 @@ extends RefCounted
 class_name DamageModel
 
 const CRIT_CAP := 0.50
+const ARMOUR_SCALE := 100.0
+
+static func armour_multiplier(armour: float) -> float:
+	return ARMOUR_SCALE / (ARMOUR_SCALE + maxf(armour, 0.0))
+
 
 static func char_dps(class_damage: float) -> float:
 	return 5.0 * class_damage / 100.0

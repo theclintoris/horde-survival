@@ -10,13 +10,13 @@ class_name SpellZones
 ## A record is the cast's snapshot, with every number the emitter arm read from
 ## the kit row:
 ## `{kind, center, radius, duration, time_left, tick_left, pull, slow, element,
-## member, node, follower, damage, crit, tint}`.
+## member, node, follower, damage, crit, ability_id, tint}`.
 
 ## One orbit pulse burns everything flat inside the ring. The zone owns the
 ## clock; `Main` owns the damage seam, so the pulse leaves through this signal
 ## with the numbers the record carries rather than reaching into the run.
 signal area_hit(center: Vector3, radius: float, damage: float, element: String,
-		member, crit: bool)
+		member, crit: bool, ability_id: String)
 
 const TICK := 0.1
 const ORBIT_TICK := 0.5
@@ -32,6 +32,14 @@ const LAND_EPSILON := 0.000001
 const ORBIT_COUNT := 4
 
 var _records: Array[Dictionary] = []
+var arena_span := Torus.SPAN
+
+func rebase(shift: Vector3) -> void:
+	for record in _records:
+		record["center"] += shift
+		var node := record.get("node") as Node3D
+		if is_instance_valid(node):
+			node.position += shift
 
 func add(kind: String, data: Dictionary) -> void:
 	var duration := maxf(float(data.get("time_left", 0.0)), 0.0)
@@ -61,6 +69,7 @@ func add(kind: String, data: Dictionary) -> void:
 			"follower": follower,
 			"damage": float(data.get("damage", 0.0)),
 			"crit": bool(data.get("crit", false)),
+			"ability_id": str(data.get("ability_id", "")),
 			"tint": tint,
 		}
 		_follow_center(orbit)
@@ -87,6 +96,7 @@ func add(kind: String, data: Dictionary) -> void:
 		"follower": null,
 		"damage": float(data.get("damage", 0.0)),
 		"crit": bool(data.get("crit", false)),
+		"ability_id": str(data.get("ability_id", "")),
 		"tint": tint,
 	})
 
@@ -182,7 +192,7 @@ func _tick_orbit(record: Dictionary, step: float) -> void:
 	record["tick_left"] = ORBIT_TICK + minf(left, 0.0)
 	var center: Vector3 = record["center"]
 	area_hit.emit(center, float(record["radius"]), float(record["damage"]),
-			str(record["element"]), record["member"], bool(record["crit"]))
+			str(record["element"]), record["member"], bool(record["crit"]), str(record["ability_id"]))
 
 ## The delayed strike's one hit. The promise stored its centre, radius, damage
 ## and caster when it was cast, and the land re-reads none of them: a body that
@@ -193,7 +203,7 @@ func _tick_orbit(record: Dictionary, step: float) -> void:
 func _land(record: Dictionary) -> void:
 	var center: Vector3 = record["center"]
 	area_hit.emit(center, float(record["radius"]), float(record["damage"]),
-			str(record["element"]), record["member"], bool(record["crit"]))
+			str(record["element"]), record["member"], bool(record["crit"]), str(record["ability_id"]))
 
 ## The slow is recomputed from 1.0 on every tick, never accumulated: a body that
 ## leaves a field, or whose field expired, is back at full speed on this very
@@ -211,7 +221,7 @@ func _apply_slow(enemies: Array) -> void:
 				continue
 			var at := foe.global_position if foe.is_inside_tree() else foe.position
 			var center: Vector3 = record["center"]
-			var offset := Torus.wrap_point(at - center)
+			var offset := Torus.wrap_point(at - center, arena_span)
 			var flat := Vector3(offset.x, 0.0, offset.z)
 			if flat.length() <= float(record["radius"]):
 				scale = minf(scale, 1.0 - float(record["slow"]))
@@ -251,7 +261,7 @@ func _pull(record: Dictionary, enemies: Array) -> void:
 			continue
 		var in_tree := foe.is_inside_tree()
 		var at := foe.global_position if in_tree else foe.position
-		var offset := Torus.wrap_point(at - center)
+		var offset := Torus.wrap_point(at - center, arena_span)
 		# The well is flat: the offset keeps the torus wrap on XZ, and the pull
 		# subtracts only from those axes, so the body's ground height is its own.
 		var flat := Vector3(offset.x, 0.0, offset.z)

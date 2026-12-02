@@ -69,7 +69,15 @@ func test_an_oversize_frame_is_dropped_not_truncated() -> void:
 
 func test_the_summary_carries_the_payout() -> void:
 	var setup := _host()
-	var msg: Dictionary = setup[1].summary_for(setup[0], true)
+	var main: Main = setup[0]
+	main.run_score.add_damage(1, "arcane_bolt", 3.5)
+	main.run_score.add_damage(2, "mace", 41.0)
+	var decoded := CoopProtocol.decode(CoopProtocol.encode(setup[1].summary_for(main, true)))
+	assert_true(decoded["ok"], "summary decodes")
+	var msg: Dictionary = decoded["state"]
+	assert_eq(msg["scores"][2]["abilities"]["mace"], 41.0, "guest weapon carries its own total")
+	assert_eq(msg["scores"][1][&"damage_dealt"], 3.5, "the host row travels")
+	assert_eq(msg["scores"][2][&"damage_dealt"], 41.0, "the guest row travels separately")
 	assert_eq(msg["kind"], "summary", "kind")
 	assert_true(msg.has("gold"), "gold travels")
 	assert_true(msg.has("survived"), "outcome travels")

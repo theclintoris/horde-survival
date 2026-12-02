@@ -63,6 +63,15 @@ func state_for(main: Main) -> Dictionary:
 				_fraction(enemy.health, enemy.max_health),
 				enemy.is_elite,
 				Spawner.ELEMENTS.find(enemy.element)))
+		enemies.back().append(IconSet.debuff_mask(enemy.statuses))
+		var attack := enemy.attack_pose()
+		if attack >= 0.0:
+			var head := enemy.pose_heading()
+			enemies.back().append(roundi(clampf(attack, 0.0, 1.0) * 100.0))
+			enemies.back().append(roundi(atan2(head.x, head.z) / TAU * 256.0))
+			var warning := enemy.attack_warning()
+			if not warning.is_empty():
+				enemies.back().append(warning)
 	var runes: Array = []
 	for rune in main.runes:
 		if not is_instance_valid(rune):
@@ -75,6 +84,10 @@ func state_for(main: Main) -> Dictionary:
 			"id": wire_id(boss_enemy.get_instance_id()),
 			"health_fraction": _fraction(boss_enemy.health, boss_enemy.max_health),
 		}
+		if boss_enemy is HollowKing:
+			boss["encounter"] = HollowKing.ENCOUNTER
+			boss["phase"] = boss_enemy.fight_phase()
+			boss["attack"] = boss_enemy.current_attack
 	var events: Array = main.take_net_events()
 	var gems: Array = main.gems.snapshot()
 	var message := _state_message(main, players, enemies, gems, runes, boss, events)
@@ -106,7 +119,7 @@ func state_for(main: Main) -> Dictionary:
 
 func _state_message(main: Main, players: Array, enemies: Array, gems: Array, runes: Array,
 		boss: Dictionary, events: Array) -> Dictionary:
-	return CoopProtocol.state_message(
+	var state := CoopProtocol.state_message(
 			main.clock.time,
 			players,
 			enemies,
@@ -116,6 +129,10 @@ func _state_message(main: Main, players: Array, enemies: Array, gems: Array, run
 			events,
 			main.clock.paused,
 			main.pause_reason)
+	state["arena"] = main.map_id
+	if main.map_id != ArenaCatalog.Map.MEADOW:
+		state["map_time"] = main.map_time
+	return state
 
 func _party_center(main: Main) -> Vector3:
 	var total := Vector3.ZERO
@@ -168,7 +185,7 @@ func _apply_input(main: Main, from_peer: int, message: Dictionary) -> bool:
 	var move := Vector2(dx, dz).limit_length(1.0)
 	if not move.is_finite():
 		return false
-	member.wizard.move(move, step)
+	main.move_hero(member.wizard, move, step)
 	return true
 
 ## Drops a member's input history so a reconnected peer can steer again.
@@ -232,6 +249,9 @@ func forced_pick(player_id: int, index: int, tick := 0.0) -> Dictionary:
 	}
 
 func summary_for(main: Main, survived: bool) -> Dictionary:
+	var scores := {}
+	for member in main.party.members:
+		scores[member.id] = main.score_for_member(member)
 	return {
 		"kind": CoopProtocol.KIND_SUMMARY,
 		"tick": main.clock.time,
@@ -239,6 +259,10 @@ func summary_for(main: Main, survived: bool) -> Dictionary:
 		"gold": main.bank_gold(),
 		"kills": main._kills,
 		"clock": main.clock.time,
+		"elapsed": main.score_elapsed(),
+		"level": main.xp.level,
+		"arena": main.map_id,
+		"scores": scores,
 	}
 
 ## A process-stable id for one instance. `_ids` keeps the mapping, and
@@ -257,7 +281,7 @@ func _player_row(main: Main, member: PartyMember, is_host: bool) -> Array:
 	var max_health := body.max_health if body != null else 0.0
 	var shield := body.shield if body != null else 0.0
 	var ability_line := main._ability_line() if is_host else ""
-	return CoopProtocol.player_row(
+	var row := CoopProtocol.player_row(
 			member.id,
 			member.class_id,
 			at,
@@ -270,6 +294,8 @@ func _player_row(main: Main, member: PartyMember, is_host: bool) -> Array:
 			member.deaths,
 			member.revive_progress,
 			ability_line)
+	row.append(IconSet.debuff_mask(body.statuses) if body != null else 0)
+	return row
 
 func _fraction(value: float, maximum: float) -> float:
 	if maximum <= 0.0:

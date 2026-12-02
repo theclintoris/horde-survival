@@ -51,8 +51,8 @@ func test_sanctuary_reduces_damage_only_while_inside() -> void:
 	main.player.shield = 0.0
 	main.player.health = 100.0
 	main._damage_taken(20.0)
-	assert_almost_eq(main.player.health, 83.0, 0.05, "20 x 0.85 lands inside")
+	assert_almost_eq(main.player.health, 100.0 - 17.0 * 100.0 / 101.0, 0.01, "aura and armour inside")
 	main.player.position = main.player.position + Vector3(20.0, 0.0, 0.0)
 	main._damage_taken(20.0)
-	assert_almost_eq(main.player.health, 63.0, 0.05, "full damage outside")
+	assert_almost_eq(main.player.health, 100.0 - 37.0 * 100.0 / 101.0, 0.01, "armour still applies outside")
 	main.free()

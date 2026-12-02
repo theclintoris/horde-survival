@@ -37,3 +37,7 @@ cast_shadow = 0
 
 [node name="World" type="Node3D" parent="."]
 script = ExtResource("3")
+
+[node name="PreviewCamera" type="Camera3D" parent="."]
+current = true
+fov = 43.0

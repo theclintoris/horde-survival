@@ -1,6 +1,6 @@
 extends SceneTree
 
-## The boot check: the game opens on the title, the title offers four ways in,
+## The boot check: the game opens on the title and its Play menu works,
 ## and the arena still comes up with a hero screen and a run.
 ##
 ## Run with:
@@ -28,14 +28,19 @@ func _titled() -> bool:
 		printerr("BOOT FAILED default scene has no TitleScreen script")
 		return false
 	var menu := title.get_node_or_null("Menu/Items")
-	var solo := menu.get_node_or_null("Solo") if menu != null else null
-	var coop := menu.get_node_or_null("Coop") if menu != null else null
+	var play := menu.get_node_or_null("Play") as Button
+	play.pressed.emit()
+	var solo := title.get_node_or_null("PlayMenu/Items/Solo")
+	var coop := title.get_node_or_null("PlayMenu/Items/Coop")
+	var meta := title.get_node_or_null("PlayMenu/Items/MetaUpgrades") as Button
+	meta.pressed.emit()
+	var shop := title.get_node_or_null("Shop") as Control
 	var options := menu.get_node_or_null("Options") if menu != null else null
 	var quit_button := menu.get_node_or_null("Quit") if menu != null else null
-	var ok := solo != null and coop != null and options != null and quit_button != null
-	print("BOOT %s title=%s solo=%s coop=%s options=%s quit=%s" % [
+	var ok := solo != null and coop != null and options != null and quit_button != null and shop != null and shop.visible
+	print("BOOT %s title=%s solo=%s coop=%s options=%s quit=%s shop=%s" % [
 		"OK" if ok else "FAILED", scene_path,
-		solo != null, coop != null, options != null, quit_button != null,
+		solo != null, coop != null, options != null, quit_button != null, shop != null,
 	])
 	return ok
 

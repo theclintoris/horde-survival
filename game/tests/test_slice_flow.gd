@@ -64,7 +64,7 @@ func test_kill_grants_xp() -> void:
 	main.player.take_damage(main.player.health)
 	assert_eq(main.screen, null, "defeat dismisses an open draft")
 	draft.tick(30.0)
-	assert_eq(main.hud.result_title.text, "Wizard defeated", "zero health ends the solo run")
+	assert_eq(main.hud.result_title.text, "Run ended", "zero health ends the solo run")
 	assert_true(main.get_tree().paused, "defeat stops the arena")
 	main.get_tree().paused = false
 	main.free()

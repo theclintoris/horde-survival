@@ -31,11 +31,15 @@ func test_finishing_banks_the_gold_it_earned() -> void:
 		f.close()
 	main.start_run("wizard")
 	main._kills = 10
+	main.clock.time = 120.0
 	main._minibosses = 1
 	main._boss_spawned = true
 	var banked := main.bank_gold()
-	assert_eq(banked, 410, "10 kills x bounty 1 + 250 + 150")
-	assert_eq(main.meta.gold, 410, "and it is recorded on the profile")
+	assert_eq(banked, 430, "20 survival + 10 kills + 250 + 150")
+	assert_eq(main.bank_gold(), 430, "the same reward is returned on retry")
+	var reloaded := MetaProgress.new()
+	assert_true(reloaded.load_from(main.profile_path), "the reward is saved")
+	assert_eq(reloaded.gold, 430, "the reward is banked once")
 	main.free()
 
 func test_the_mace_swing_hits_without_a_projectile() -> void:
@@ -48,6 +52,7 @@ func test_the_mace_swing_hits_without_a_projectile() -> void:
 	var before := foe.health
 	main.resolve_cast(Vector3.ZERO, Vector3(0.0, 0.0, -1.5), 12.0)
 	assert_almost_eq(foe.health, before - 12.0, 0.001, "the mace lands")
+	assert_almost_eq(main.run_score.row_for(1)["abilities"]["mace"], 12.0, 0.001, "the mace credits its caster and weapon")
 	var projectiles := 0
 	for child in main.get_children():
 		if child is Projectile:

@@ -2,6 +2,8 @@ extends Node
 class_name Spawner
 
 signal enemy_died(position: Vector3, xp_value: float)
+signal status_damage(position: Vector3, amount: float, status: String)
+signal projectile_launched(origin: Vector3, aim: Vector3, style: String)
 
 const ALIVE_AT_MINUTE_ONE := 10
 const RAMP_HOLD_MINUTES := 2.0
@@ -26,6 +28,7 @@ const ELEMENTS: Array[String] = ["Fire", "Water", "Lightning", "Poison", "Acid",
 const NO_CAP := -1
 const DEFAULT_CAP := 240
 var alive_cap := DEFAULT_CAP
+var map_id := ArenaCatalog.Map.MEADOW
 var enemy_scene: PackedScene
 var arena_center := Vector3.ZERO
 var player_relative_radius := 0.0
@@ -37,6 +40,7 @@ var _interval_left := 0.0
 var _fill_credit := 0.0
 var _spawned := 0
 var _element_index := 0
+var _roster_rng := RandomNumberGenerator.new()
 
 ## What the minute has unlocked: ten bodies at minute one, then a doubling every
 ## RAMP_HOLD_MINUTES until the field's hard ceiling. Pure, so the table can be
@@ -82,6 +86,11 @@ func _elite_chance() -> float:
 
 func _next_element() -> String:
 	var element: String = ELEMENTS[_element_index % ELEMENTS.size()]
+	# Two of every three elite rolls favour the map, with the full element
+	# roster still available. An override retains the deterministic test seam.
+	if elite_chance_override < 0.0 and _element_index % 3 != 2:
+		var bias: Array = ArenaCatalog.BIAS[map_id]
+		element = bias[(_element_index - _element_index / 3) % bias.size()]
 	_element_index += 1
 	return element
 
@@ -124,6 +133,7 @@ func tick(delta: float, kill_rate: float, paused: bool, hp_multiplier: float, ta
 	var elite_chance := _elite_chance()
 	for i in count:
 		var enemy := enemy_scene.instantiate() as Enemy
+		enemy.map_id = map_id
 		if player_relative_radius > 0.0:
 			enemy.configure(_next_archetype())
 			# The ordinal becomes the bearing around whichever player it picks, so a
@@ -149,6 +159,8 @@ func tick(delta: float, kill_rate: float, paused: bool, hp_multiplier: float, ta
 		if enemy.target == null:
 			enemy.target = roster[0]
 		enemy.died.connect(_on_enemy_died.bind(enemy))
+		enemy.status_damage.connect(status_damage.emit)
+		enemy.projectile_launched.connect(projectile_launched.emit)
 		add_child(enemy)
 		_spawned += 1
 	return count
@@ -210,13 +222,34 @@ func _position_of(node: Node3D) -> Vector3:
 	return node.global_position if node.is_inside_tree() else node.position
 
 func _next_archetype() -> int:
-	# Start with a few readable melee threats before mixing in the faster hound
-	# and the broad, slow guard.
+	# The first few bodies are familiar. A separate stream controls the later
+	# mix without disturbing spawn bearings or elite rolls.
+	if _spawned >= 7 and minute >= 1.3:
+		return ArenaCatalog.archetype(map_id, minute, _roster_rng.randf())
 	if _spawned >= 14 and _spawned % 8 == 6:
 		return Enemy.Archetype.BRIAR_GUARD
 	if _spawned >= 4 and _spawned % 4 == 1:
 		return Enemy.Archetype.BRAMBLE_HOUND
 	return Enemy.Archetype.BONE_RAIDER
+
+func summon_boss_wave(center: Vector3, roster: Array[Node3D]) -> void:
+	if enemy_scene == null:
+		return
+	var existing := 0
+	for enemy in get_children():
+		if enemy.has_meta(&"royal_guard"):
+			existing += 1
+	for i in mini(4, maxi(0, 8 - existing)):
+		var guard := enemy_scene.instantiate() as Enemy
+		guard.configure(Enemy.Archetype.BONE_RAIDER)
+		guard.set_meta(&"royal_guard", true)
+		guard.map_id = map_id
+		guard.max_health = 44.0
+		guard.health = guard.max_health
+		var angle := float(i) * TAU / 4.0 + float(existing) * 0.37
+		guard.position = center + Vector3(cos(angle), 0, sin(angle)) * 4.30
+		guard.set_targets(roster)
+		add_child(guard)
 
 func _on_enemy_died(position: Vector3, who: Enemy) -> void:
 	# The gem states the kill's worth: a plain body, an elite, a miniboss.

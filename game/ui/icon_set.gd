@@ -1,20 +1,32 @@
 extends RefCounted
 class_name IconSet
 
-## Art for every level-up card.
+## Art for spells, level-up cards, and actor debuffs.
 ##
 ## The icons are 256x256 transparent PNGs under res://ui/icons, drawn by
-## tools/icon_forge/forge.py. This file is the only place that knows their
+## tools/icon_forge/redraw.py. This file is the only place that knows their
 ## paths, so renaming a file is a one-line edit here.
 
 const ABILITY_DIR := "res://ui/icons/abilities/"
 const UPGRADE_DIR := "res://ui/icons/upgrades/"
+const DEBUFFS := ["burn", "poison", "chilled", "corroded", "soaked"]
+const DEBUFF_BADGES := &"debuff_badges"
+const DEBUFF_DIR := "res://ui/icons/debuffs/"
+
+static func debuff_mask(statuses: Array) -> int:
+	var mask := 0
+	for i in DEBUFFS.size():
+		if statuses.has(DEBUFFS[i]):
+			mask |= 1 << i
+	return mask
+
+static func debuff_icon(status: String) -> Texture2D:
+	return _texture(DEBUFF_DIR, status)
 
 static var _cache: Dictionary = {}
 
 
-## The spell or weapon art. `mace` is the only weapon shipped today; every
-## class row's id is a legal argument.
+## The spell or weapon art for any class kit row.
 static func ability_icon(ability_id: String) -> Texture2D:
 	return _texture(ABILITY_DIR, ability_id)
 
@@ -22,6 +34,29 @@ static func ability_icon(ability_id: String) -> Texture2D:
 ## A stat card's art: "Cast Speed" -> upgrades/cast_speed.png.
 static func stat_icon(stat: String) -> Texture2D:
 	return _texture(UPGRADE_DIR, slug(stat))
+
+
+const META_STAT_ART := {
+	"Ability Size": "arcane_blast",
+	"Luck": "cutpurse",
+	"Reroll": "time_warp",
+	"Banish": "doom",
+	"Lock": "hold_the_line",
+	"Exp Gain": "mana_lance",
+	"Bounty": "deaths_ledger",
+	"Regen": "hymn_of_renewal",
+	"Armour": "iron_guard",
+	"Dodge": "backstep",
+	"Pickup Range": "gravity_well",
+	"Revive Speed": "reanimate",
+	"Revive Charges": "rally",
+	"Revive AoE": "absolution",
+}
+
+static func meta_stat_icon(stat: String) -> Texture2D:
+	if META_STAT_ART.has(stat):
+		return ability_icon(META_STAT_ART[stat])
+	return stat_icon(stat)
 
 
 ## One art per aspect, shared by every spell that offers it.

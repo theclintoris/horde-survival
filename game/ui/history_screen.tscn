@@ -1,0 +1,115 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://ui/history_screen.gd" id="1"]
+
+[sub_resource type="StyleBoxFlat" id="Frame"]
+bg_color = Color(0.044, 0.075, 0.095, 1)
+content_margin_left = 30.0
+border_width_left = 1
+content_margin_top = 30.0
+border_width_top = 1
+content_margin_right = 30.0
+border_width_right = 1
+content_margin_bottom = 30.0
+border_width_bottom = 1
+border_color = Color(0.28, 0.43, 0.47, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_left = 8
+corner_radius_bottom_right = 8
+
+[sub_resource type="StyleBoxFlat" id="Tile"]
+bg_color = Color(0.072, 0.12, 0.14, 1)
+content_margin_left = 14.0
+content_margin_top = 14.0
+content_margin_right = 14.0
+content_margin_bottom = 14.0
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_left = 8
+corner_radius_bottom_right = 8
+
+[node name="History" type="Control"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1")
+tile_style = SubResource("Tile")
+
+[node name="Backdrop" type="ColorRect" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+color = Color(0.025, 0.045, 0.06, 1)
+
+[node name="Panel" type="PanelContainer" parent="."]
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -615.0
+offset_top = -414.0
+offset_right = 615.0
+offset_bottom = 414.0
+theme_override_styles/panel = SubResource("Frame")
+
+[node name="Content" type="VBoxContainer" parent="Panel"]
+layout_mode = 2
+theme_override_constants/separation = 18
+
+[node name="Title" type="Label" parent="Panel/Content"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 40
+text = "History"
+
+[node name="Body" type="HBoxContainer" parent="Panel/Content"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 24
+
+[node name="Roster" type="ScrollContainer" parent="Panel/Content/Body"]
+custom_minimum_size = Vector2(237, 0)
+layout_mode = 2
+horizontal_scroll_mode = 0
+vertical_scroll_mode = 4
+follow_focus = true
+
+[node name="Tabs" type="VBoxContainer" parent="Panel/Content/Body/Roster"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 7
+
+[node name="Stats" type="VBoxContainer" parent="Panel/Content/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="Heading" type="Label" parent="Panel/Content/Body/Stats"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 27
+
+[node name="Empty" type="Label" parent="Panel/Content/Body/Stats"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.68, 0.80, 0.83, 1)
+theme_override_font_sizes/font_size = 19
+text = "No finished runs recorded."
+
+[node name="Metrics" type="GridContainer" parent="Panel/Content/Body/Stats"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 10
+columns = 3
+
+[node name="Back" type="Button" parent="Panel/Content"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(160, 46)
+layout_mode = 2
+size_flags_horizontal = 0
+theme_override_font_sizes/font_size = 22
+text = "Back"

@@ -21,6 +21,7 @@ var local_id := 0
 var main: Main = null
 ## Enemy bodies by the host's enemy wire id.
 var actors: Dictionary = {}
+var gems: Array = []
 var last_state: Dictionary = {}
 ## Interpolation state per replicated body. Enemies are keyed `e<wire id>` and
 ## remote players `p<player id>` because the host numbers those two id spaces
@@ -125,14 +126,23 @@ func on_bytes(bytes: PackedByteArray) -> void:
 	apply(state)
 
 func apply(state: Dictionary) -> void:
-	last_state = state
 	if main == null:
+		last_state = state
 		return
+	var arena: Variant = state.get("arena", ArenaCatalog.Map.MEADOW)
+	if arena is int and ArenaCatalog.valid(arena):
+		if not main.allow_guest_arena(arena):
+			return
+		if arena != main.map_id:
+			main.set_arena(arena)
+	last_state = state
 	# Every container is wire data: a malformed one must cost its own section,
 	# never the rest of the state or the frame.
 	var player_rows: Variant = state.get("players", [])
 	if player_rows is Array:
 		_apply_players(player_rows)
+	var boss_row: Variant = state.get("boss", {})
+	boss = boss_row if boss_row is Dictionary else {}
 	var enemy_rows: Variant = state.get("enemies", [])
 	if enemy_rows is Array:
 		_apply_enemies(enemy_rows)
@@ -141,12 +151,48 @@ func apply(state: Dictionary) -> void:
 		_apply_gems(gem_rows)
 	var rune_rows: Variant = state.get("runes", [])
 	runes = rune_rows if rune_rows is Array else []
-	var boss_row: Variant = state.get("boss", {})
-	boss = boss_row if boss_row is Dictionary else {}
+	var event_rows: Variant = state.get("events", [])
+	if event_rows is Array:
+		_show_combat_events(event_rows)
 	var paused_row: Variant = state.get("paused", false)
 	if paused_row is bool:
 		paused = paused_row
 	_expire_missing()
+
+func _show_combat_events(rows: Array) -> void:
+	for index in mini(rows.size(), DamageNumbers.DOT_LIMIT + Boulder.MAX_SHOT_EVENTS):
+		var row: Variant = rows[index]
+		if not row is Array or row.is_empty():
+			continue
+		if row[0] == "enemy_shot":
+			_show_enemy_shot(row)
+			continue
+		if row.size() != 5 or row[0] != "dot":
+			continue
+		if not (_is_number(row[1]) and _is_number(row[2]) and _is_number(row[3])):
+			continue
+		var at := Vector3(float(row[1]), 0.0, float(row[2]))
+		if at.is_finite() and row[4] is String:
+			main._show_status_damage(_near_local(at), float(row[3]), row[4])
+
+func _show_enemy_shot(row: Array) -> void:
+	if row.size() != 4 or not row[1] is Vector3 or not row[2] is Vector3 or not row[3] is String:
+		return
+	var from: Vector3 = row[1]
+	var to: Vector3 = row[2]
+	var style: String = row[3]
+	if not from.is_finite() or not to.is_finite() or from.distance_squared_to(to) > 400.0:
+		return
+	if style != "rock" and not Boulder.SPECIAL.has(style):
+		return
+	var shot := Boulder.new()
+	shot.style = style
+	shot.cosmetic = true
+	shot.arena_span = main.arena_span
+	main.add_child(shot)
+	var origin := _near_local(from)
+	if not shot.launch(origin, origin + to - from, 0.0):
+		shot.free()
 
 ## The local body is corrected against the host; every other body takes the row
 ## as an interpolation target. A body created by this state is placed at once so
@@ -195,7 +241,7 @@ func _apply_players(rows: Array) -> void:
 			continue
 		if body.get_parent() == null:
 			main.add_child(body)
-		var at := Vector3(float(row[2]), 0.0, float(row[3]))
+		var at := _near_local(Vector3(float(row[2]), 0.0, float(row[3])))
 		if id == _my_id():
 			_set_place(body, correction_for(id, _place(body), at))
 		else:
@@ -210,6 +256,8 @@ func _apply_players(rows: Array) -> void:
 		member.deaths = int(row[10])
 		member.revive_progress = float(row[11])
 		body.visible = member.state == PartyMember.State.ALIVE
+		if body.rig != null:
+			body.rig.set_debuff_mask(row[13] if row.size() > 13 and row[13] is int else 0)
 
 ## Removes a replicated slot before its rebuilt replacement is added. The body is
 ## freed here, not left to the party: a rebuilt member must never keep two bodies.
@@ -249,7 +297,7 @@ func _apply_enemies(rows: Array) -> void:
 		seen[id] = true
 		_missing_at.erase(id)
 		_missing_for.erase(id)
-		var at := Vector3(float(row[2]), 0.0, float(row[3]))
+		var at := _near_local(Vector3(float(row[2]), 0.0, float(row[3])))
 		var body: Node3D = _live_body(actors.get(id))
 		if body == null:
 			actors.erase(id)
@@ -263,6 +311,19 @@ func _apply_enemies(rows: Array) -> void:
 		var enemy := body as Enemy
 		if enemy != null:
 			enemy.health = enemy.max_health * clampf(float(row[4]), 0.0, 1.0)
+			enemy.remote_attack = -1.0
+			enemy.remote_warning = PackedFloat32Array()
+			if enemy is HollowKing:
+				var attack: Variant = boss.get("attack", "")
+				enemy.remote_attack_id = attack if attack is String and HollowKing.ATTACKS.has(attack) else ""
+			if row.size() > 9 and row[8] is int and row[9] is int:
+				enemy.remote_attack = clampf(float(row[8]) / 100.0, 0.0, 1.0)
+				var angle := float(clampi(row[9], -128, 128)) * TAU / 256.0
+				enemy.remote_heading = Vector3(sin(angle), 0.0, cos(angle))
+				if row.size() > 10:
+					enemy.remote_warning = EnemyFootprint.from_wire(row[10])
+			if enemy.rig != null:
+				enemy.rig.set_debuff_mask(row[7] if row.size() > 7 and row[7] is int else 0)
 	for id in actors.keys():
 		if seen.has(int(id)):
 			continue
@@ -275,12 +336,20 @@ func _apply_enemies(rows: Array) -> void:
 			_missing_at[int(id)] = Time.get_ticks_msec()
 			_missing_for[int(id)] = 0.0
 
+func king_body() -> HollowKing:
+	if boss.get("encounter", "") != HollowKing.ENCOUNTER:
+		return null
+	return _live_body(actors.get(boss.get("id"))) as HollowKing
+
 func _make_actor(id: int, row: Array) -> Enemy:
-	var body := Main.ENEMY_SCENE.instantiate() as Enemy
+	var king: bool = boss.get("encounter", "") == HollowKing.ENCOUNTER and boss.get("id") == id
+	var scene := Main.HOLLOW_KING_SCENE if king else Main.ENEMY_SCENE
+	var body := scene.instantiate() as Enemy
 	if body == null:
 		return null
 	body.name = "Enemy%d" % id
 	body.configure(int(row[1]))
+	body.map_id = main.map_id
 	body.set_physics_process(false)
 	body.collision_layer = 0
 	body.collision_mask = 0
@@ -304,14 +373,14 @@ func _actor_root_node() -> Node3D:
 func _apply_gems(rows: Array) -> void:
 	if main.gem_view == null:
 		return
-	var gems: Array = []
+	gems.clear()
 	for row in rows:
 		if not row is Array or row.size() < 3:
 			continue
 		if not _is_number(row[0]) or not _is_number(row[1]) or not _is_number(row[2]):
 			continue
 		gems.append({
-			"position": Vector3(float(row[0]), 0.0, float(row[1])),
+			"position": _near_local(Vector3(float(row[0]), 0.0, float(row[1]))),
 			"value": float(row[2]),
 		})
 	main.gem_view.sync(gems)
@@ -354,6 +423,8 @@ func interpolate(delta: float) -> void:
 					heading = flat.normalized()
 			if body is Wizard:
 				(body as Wizard).tick_remote(delta, speed, heading)
+			elif body is Enemy:
+				(body as Enemy).tick_remote_pose(delta, speed, heading)
 	# The frame clock is what expires a hidden enemy, so a body disappears even
 	# when no new state arrives to run the check.
 	_expire_missing()
@@ -469,7 +540,8 @@ func on_cast(main_node: Main, message: Dictionary) -> void:
 	var origin: Vector3 = row["origin"]
 	var aim: Vector3 = row["aim"]
 	var target: Vector3 = row["target"]
-	if not main_node._replay_cast(member, str(row["ability"]), origin, aim, target,
+	var local_origin := _near_local(origin)
+	if not main_node._replay_cast(member, str(row["ability"]), local_origin, aim, target + local_origin - origin,
 			float(row["radius"]), float(row["reach"]), float(row["duration"]),
 			float(row["delay"]), str(row["element"])):
 		# A row this machine could not draw has not spent its seq: when the body
@@ -508,6 +580,21 @@ func _is_number(value: Variant) -> bool:
 	# NaN and infinity survive var_to_bytes; a non-finite position or health must
 	# not reach a body.
 	return CoopProtocol.is_number(value)
+
+func _near_local(at: Vector3) -> Vector3:
+	if main == null or main.player == null:
+		return at
+	return Torus.near(at, main.player.position, main.arena_span)
+
+func rebase(shift: Vector3) -> void:
+	for node in actors.values():
+		if is_instance_valid(node):
+			(node as Enemy).rebase(shift)
+	for pose: Dictionary in posers.values():
+		pose["from"] += shift
+		pose["to"] += shift
+	for gem: Dictionary in gems:
+		gem["position"] += shift
 
 func _remember_pose(key: String, body: Node3D, at: Vector3) -> void:
 	posers[key] = {"from": _place(body), "to": at, "at": 0.0}

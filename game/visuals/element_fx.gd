@@ -132,6 +132,15 @@ func tick(delta: float) -> void:
 		_arcs[i].scale.y = width
 		_arc_mats[i].albedo_color.a = sqrt(share)
 
+func rebase(shift: Vector3) -> void:
+	for i in _bursts.size():
+		if _burst_life[i] > 0.0:
+			_burst_at[i] += shift
+			_bursts[i].position += shift
+	for i in _arcs.size():
+		if _arc_life[i] > 0.0:
+			_arcs[i].position += shift
+
 func active_bursts() -> int:
 	var total := 0
 	for node in _bursts:

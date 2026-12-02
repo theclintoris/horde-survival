@@ -17,7 +17,9 @@
 	},
 	"boss": {
 		"name": "The Hollow King",
+		"encounter": "hollow_king",
 		"hp_multiplier": 14.0,
+		"encounter_hp_multiplier": 70.0,
 		"element": "Death",
 		"unique": ["death_grasp", "hollow_crown", "soul_harvest"],
 		"shared": ["summon_wave", "ground_slam"],

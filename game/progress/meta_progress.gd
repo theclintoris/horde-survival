@@ -17,6 +17,10 @@ class_name MetaProgress
 
 const MAX_LEVEL := 10
 
+# Temporary unlock rules until class-specific requirements are designed.
+const STARTER_HEROES := ["wizard", "cleric", "knight", "ranger"]
+const HERO_UNLOCK_COST := 500
+
 const OFFENCE_BASE := 130
 const DEFENCE_BASE := 90
 const UTILITY_BASE := 60
@@ -68,12 +72,16 @@ const BONUS := {
 	"Pickup Range": 6.0,
 }
 
+const GOLD_PER_MINUTE := 10.0
 const MINIBOSS_BONUS := 250
 const BOSS_SPAWN_BONUS := 150
 const BOSS_KILL_BONUS := 400
 
 var gold := 0
 var levels: Dictionary = {}
+var history := AccountHistory.new()
+var _unlocked_heroes: Dictionary = {}
+var _last_arena_cleared := -1
 
 ## The tier base for `stat`, or 0 when the stat has no tier.
 func _base_cost(stat: String) -> int:
@@ -109,11 +117,33 @@ func buy(stat: String) -> bool:
 	levels[stat] = current + 1
 	return true
 
+func hero_unlocked(class_id: String) -> bool:
+	return class_id in STARTER_HEROES or bool(_unlocked_heroes.get(class_id, false))
+
+func buy_hero(class_id: String) -> bool:
+	if gold < HERO_UNLOCK_COST or hero_unlocked(class_id) or not ClassRegistry.has_class(class_id):
+		return false
+	gold -= HERO_UNLOCK_COST
+	_unlocked_heroes[class_id] = true
+	return true
+
+func arena_unlocked(id: int) -> bool:
+	return ArenaCatalog.valid(id) and id <= _last_arena_cleared + 1
+
+## A victory can advance the route only at its current frontier.
+func clear_arena(id: int) -> bool:
+	if not arena_unlocked(id) or id != _last_arena_cleared + 1:
+		return false
+	_last_arena_cleared = id
+	return true
+
 ## The gold a finished run pays out. The boss-spawn and boss-kill bonuses are
 ## independent flags, so a loss after the boss appears pays the spawn bonus but
 ## never the kill bonus.
-func run_payout(kills: int, bounty: float, minibosses: int, boss_spawned: bool, boss_killed: bool) -> int:
-	var payout := roundi(kills * bounty) + minibosses * MINIBOSS_BONUS
+func run_payout(kills: int, bounty: float, minibosses: int, boss_spawned: bool, boss_killed: bool,
+		survival_seconds := 0.0) -> int:
+	var survival_gold := clampf(survival_seconds, 0.0, RunClock.RUN_LENGTH) * GOLD_PER_MINUTE / 60.0
+	var payout := floori(survival_gold + kills * bounty + RunClock.EVENT_EPSILON) + minibosses * MINIBOSS_BONUS
 	if boss_spawned:
 		payout += BOSS_SPAWN_BONUS
 	if boss_killed:
@@ -121,16 +151,29 @@ func run_payout(kills: int, bounty: float, minibosses: int, boss_spawned: bool, 
 	return payout
 
 func save_to(path: String) -> bool:
-	var file := FileAccess.open(path, FileAccess.WRITE)
+	# Replace the profile only once the Gold and its matching history are written.
+	var draft_path := "%s.%d.tmp" % [path, OS.get_process_id()]
+	var file := FileAccess.open(draft_path, FileAccess.WRITE)
 	if file == null:
 		return false
-	file.store_string(JSON.stringify({"gold": gold, "levels": levels}))
+	var stored := file.store_string(JSON.stringify({
+		"gold": gold, "levels": levels, "history": history.to_dict(), "unlocked_heroes": _unlocked_heroes,
+		"last_arena_cleared": _last_arena_cleared,
+	}))
 	file.close()
-	return true
+	var target := ProjectSettings.globalize_path(path)
+	var draft := ProjectSettings.globalize_path(draft_path)
+	if stored and DirAccess.rename_absolute(draft, target) == OK:
+		return true
+	DirAccess.remove_absolute(draft)
+	return false
 
 func load_from(path: String) -> bool:
 	gold = 0
 	levels = {}
+	history.load_data(null)
+	_unlocked_heroes.clear()
+	_last_arena_cleared = -1
 	if not FileAccess.file_exists(path):
 		return false
 	var file := FileAccess.open(path, FileAccess.READ)
@@ -154,4 +197,13 @@ func load_from(path: String) -> bool:
 	for stat in parsed_levels:
 		if stat is String and (parsed_levels[stat] is int or parsed_levels[stat] is float):
 			levels[stat] = int(parsed_levels[stat])
+	history.load_data(parsed.get("history"))
+	var last_clear: Variant = parsed.get("last_arena_cleared")
+	if CoopProtocol.is_number(last_clear) and float(last_clear) == int(last_clear) and ArenaCatalog.valid(int(last_clear)):
+		_last_arena_cleared = int(last_clear)
+	var heroes: Variant = parsed.get("unlocked_heroes")
+	if heroes is Dictionary:
+		for id in heroes:
+			if id is String and heroes[id] == true:
+				_unlocked_heroes[id] = true
 	return true

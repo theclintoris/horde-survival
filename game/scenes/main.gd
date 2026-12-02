@@ -30,6 +30,7 @@ const TITLE_SCENE := "res://scenes/title.tscn"
 const ENEMY_SCENE := preload("res://combat/enemy.tscn")
 const WIZARD_SCENE := preload("res://player/wizard.tscn")
 const RIG_SCENE := preload("res://player/camera_rig.tscn")
+const HOLLOW_KING_SCENE := preload("res://combat/hollow_king.tscn")
 const BOSS_DEFS_PATH := "res://run/boss_defs.json"
 ## The blessing ids that light a halo on the body, and the colour each reads as.
 ## The halo is a body cue, not a shield: Zeal burns gold, Swiftness runs teal.
@@ -95,7 +96,7 @@ var rng := RandomNumberGenerator.new()
 var rig: CameraRig
 var hud: Hud
 ## The floating combat text for this machine's own hits and hurts. A guest runs
-## one too: it draws what the guest deals and takes, never the host's blows.
+## one too, for its hits and hurts as well as shared damage over time.
 var numbers: DamageNumbers
 var fx: ElementFx
 ## Every cast's own effect. One node for the whole run: a cast hands it a recipe
@@ -114,6 +115,8 @@ var _card_view: CardScreen
 ## the tree is paused.
 var _pause_ticker: Node = null
 var _kills := 0
+var run_score := RunScore.new()
+var _banked_gold := -1
 var _debug_element_index := -1
 var _class_damage := 100.0
 var _class_base_health := Wizard.BASE_HEALTH
@@ -161,6 +164,7 @@ var events: Array = []
 ## Wire events produced since the last snapshot. `events` above is the run's
 ## timeline definition and is never consumed; this queue is drained by the host.
 var net_events: Array = []
+var _net_shots: Array = []
 var scrolls: Array = []
 var meta: MetaProgress = null
 var kit_row := {}
@@ -187,21 +191,53 @@ var scroll_pickups: Array = []
 const SCROLL_DROP_MIN := 28.0
 const SCROLL_DROP_MAX := 40.0
 var field: MeshInstance3D = null
+var map_id := ArenaCatalog.Map.MEADOW
+var map_time := 0.0
+var arena_span := Torus.SPAN
+var _floor_material: ShaderMaterial
+var _vent_hits: Dictionary = {}
 
 func _ready() -> void:
 	world = get_node_or_null("World") as WorldStream
 	field = get_node_or_null("Field") as MeshInstance3D
+	set_arena(map_id)
 	_show_hero_select()
 
 func _show_hero_select() -> void:
 	_hero_select = HERO_SELECT_SCENE.instantiate() as HeroSelect
 	add_child(_hero_select)
-	_hero_select.bind(ClassRegistry.load_all("res://classes/classes.json"))
+	var profile := MetaProgress.new()
+	profile.load_from(profile_path)
+	_hero_select.bind(ClassRegistry.load_all(ClassRegistry.ROSTER_PATH), profile)
+	_hero_select.select_arena(map_id)
+	_hero_select.arena_selected.connect(_preview_arena)
 	_hero_select.hero_chosen.connect(_on_hero_chosen)
 	_hero_select.host_requested.connect(_on_host_requested)
 	_hero_select.join_requested.connect(_on_join_requested)
 	_hero_select.back_requested.connect(_on_hero_back)
+	_hero_select.unlock_requested.connect(_unlock_hero)
 	_hero_select.set_mode(Settings.mode)
+	_preview_arena(map_id)
+
+func _preview_arena(id: int) -> void:
+	set_arena(id)
+	var preview := get_node_or_null("PreviewCamera") as Camera3D
+	if preview == null:
+		return
+	var target: Vector3 = ArenaCatalog.PREVIEW_LOOK_AT[map_id]
+	world.update(target)
+	field.position = target
+	preview.look_at_from_position(target + Vector3(12.0, 15.0, 19.0), target, Vector3.UP)
+
+func _unlock_hero(hero_id: String) -> void:
+	if not is_instance_valid(_hero_select):
+		return
+	var profile := MetaProgress.new()
+	profile.load_from(profile_path)
+	if profile.buy_hero(hero_id) and not profile.save_to(profile_path):
+		_hero_select.show_unlock_error()
+		return
+	_hero_select.set_profile(profile)
 
 ## Opens the between-runs shop over the hero screen. Purchases write the profile
 ## immediately, so a crash after a purchase cannot lose the gold.
@@ -293,6 +329,8 @@ func _on_coop_ready(_host_class: String, _guest_class: String) -> void:
 	# class chosen before the host's run starts is not lost.
 	if coop.transport != null and not coop.transport.received.is_connected(_on_coop_message):
 		coop.transport.received.connect(_on_coop_message)
+	if remote:
+		set_arena(ArenaCatalog.Map.MEADOW)
 	start_run(coop.local_class)
 	# A guest knows its own id (2) before it knows the host's body. The host slot
 	# is seeded here so the party is exactly [1, 2] from the first frame; the
@@ -411,6 +449,25 @@ func _ensure_leave_confirm() -> LeaveConfirm:
 	leave_confirm = panel
 	return panel
 
+func allow_guest_arena(id: int) -> bool:
+	if coop == null or meta == null or meta.arena_unlocked(id):
+		return true
+	if not _finished:
+		_finished = true
+		_reject_locked_arena.call_deferred(id)
+	return false
+
+func _reject_locked_arena(id: int) -> void:
+	TitleScreen.arrival_notice = ArenaCatalog.unlock_hint(id)
+	if is_inside_tree():
+		get_tree().paused = false
+	_leave_to_title()
+
+func _record_arena_victory(id: int, won: bool) -> String:
+	if won and meta.clear_arena(id) and ArenaCatalog.valid(id + 1):
+		return ArenaCatalog.NAMES[id + 1]
+	return ""
+
 ## Applies the host's payout to this profile and shows the same result screen.
 ## The host owns whether the run survived, so the guest stops its own clock and
 ## any open card pause here instead of deciding a result locally. Every field is
@@ -438,10 +495,30 @@ func _on_summary(msg: Dictionary) -> void:
 			0, MAX_SUMMARY_GOLD)
 	var kills := clampi(int(clampf(float(kills_row), 0.0, float(MAX_SUMMARY_KILLS))),
 			0, MAX_SUMMARY_KILLS)
+	var elapsed: Variant = msg.get("clock", msg.get("tick"))
+	if CoopProtocol.is_number(elapsed):
+		clock.time = clampf(float(elapsed), 0.0, RunClock.RUN_LENGTH)
+	var scores: Variant = msg.get("scores")
+	var id := _score_owner()
+	var personal := RunScore.validated(scores.get(id) if scores is Dictionary else null)
+	var combat_time: Variant = msg.get("elapsed")
+	var seconds := clock.time
+	if CoopProtocol.is_number(combat_time):
+		seconds = maxf(seconds, clampf(float(combat_time), 0.0, 86400.0))
+	var level_row: Variant = msg.get("level")
+	var final_level := xp.level if xp != null else 1
+	if CoopProtocol.is_number(level_row):
+		final_level = int(clampf(float(level_row), 1.0, 10000.0))
 	if meta == null:
 		meta = MetaProgress.new()
 		meta.load_from(profile_path)
+	var result_arena: Variant = msg.get("arena", map_id)
+	var arena_id := int(result_arena) if result_arena is int and ArenaCatalog.valid(result_arena) else map_id
+	if not allow_guest_arena(arena_id):
+		return
+	var unlocked_arena := _record_arena_victory(arena_id, bool(survived_row))
 	meta.gold += gold
+	meta.history.record(class_id, bool(survived_row), seconds, final_level, gold, personal)
 	meta.save_to(profile_path)
 	if remote:
 		_close_guest_offers()
@@ -458,12 +535,70 @@ func _on_summary(msg: Dictionary) -> void:
 			process_mode = Node.PROCESS_MODE_INHERIT
 	# A free-standing Main has a HUD that never ran `_ready`; its labels are null.
 	if is_instance_valid(hud) and hud.is_inside_tree():
-		hud.show_result(bool(survived_row), kills)
+		hud.show_result(bool(survived_row), kills, personal, gold, seconds, unlocked_arena)
+
+func set_arena(id: int) -> void:
+	if not ArenaCatalog.valid(id):
+		return
+	map_id = id as ArenaCatalog.Map
+	arena_span = ArenaCatalog.span_for(id)
+	if is_instance_valid(spell_zones):
+		spell_zones.arena_span = arena_span
+	if world != null:
+		world.configure(map_id)
+	if field != null:
+		if _floor_material == null:
+			_floor_material = field.mesh.surface_get_material(0).duplicate() as ShaderMaterial
+			field.material_override = _floor_material
+		_floor_material.set_shader_parameter("map_id", map_id)
+		_floor_material.set_shader_parameter("cell_size", Torus.CELL)
+		_floor_material.set_shader_parameter("world_span", arena_span)
+		_floor_material.set_shader_parameter("fen_pool", ArenaCatalog.FEN_POOL)
+		_floor_material.set_shader_parameter("fen_radii", ArenaCatalog.FEN_RADII)
+		_floor_material.set_shader_parameter("vent", ArenaCatalog.VENT)
+		_floor_material.set_shader_parameter("vent_radius", ArenaCatalog.VENT_RADIUS)
+		_floor_material.set_shader_parameter("vent_period", ArenaCatalog.VENT_PERIOD)
+		_floor_material.set_shader_parameter("vent_warning", ArenaCatalog.VENT_WARNING)
+		_floor_material.set_shader_parameter("vent_eruption", ArenaCatalog.VENT_ERUPTION)
+		_floor_material.set_shader_parameter("vent_end", ArenaCatalog.VENT_END)
+	var sun := get_node_or_null("Sun") as DirectionalLight3D
+	if sun != null:
+		sun.light_color = [Color("#fff2d6"), Color("#c9e7f0"), Color("#ffd0aa")][map_id]
+	if is_instance_valid(hud) and hud.has_node("MapName"):
+		hud.get_node("MapName").text = ArenaCatalog.NAMES[map_id]
+
+func move_hero(body: Wizard, direction: Vector2, step: float) -> void:
+	body.move(direction.limit_length() * ArenaCatalog.movement_scale(map_id, body.position), step)
+	if player != null and body != player:
+		body.position = Torus.near(body.position, player.position, arena_span)
+
+func _tick_arena(step: float) -> void:
+	map_time += step
+	_update_arena_floor()
+	if map_id != ArenaCatalog.Map.CALDERA:
+		return
+	var cycle := int(map_time / ArenaCatalog.VENT_PERIOD)
+	for member in party.members:
+		if not member.is_alive() or not is_instance_valid(member.wizard):
+			continue
+		if _vent_hits.get(member.id, -1) == cycle:
+			continue
+		if ArenaCatalog.vent_active(member.wizard.position, map_time):
+			_vent_hits[member.id] = cycle
+			member.wizard.take_damage(14.0)
+
+func _update_arena_floor() -> void:
+	if _floor_material != null and map_id != ArenaCatalog.Map.MEADOW:
+		_floor_material.set_shader_parameter("map_time", map_time)
 
 func start_run(hero_id: String = "wizard") -> void:
 	if spawner != null:
 		return
 	_start_music()
+	run_score = RunScore.new()
+	_banked_gold = -1
+	map_time = 0.0
+	_vent_hits.clear()
 	clock = RunClock.new()
 	xp = XpPool.new(SLICE_XP_SCALE)
 	gems = GemField.new()
@@ -518,8 +653,12 @@ func start_run(hero_id: String = "wizard") -> void:
 	_last_alive = -1
 	spawner = Spawner.new()
 	spawner.enemy_scene = ENEMY_SCENE
+	spawner.map_id = map_id
+	spawner._roster_rng.seed = 1049 + map_id * 7919
 	spawner.player_relative_radius = SPAWN_RING
 	spawner.enemy_died.connect(on_enemy_died)
+	spawner.status_damage.connect(_report_status_damage)
+	spawner.projectile_launched.connect(_report_enemy_shot)
 	add_child(spawner)
 	# One roster for the whole run. On the host player 1 is built exactly like a
 	# guest; on a guest the local body is the host's member 2. The fields below
@@ -552,6 +691,13 @@ func start_run(hero_id: String = "wizard") -> void:
 			ability_pool.append(str(entry["id"]))
 	rig = RIG_SCENE.instantiate()
 	add_child(rig)
+	var preview := get_node_or_null("PreviewCamera") as Camera3D
+	if preview != null:
+		field.position = Vector3.ZERO
+		world.update(Vector3.ZERO)
+		rig.attach_to(player)
+		_rig_attached = true
+		(rig.get_node("Camera3D") as Camera3D).make_current()
 	numbers = DamageNumbers.new()
 	add_child(numbers)
 	fx = ElementFx.new()
@@ -565,8 +711,10 @@ func start_run(hero_id: String = "wizard") -> void:
 	hud = HUD_SCENE.instantiate()
 	add_child(hud)
 	hud.bind(clock, xp, player, build)
+	set_arena(map_id)
 	_push_ability_line()
 	hud.restart_requested.connect(_restart)
+	hud.play_menu_requested.connect(_return_to_play)
 	_sync_build_stats()
 	_last_alive = members_alive()
 
@@ -597,16 +745,22 @@ func _build_member(id: int, member_class: String) -> PartyMember:
 	var local_id := CoopSession.GUEST_MEMBER_ID if remote else CoopSession.HOST_MEMBER_ID
 	if id == local_id and meta != null:
 		for stat in meta.levels:
+			if stat == "Armour" and member_class in ["assassin", "sorcerer"]:
+				continue
 			member.build.stats[stat] = meta.bonus(stat)
 		member.build.luck = int(member.build.stat_total("Luck"))
 	# The class baseline is seeded after the profile so a saved level in one of
 	# these stats adds to it, and for every member, because the host simulates a
 	# guest body as well as its own.
 	var stats: Dictionary = member.build.stats
+	stats["Armour"] = float(stats.get("Armour", 0.0)) + float(row.get("armour", 0.0))
 	stats["Move Speed"] = float(stats.get("Move Speed", 0.0)) + float(row.get("move_speed", 100.0)) - 100.0
 	stats["Cast Speed"] = float(stats.get("Cast Speed", 0.0)) + float(row.get("cast_speed", 100.0)) - 100.0
 	stats["Critical Chance"] = float(stats.get("Critical Chance", 0.0)) + float(row.get("crit_chance", 5.0)) - 5.0
 	member.wizard = WIZARD_SCENE.instantiate()
+	if not remote:
+		member.wizard.damaged.connect(_score_damage_received.bind(id))
+		member.wizard.healed.connect(_score_healing.bind(id))
 	# The class owns the silhouette, and the rig is built when the body enters the
 	# tree, so the model is chosen here rather than by a swap on a live body.
 	member.wizard.body_model = ActorVisual.model_for_class(member_class)
@@ -881,6 +1035,47 @@ func _duck_music(db: float) -> void:
 	if director != null:
 		director.set_music_duck(db)
 
+func _report_enemy_shot(origin: Vector3, aim: Vector3, style: String) -> void:
+	if coop_host != null and coop_host.transport != null and _net_shots.size() < Boulder.MAX_SHOT_EVENTS:
+		_net_shots.append(["enemy_shot", origin, aim, style])
+
+func _report_status_damage(at: Vector3, amount: float, status: String) -> void:
+	_show_status_damage(at, amount, status)
+	if coop_host != null and coop_host.transport != null and net_events.size() < DamageNumbers.DOT_LIMIT:
+		net_events.append(["dot", at.x, at.z, amount, status])
+
+func _show_status_damage(at: Vector3, amount: float, status: String) -> void:
+	if is_instance_valid(numbers) and Settings.damage_numbers:
+		numbers.show_status_hit(at, amount, status)
+
+func _score_owner(member: PartyMember = null) -> int:
+	var owner := member if member != null else _local_member()
+	return owner.id if owner != null else 0
+
+func _score_damage_dealt(amount: float, lethal: bool, id: int, ability_id := "") -> void:
+	if not _finished:
+		run_score.add_damage(id, ability_id, amount, lethal)
+
+func score_for_member(member: PartyMember) -> Dictionary:
+	var row := run_score.row_for(member.id)
+	var damage: Dictionary = row["abilities"]
+	for equipped in member.abilities:
+		if equipped.definition != null and not damage.has(equipped.definition.id):
+			damage[equipped.definition.id] = 0.0
+	return row
+
+func score_elapsed() -> float:
+	return maxf(clock.time, map_time)
+
+func _score_damage_received(lost: float, _absorbed: float, id: int) -> void:
+	if not _finished:
+		run_score.add(id, &"damage_received", lost)
+
+func _score_healing(restored: float, source_id: int, recipient_id: int) -> void:
+	if not _finished:
+		run_score.add(recipient_id, &"healing_received", restored)
+		run_score.add(source_id, &"healing_given", restored)
+
 func _report_dealt(at: Vector3, amount: float, crit: bool) -> void:
 	if is_instance_valid(numbers):
 		numbers.show_hit(at, amount, crit)
@@ -975,7 +1170,7 @@ func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target
 			if facing.is_zero_approx():
 				facing = caster.facing if caster != null else Vector3.FORWARD
 			CombatWiring.resolve_weapon(who, spawner.get_children(), mods, origin, facing,
-					_report_dealt, _report_arc, _report_burst, _imbue_of(member))
+					_report_dealt, _report_arc, _report_burst, _imbue_of(member), _score_damage_dealt.bind(member.id, who.definition.id))
 		"blessing":
 			# The row names the spell being cast; a live cast of that same spell
 			# owns the grown duration. The local slot-0 seam can pair a row with
@@ -993,14 +1188,14 @@ func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target
 			# firing spell's Strength, Multicast and grown radius/lifetime ride
 			# along so a later pulse matches the cast.
 			_apply_aura(who.definition, origin, who.rank(Aspects.STRENGTH),
-					who.rank(Aspects.MULTICAST), who)
+					who.rank(Aspects.MULTICAST), who, member.id)
 		"placed_rune":
 			# Consecration is a ground effect: the cast's own damage rides along
 			# and a targetless self-cast emits 0, which `_place_rune` fills in
 			# with the cast's aspect-scaled base. Its Multicast ranks repeat the
 			# pulse rather than place more runes.
 			_place_rune(who.definition, origin, damage, who.rank(Aspects.STRENGTH),
-					who.last_crit, who.rank(Aspects.MULTICAST), who)
+					who.last_crit, who.rank(Aspects.MULTICAST), who, member.id)
 		"nova":
 			# The burst lands where this emission was aimed. A tick emits its own
 			# point; a direct call must not fall back to the last one.
@@ -1033,7 +1228,7 @@ func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target
 				if foe == null:
 					continue
 				CombatWiring.resolve_hit(foe, damage, _imbue_of(member), "hit",
-						who.last_crit, _report_dealt, _report_arc, _report_burst)
+						who.last_crit, _report_dealt, _report_arc, _report_burst, _score_damage_dealt.bind(member.id, who.definition.id))
 		"mobility":
 			# Blink: the caster's body travels along this emission's aim and the
 			# nova lands where it arrives. The row names the spell — at the
@@ -1097,6 +1292,7 @@ func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target
 				"element": _imbue_of(member),
 				"member": member,
 				"crit": who.last_crit,
+				"ability_id": who.definition.id,
 				"tint": SpellRecipes.CLASS_TINTS.get(member.class_id,
 						SpellRecipes.CLASS_TINTS["wizard"]),
 			})
@@ -1113,11 +1309,12 @@ func resolve_cast_for(member: PartyMember, who: Ability, origin: Vector3, target
 				"element": _imbue_of(member),
 				"member": member,
 				"crit": who.last_crit,
+				"ability_id": who.definition.id,
 				"tint": SpellRecipes.CLASS_TINTS.get(member.class_id,
 						SpellRecipes.CLASS_TINTS["wizard"]),
 			})
 		_:
-			cast_at(origin, target, damage, _body_of(member), who.last_crit)
+			cast_at(origin, target, damage, _body_of(member), who.last_crit, who.definition.id)
 	# Every emitter gets the body's performance and one spell effect after its
 	# payload resolves. One call site, so no new emitter can forget either.
 	_play_cast(member, who, row, origin, target, at)
@@ -1365,7 +1562,8 @@ func _nova(ability: Ability, damage: float, member: PartyMember = null,
 		for body in caught:
 			if body is Enemy:
 				CombatWiring.resolve_area(body, damage, element, "hit", effective_mods(),
-						ability.last_crit, _report_dealt, _report_arc, _report_burst)
+						ability.last_crit, _report_dealt, _report_arc, _report_burst,
+						_score_damage_dealt.bind(_score_owner(member), def.id))
 	var caster := _body_of(member)
 	if caster == null:
 		return
@@ -1382,21 +1580,22 @@ func _nova(ability: Ability, damage: float, member: PartyMember = null,
 				body = wounded[extra % wounded.size()]
 				extra += 1
 			body.heal(HealMath.landing(def, heal_mult(ability.rank(Aspects.STRENGTH), member),
-					body.max_health - body.health, _in_own_zone(member), 0))
+					body.max_health - body.health, _in_own_zone(member), 0), _score_owner(member))
 	if not def.cleanse.is_empty():
 		caster.statuses.assign(Healing.cleanses(caster.statuses))
+		caster.sync_debuff_icons()
 
 ## One orbit pulse. `SpellZones` owns the ring and its clock; the party's damage
 ## seam lives here, so the zone hands over the centre and the cast's numbers and
 ## this resolves them exactly like a nova's burst around that point.
 func _on_zone_area_hit(center: Vector3, radius: float, damage: float, element: String,
-		member, crit: bool) -> void:
+		member, crit: bool, ability_id := "") -> void:
 	if damage <= 0.0 or spawner == null:
 		return
 	for body in MeleeArc.hits(center, Vector3.RIGHT, radius, 360.0, spawner.get_children()):
 		if body is Enemy:
 			CombatWiring.resolve_area(body, damage, element, "hit", effective_mods(),
-					crit, _report_dealt, _report_arc, _report_burst)
+					crit, _report_dealt, _report_arc, _report_burst, _score_damage_dealt.bind(_score_owner(member), ability_id))
 
 ## The party bodies other than the caster standing inside a nova with health
 ## missing, most wounded first. A Multicast heal nova lands its extra firings
@@ -1412,7 +1611,7 @@ func _nova_wounded(center: Vector3, radius: float, caster: Wizard) -> Array[Wiza
 		var body := member.wizard
 		if body == null or body == caster or body.health >= body.max_health:
 			continue
-		if Torus.wrap_point(body.position - center).length() > radius:
+		if Torus.wrap_point(body.position - center, arena_span).length() > radius:
 			continue
 		ranked.append([body.max_health - body.health, member.id, body])
 	# Missing health first, then the stable member id, so equal wounds resolve to
@@ -1448,7 +1647,7 @@ func _cast_barrier(def: AbilityDef, member: PartyMember = null, who: Ability = n
 ## radius and lifetime are stored rather than the row's, so the record and the
 ## zero-cadence re-arm agree on how long the effect lives.
 func _apply_aura(def: AbilityDef, at: Vector3, strength := 0, multicast := 0,
-		who: Ability = null) -> void:
+		who: Ability = null, source_id := 0) -> void:
 	if def == null:
 		return
 	var radius := who.cast_area() if who != null else def.area
@@ -1457,6 +1656,7 @@ func _apply_aura(def: AbilityDef, at: Vector3, strength := 0, multicast := 0,
 	pulse.configure(radius, 1.0)
 	auras[def.id] = {
 		"id": def.id,
+		"source_id": source_id if source_id > 0 else _score_owner(),
 		"center": at,
 		"radius": radius,
 		"time_left": duration,
@@ -1496,14 +1696,14 @@ func _tick_auras(step: float) -> void:
 		var def: AbilityDef = record.get("def")
 		if def == null or float(record.get("heal", 0.0)) <= 0.0:
 			continue
-		if Torus.wrap_point(player.position - center).length() > float(record.get("radius", 0.0)):
+		if Torus.wrap_point(player.position - center, arena_span).length() > float(record.get("radius", 0.0)):
 			continue
 		# One pulse, one heal per firing: a Multicast rank repeats the pulse
 		# rather than placing a second aura. Each landing re-reads missing
 		# health, so a deep stack cannot overheal into wasted healing.
 		for _firing in 1 + int(record.get("multicast", 0)):
 			player.heal(HealMath.landing(def, heal_mult(int(record.get("strength", 0))),
-					player.max_health - player.health, true, 0))
+					player.max_health - player.health, true, 0), int(record.get("source_id", 0)))
 
 ## Consecration's rune: a ground circle that burns for the cast and restores the
 ## owner in full on each pulse while they stand in it. A direct caller passes the
@@ -1513,13 +1713,14 @@ func _tick_auras(step: float) -> void:
 ## and the firing spell's grown circle/lifetime are stored so the rune and its
 ## re-arm agree.
 func _place_rune(def: AbilityDef, at: Vector3, damage := 0.0, strength := 0, crit := false,
-		multicast := 0, who: Ability = null) -> void:
+		multicast := 0, who: Ability = null, source_id := 0) -> void:
 	if def == null:
 		return
 	var radius := who.cast_area() if who != null else def.area
 	var duration := who.effect_duration() if who != null else def.duration
 	var rune := PlacedRune.new()
 	rune.crit = crit
+	rune.owner_id = source_id if source_id > 0 else _score_owner()
 	var burn := damage
 	if burn <= 0.0:
 		burn = def.base_1 * (1.0 + Aspects.per_rank(Aspects.STRENGTH) * float(maxi(strength, 0)))
@@ -1528,6 +1729,7 @@ func _place_rune(def: AbilityDef, at: Vector3, damage := 0.0, strength := 0, cri
 	rune.strength_ranks = strength
 	rune.multicast_ranks = multicast
 	rune.position = at
+	rune.arena_span = arena_span
 	add_child(rune)
 	# The rune's body is the ring it leaves on the ground; it is parented to the
 	# rune, so the ring sits at the cast position and dies with the effect.
@@ -1552,10 +1754,10 @@ func _tick_runes(step: float) -> void:
 			for body in reported.get("damaged", []):
 				if body is Enemy:
 					CombatWiring.resolve_area(body, rune.damage, "", "hit", effective_mods(),
-							rune.crit, _report_dealt, _report_arc, _report_burst)
+							rune.crit, _report_dealt, _report_arc, _report_burst, _score_damage_dealt.bind(rune.owner_id, rune.definition.id))
 			if bool(reported.get("owner_inside", false)) and rune.definition != null:
 				player.heal(HealMath.landing(rune.definition, heal_mult(rune.strength_ranks),
-						player.max_health - player.health, true, 0))
+						player.max_health - player.health, true, 0), rune.owner_id)
 		if rune.expired():
 			runes.remove_at(i)
 			rune.queue_free()
@@ -1586,7 +1788,7 @@ func _show_effects(body: Wizard) -> void:
 		if life <= 0.0:
 			continue
 		var center: Vector3 = aura.get("center", Vector3.ZERO)
-		if Torus.wrap_point(body.position - center).length() > float(aura.get("radius", 0.0)):
+		if Torus.wrap_point(body.position - center, arena_span).length() > float(aura.get("radius", 0.0)):
 			continue
 		var def: AbilityDef = aura.get("def")
 		# The record stores the firing spell's grown lifetime, so the dome's fill
@@ -1610,7 +1812,7 @@ func _reduction(member: PartyMember = null) -> float:
 		if float(aura.get("time_left", 0.0)) <= 0.0:
 			continue
 		var center: Vector3 = aura.get("center", Vector3.ZERO)
-		if Torus.wrap_point(body.position - center).length() > float(aura.get("radius", 0.0)):
+		if Torus.wrap_point(body.position - center, arena_span).length() > float(aura.get("radius", 0.0)):
 			continue
 		total += float(aura.get("reduction", 0.0))
 	return clampf(total, 0.0, 0.5)
@@ -1792,12 +1994,12 @@ func _in_own_zone(member: PartyMember = null) -> bool:
 		if float(aura.get("time_left", 0.0)) <= 0.0:
 			continue
 		var center: Vector3 = aura.get("center", Vector3.ZERO)
-		if Torus.wrap_point(body.position - center).length() <= float(aura.get("radius", 0.0)):
+		if Torus.wrap_point(body.position - center, arena_span).length() <= float(aura.get("radius", 0.0)):
 			return true
 	for rune in runes:
 		if not is_instance_valid(rune) or rune.expired():
 			continue
-		if Torus.wrap_point(body.position - rune.position).length() <= rune.radius:
+		if Torus.wrap_point(body.position - rune.position, arena_span).length() <= rune.radius:
 			return true
 	return false
 
@@ -1813,19 +2015,23 @@ func blessing_entries(row: Dictionary) -> Array:
 		entries.append({"kind": "dodge_add", "value": float(row["dodge_bonus"])})
 	return entries
 
-func bank_gold() -> int:
-	var payout := meta.run_payout(_kills, 1.0 + build.stat_total("Bounty") / 100.0,
-			_minibosses, _boss_spawned, _boss_killed)
-	meta.gold += payout
-	meta.save_to(profile_path)
-	return payout
+func bank_gold(save := true) -> int:
+	if _banked_gold >= 0:
+		return _banked_gold
+	_banked_gold = meta.run_payout(_kills, 1.0 + build.stat_total("Bounty") / 100.0,
+			_minibosses, _boss_spawned, _boss_killed, clock.time)
+	meta.gold += _banked_gold
+	if save:
+		meta.save_to(profile_path)
+	return _banked_gold
 
 func due_events(from_s: float, to_s: float) -> Array:
 	return Timeline.events_between(events, from_s, to_s)
 
 ## Copies the pending wire events and clears the queue, so the caller owns them.
 func take_net_events() -> Array:
-	var taken := net_events.duplicate()
+	var taken := _net_shots + net_events
+	_net_shots.clear()
 	net_events.clear()
 	return taken
 
@@ -1892,7 +2098,7 @@ func spawn_scroll_pickup(tier: int, at: Variant = null) -> ScrollPickup:
 	else:
 		var angle := _rng.randf() * TAU
 		var reach := _rng.randf_range(SCROLL_DROP_MIN, SCROLL_DROP_MAX)
-		where = Torus.wrap_point(player.position + Vector3(cos(angle) * reach, 0.0, sin(angle) * reach))
+		where = player.position + Vector3(cos(angle) * reach, 0.0, sin(angle) * reach)
 	var pickup := ScrollPickup.new()
 	pickup.setup(tier, where)
 	add_child(pickup)
@@ -1907,7 +2113,7 @@ func nearest_scroll() -> ScrollPickup:
 	for pickup in scroll_pickups:
 		if not is_instance_valid(pickup):
 			continue
-		var gap := Torus.wrap_point(pickup.position - player.position).length()
+		var gap := Torus.wrap_point(pickup.position - player.position, arena_span).length()
 		if gap < best_gap:
 			best_gap = gap
 			best = pickup
@@ -1921,15 +2127,16 @@ func _collect_scrolls(delta: float) -> void:
 		if not is_instance_valid(pickup):
 			scroll_pickups.remove_at(i)
 			continue
+		pickup.position = Torus.near(pickup.position, player.position, arena_span)
 		pickup.animate(seconds)
-		if Torus.wrap_point(pickup.position - player.position).length() <= radius:
+		if pickup.position.distance_to(player.position) <= radius:
 			scroll_pickups.remove_at(i)
 			pickup.queue_free()
 			offer_scroll(pickup.tier)
 			_show_scroll_offer()
 	if hud != null:
 		var camera := rig.get_node_or_null("Camera3D") as Camera3D
-		hud.show_scroll_arrow(nearest_scroll(), camera, player.position)
+		hud.show_scroll_arrow(nearest_scroll(), camera, player.position, arena_span)
 
 func offer_scroll(tier: int) -> void:
 	if _catalogue.is_empty():
@@ -1986,25 +2193,41 @@ func summon_boss(row: Dictionary) -> Node3D:
 	if spawner == null or row.is_empty():
 		return null
 	_cue("boss_spawn")
-	var boss := ENEMY_SCENE.instantiate() as Enemy
+	var final := bool(row.get("boss", false))
+	var encounter := str(row.get("encounter", ""))
+	var dedicated := map_id == ArenaCatalog.Map.MEADOW and final and encounter == HollowKing.ENCOUNTER
+	var scene := HOLLOW_KING_SCENE if dedicated else ENEMY_SCENE
+	var boss := scene.instantiate() as Enemy
 	if boss == null:
 		return null
-	boss.make_boss(str(row.get("name", "")), float(row.get("hp_multiplier", 1.0)),
-			str(row.get("element", "")))
+	if boss is HollowKing:
+		boss.configure_fight(row, _living_bodies().size())
+		for foe in spawner.get_children():
+			spawner.remove_child(foe)
+			foe.queue_free()
+		boss.wave_called.connect(_summon_royal_guard)
+	else:
+		boss.make_boss(str(row.get("name", "")), float(row.get("hp_multiplier", 1.0)), str(row.get("element", "")))
+	boss.map_id = map_id
 	boss.target = player
+	boss.set_targets(_living_bodies())
 	spawner.add_child(boss)
 	if player != null:
 		# A boss dropped at the arena centre is a straggler by the spawner's own
 		# rule and can be culled the moment the horde is at its cap; it arrives
 		# on the ring the horde uses instead.
-		boss.position = spawner._spawn_position(spawner._position_of(player))
-	boss.died.connect(_on_boss_died.bind(boss, bool(row.get("boss", false))))
+		boss.position = player.position + Vector3(0, 0, -9.8) if dedicated else spawner._spawn_position(spawner._position_of(player))
+	boss.died.connect(_on_boss_died.bind(boss, final))
+	boss.status_damage.connect(_report_status_damage)
 	_boss = boss
 	# The bar belongs to the final boss; a miniboss is summoned by the same
 	# node but is not the run's ending, so it gets no bar of its own.
 	if bool(row.get("boss", false)) and is_instance_valid(hud):
 		hud.show_boss(str(row.get("name", "")), 1.0)
 	return boss
+
+func _summon_royal_guard(center: Vector3) -> void:
+	spawner.summon_boss_wave(center, _living_bodies())
 
 func _on_boss_died(_position: Vector3, who: Node3D, is_final: bool) -> void:
 	# Only the tracked boss untracks itself: a surviving 5:00 miniboss must not
@@ -2085,7 +2308,9 @@ func tick(delta: float) -> void:
 		_refresh_enemy_targets()
 	# The ramp and the elite roll both read this minute off the run clock.
 	spawner.minute = clock.time / 60.0
-	spawner.tick(delta, kill_rate(), clock.paused, HpRamp.at(clock.time), _living_bodies(), _boss == null)
+	var living := _living_bodies()
+	spawner.arena_center = spawner._centroid(living)
+	spawner.tick(delta, kill_rate(), clock.paused, HpRamp.at(clock.time), living, _boss == null)
 	# One clamped step for movement, regen and the shield clock: a long hitch
 	# frame must not buy extra movement or regen, and must not expire a barrier
 	# before the clock has actually spent its duration.
@@ -2096,7 +2321,10 @@ func tick(delta: float) -> void:
 	# is dead on this machine must not walk while its host says it is down.
 	var local := _local_member()
 	if local == null or local.is_alive():
-		player.move(movement, step)
+		move_hero(player, movement, step)
+	_tick_arena(step)
+	if _finished:
+		return
 	# The class's regen rate credits in the same clamped step the movement uses,
 	# so a long frame cannot restore more than the clock advanced. A healed hero
 	# never passes `max_health`, which is what stops regen at the cap.
@@ -2124,19 +2352,14 @@ func tick(delta: float) -> void:
 	# step as every other ground effect.
 	spell_zones.tick(step, spawner.get_children(), _living_bodies())
 	_sync_effect_visuals()
-	if player.is_inside_tree():
-		rig.global_position = player.global_position
-		if not _rig_attached:
-			rig.attach_to(player)
-			_rig_attached = true
-
 	_wrap_world()
+	_track_camera(step)
 	if world != null:
 		world.update(player.position)
 	if field != null:
 		field.position = Vector3(player.position.x, 0.0, player.position.z)
 	_collect_scrolls(delta)
-	var gathered := gems.tick(delta, player.position, pickup_radius())
+	var gathered := gems.tick(delta, player.position, pickup_radius(), arena_span)
 	if gathered > 0.0:
 		_cue("gem_pickup", 0.06)
 	grant_xp(gathered)
@@ -2186,6 +2409,8 @@ func tick(delta: float) -> void:
 		if boss != null:
 			hud.show_boss(boss.boss_name,
 					clampf(boss.health / maxf(boss.max_health, 1.0), 0.0, 1.0))
+			if boss is HollowKing:
+				hud.show_boss_cast(boss.fight_phase(), HollowKing.attack_title(boss.current_attack))
 	_push_partner_line()
 
 ## A guest's frame: the local body walks through the same `move` call the host
@@ -2199,17 +2424,14 @@ func _remote_tick(delta: float) -> void:
 	# downed body or a lost run all stop the input at the source.
 	if guest != null and guest.local_move_allowed():
 		movement = Input.get_vector("move_left", "move_right", "move_up", "move_down")
-		player.move(movement, step)
+		move_hero(player, movement, step)
 		_send_input(delta)
 	if guest != null:
 		guest.interpolate(delta)
 		_apply_remote_clock()
-	if player.is_inside_tree():
-		rig.global_position = player.global_position
-		if not _rig_attached:
-			rig.attach_to(player)
-			_rig_attached = true
+		_sync_remote_boss()
 	_wrap_world()
+	_track_camera(step)
 	if world != null:
 		world.update(player.position)
 	if field != null:
@@ -2218,6 +2440,38 @@ func _remote_tick(delta: float) -> void:
 ## The host owns the run clock; the guest only mirrors the newest snapshot. The
 ## HUD reads `clock` in `_process`, so this updates it on the tick that also
 ## catches the bodies up, before the next HUD frame renders.
+func _track_camera(step: float) -> void:
+	if not player.is_inside_tree():
+		return
+	if not _rig_attached:
+		rig.attach_to(player)
+		_rig_attached = true
+	var king := _boss as HollowKing
+	if remote and guest != null:
+		king = guest.king_body()
+	var at := player.global_position
+	var camera := rig.get_node_or_null("Camera3D") as Camera3D
+	if is_instance_valid(king):
+		var focus := Torus.wrap_point(king.global_position - at, arena_span)
+		at += focus.limit_length(8.0) * 0.28
+	rig.global_position = at
+	if camera != null:
+		var framing := 25.5 if is_instance_valid(king) else 18.5
+		camera.size = lerpf(camera.size, framing, minf(step * 4.0, 1.0))
+
+func _sync_remote_boss() -> void:
+	if not is_instance_valid(hud):
+		return
+	if guest.boss.get("encounter", "") != HollowKing.ENCOUNTER:
+		if hud.boss_name != "":
+			hud.hide_boss()
+		return
+	var hp: Variant = guest.boss.get("health_fraction")
+	var phase: Variant = guest.boss.get("phase")
+	if CoopProtocol.is_number(hp) and phase is int:
+		hud.show_boss("The Hollow King", clampf(float(hp), 0.0, 1.0))
+		hud.show_boss_cast(clampi(phase, 1, 3), HollowKing.attack_title(str(guest.boss.get("attack", ""))))
+
 func _apply_remote_clock() -> void:
 	if guest.last_state.is_empty():
 		return
@@ -2225,6 +2479,10 @@ func _apply_remote_clock() -> void:
 	if tick_row is int or tick_row is float:
 		clock.time = clampf(float(tick_row), 0.0, RunClock.RUN_LENGTH)
 	clock.paused = guest.paused
+	var arena_clock: Variant = guest.last_state.get("map_time")
+	if (arena_clock is int or arena_clock is float) and is_finite(float(arena_clock)):
+		map_time = maxf(0.0, float(arena_clock))
+		_update_arena_floor()
 
 ## Guest movement is sent at a fixed 20 Hz rather than every rendered frame: the
 ## accumulator carries the leftover time, and the last frame of a banked interval
@@ -2246,14 +2504,38 @@ func _send_input(delta: float) -> void:
 ## looks like walking and never like teleporting: every position moves by the
 ## same rule, so the gaps between bodies survive the seam.
 func _wrap_world() -> void:
-	if absf(player.position.x) < Torus.SPAN * 0.5 and absf(player.position.z) < Torus.SPAN * 0.5:
+	var shift := Torus.wrap_shift(player.position, arena_span)
+	if shift == Vector3.ZERO:
 		return
-	player.position = Torus.wrap_point(player.position)
+	player.position += shift
+	for child in get_children():
+		if child == player:
+			continue
+		if child is Boulder:
+			child.rebase(shift)
+		elif child is Wizard or child is Projectile or child is PlacedRune or child is ScrollPickup or child is BoltImpact:
+			child.position += shift
 	for body in spawner.get_children():
-		if body is Node3D:
-			(body as Node3D).position = Torus.wrap_point((body as Node3D).position)
+		if body is Enemy:
+			body.rebase(shift)
 	for gem in gems.gems:
-		gem["position"] = Torus.wrap_point(gem["position"])
+		gem["position"] += shift
+	for aura: Dictionary in auras.values():
+		aura["center"] += shift
+	if guest != null:
+		guest.rebase(shift)
+	if world != null:
+		world.rebase(shift)
+	if gem_view != null:
+		gem_view.sync(guest.gems if guest != null else gems.gems)
+	if spell_zones != null:
+		spell_zones.rebase(shift)
+	if numbers != null:
+		numbers.rebase(shift)
+	if fx != null:
+		fx.rebase(shift)
+	if spell_fx != null:
+		spell_fx.rebase(shift)
 
 func _finish(survived: bool) -> void:
 	if _finished:
@@ -2269,14 +2551,15 @@ func _finish(survived: bool) -> void:
 		_card_view = null
 	screen = null
 	_pending_drafts = 0
-	# The host's payout travels to its guest in the summary, and `summary_for`
-	# banks it on the way out. Calling `bank_gold` as well would pay the host
-	# twice, so a hosted run banks only through the summary.
+	var personal := score_for_member(_local_member())
+	var seconds := score_elapsed()
+	var gold := bank_gold(false)
+	meta.history.record(class_id, survived, seconds, xp.level, gold, personal)
+	var unlocked_arena := _record_arena_victory(map_id, survived)
+	meta.save_to(profile_path)
 	var summary: Dictionary = {}
 	if coop_host != null and coop_host.transport != null:
 		summary = coop_host.summary_for(self, survived)
-	else:
-		bank_gold()
 	clock.pause()
 	# A run torn down outside the scene tree (a test driving Main directly) has
 	# no tree to pause and a HUD that never ran _ready, so neither is assumed.
@@ -2286,10 +2569,16 @@ func _finish(survived: bool) -> void:
 		# restart scene does not inherit an always-processing Main.
 		process_mode = Node.PROCESS_MODE_INHERIT
 	if is_instance_valid(hud) and hud.is_inside_tree():
-		hud.show_result(survived, _kills)
+		hud.show_result(survived, _kills, personal, gold, seconds, unlocked_arena)
 	if not summary.is_empty():
 		coop_host.transport.send(0, CoopProtocol.encode(summary))
 	run_finished.emit()
+
+func _return_to_play() -> void:
+	var tree := get_tree()
+	if tree.change_scene_to_file(TITLE_SCENE) == OK:
+		tree.paused = false
+		TitleScreen.open_play_on_ready = true
 
 func _restart() -> void:
 	var tree := get_tree()
@@ -2783,6 +3072,7 @@ func _sync_build_stats_for(member: PartyMember) -> void:
 		return
 	var body := member.wizard
 	var stats_build := member.build
+	body.armour = stats_build.stat_total("Armour")
 	body.speed_multiplier = 1.0 + stats_build.stat_total("Move Speed") / 100.0
 	body.set_max_health(member.base_health * (1.0 + stats_build.stat_total("Max HP") / 100.0))
 	for slot in member.abilities:
@@ -2799,7 +3089,7 @@ func _sync_build_stats_for(member: PartyMember) -> void:
 ## is the host's imbue for this slice: the run has one card deck, so a guest's
 ## casts inherit the host's element until per-member imbues land.
 func cast_at(origin: Vector3, target: Vector3, damage: float, caster: Wizard = null,
-		crit := false) -> void:
+		crit := false, ability_id := "") -> void:
 	if _finished:
 		return
 	var body := caster if caster != null else player
@@ -2811,15 +3101,23 @@ func cast_at(origin: Vector3, target: Vector3, damage: float, caster: Wizard = n
 	if start.is_equal_approx(aim):
 		aim += body.facing
 	var projectile := _spawn_bolt(start, aim, damage, element, crit)
-	projectile.hit.connect(_on_bolt_hit.bind(damage, element, crit))
+	var owner_id := _score_owner()
+	for member in party.members:
+		if member.wizard == body:
+			owner_id = member.id
+			if ability_id.is_empty() and not member.abilities.is_empty():
+				ability_id = member.abilities[0].definition.id
+			break
+	projectile.hit.connect(_on_bolt_hit.bind(damage, element, crit, owner_id, ability_id))
 
 func _on_bolt_hit(victim: Enemy, impact: Vector3, damage: float, element: String,
-		crit := false) -> void:
+		crit := false, owner_id := 0, ability_id := "") -> void:
 	if _finished:
 		return
 	var origin := victim.global_position
 	_spawn_impact(impact, element)
-	var result := CombatWiring.resolve_hit(victim, damage, element, "hit", crit, _report_dealt, _report_arc, _report_burst)
+	var result := CombatWiring.resolve_hit(victim, damage, element, "hit", crit, _report_dealt, _report_arc, _report_burst,
+			_score_damage_dealt.bind(owner_id if owner_id > 0 else _score_owner(), ability_id))
 	for position: Vector3 in result.get("chain_targets", []):
 		position += Vector3.UP * BOLT_HEIGHT
 		_spawn_bolt(origin + Vector3.UP * BOLT_HEIGHT, position, 0.0, element)

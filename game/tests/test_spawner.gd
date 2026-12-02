@@ -307,7 +307,8 @@ func test_meadow_spawns_near_the_player_at_the_edge() -> void:
 		assert_true(distance >= 15.99 and distance <= 22.01, "in the player-relative spawn annulus")
 		assert_true(enemy.position.length() <= 45.01, "on the inner side of the treeline")
 		roster[enemy.archetype] = true
-	assert_eq(roster.size(), 3, "all enemy types arrive during play")
+	assert_true(roster.size() > 3, "a late batch includes specialist enemies")
+	assert_true(roster.has(Enemy.Archetype.BONE_RAIDER), "the original opener still spawns")
 
 	var deaths := [0]
 	spawner.enemy_died.connect(func(_at, _value): deaths[0] += 1)

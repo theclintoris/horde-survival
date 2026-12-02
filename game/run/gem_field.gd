@@ -50,13 +50,16 @@ func snapshot() -> Array:
 
 ## One frame of vacuuming: pull anything inside `radius` toward `player_position`,
 ## bank anything it touches, and return the total collected this tick.
-func tick(delta: float, player_position: Vector3, radius: float) -> float:
+func tick(delta: float, player_position: Vector3, radius: float, arena_span := 0.0) -> float:
 	if gems.is_empty() or radius <= 0.0:
 		return 0.0
 	var gained := 0.0
 	var kept: Array = []
 	for gem in gems:
 		var at: Vector3 = gem["position"]
+		if arena_span > 0.0:
+			at = Torus.near(at, player_position, arena_span)
+			gem["position"] = at
 		var offset := Vector3(player_position.x - at.x, 0.0, player_position.z - at.z)
 		var distance := offset.length()
 		if distance > radius:

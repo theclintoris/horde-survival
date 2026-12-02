@@ -9,19 +9,17 @@ class_name SpellText
 ## with — `test_spell_text.gd` pins each one against a live ability so the two
 ## can never drift apart silently.
 
-## One verb per emitter. A row whose emitter is missing keeps its own token
-## rather than printing nothing, so a new emitter is visible the day it is
-## added instead of silently blank.
+## One verb per implemented emitter. Other kit rows use the projectile fallback.
 const VERBS := {
 	"projectile": "Fires a bolt at the nearest enemy",
 	"nova": "Bursts around you",
 	"line": "Pierces everything in a line",
 	"pull_zone": "Pulls enemies toward a point",
-	"mobility": "Blinks you toward your aim",
+	"mobility": "Moves you toward your aim",
 	"barrier": "Shields you",
-	"revive": "Instantly revives a downed ally",
+	"revive": "Instantly revives a nearby downed ally at half health",
 	"placed_rune": "Places a rune that burns what stands in it",
-	"orbit": "Orbits around you",
+	"orbit": "Damages enemies around you as you move",
 	"slow_field": "Slows everything inside",
 	"delayed_strike": "Calls down a delayed strike",
 	"weapon": "Swings in an arc in front of you",
@@ -32,6 +30,11 @@ const VERBS := {
 ## A row that heals says so instead of describing its shape: "Bursts around
 ## you" would bury the only thing that matters about Mend. A row that both
 ## heals and damages keeps its emitter verb, because the healing is a rider.
+const BLESSING_STATS := {
+	"damage_bonus": "damage",
+	"cast_speed_bonus": "cast speed",
+}
+
 const HEAL_VERB := "Heals the party"
 const AURA_HEAL_VERB := "Radiates healing while you stand in it"
 
@@ -56,14 +59,14 @@ const SHORT := {
 ## pick card shows; these are the same rule read at panel depth, with the
 ## numbers from `res://ability/data/elements.json`.
 const IMBUE_NOTES := {
-	"Fire": "Fire — Burns for 4 damage over 3 s; the burn spreads.",
-	"Water": "Water — Soaks enemies for 4 s and adds 8 healing over time.",
+	"Fire": "Fire — Burns for 4 damage per second for 3 s.",
+	"Water": "Water — Marks enemies as soaked for 4 s.",
 	"Lightning": "Lightning — Chains to 2 more enemies for 60% damage.",
-	"Poison": "Poison — 2 damage over 8 s, stacking up to 5 times.",
-	"Acid": "Acid — Corrodes armour by 5 for 6 s.",
+	"Poison": "Poison — 2 damage per second for 8 s, up to 5 stacks.",
+	"Acid": "Acid — Marks enemies with corrosion for 6 s.",
 	"Ice": "Ice — Chills for 3 s: 35% slower movement, 25% slower attacks.",
-	"Light": "Light — 50% more damage to undead, plus a 12-point burst heal.",
-	"Death": "Death — Executes enemies left below 10% health, draining 5%.",
+	"Light": "Light — Deals 50% more damage to undead.",
+	"Death": "Death — Executes non-boss enemies left below 10% health.",
 }
 
 ## The whole line: verb, the numbers that apply, the ranks held, the imbue.
@@ -128,7 +131,19 @@ static func verb_for(definition: AbilityDef) -> String:
 		return ""
 	if heal_is_the_message(definition):
 		return AURA_HEAL_VERB if definition.emitter == "aura" else HEAL_VERB
-	return str(VERBS.get(definition.emitter, definition.emitter))
+	if definition.emitter == "blessing":
+		var row := ClassKit.any_row(definition.id)
+		var bonuses := PackedStringArray()
+		for key: String in BLESSING_STATS:
+			if row.has(key):
+				bonuses.append("+%s%% %s" % [number(float(row[key]) * 100.0), BLESSING_STATS[key]])
+		if not bonuses.is_empty():
+			return "Grants the party " + ", ".join(bonuses)
+		if row.has("speed_bonus"):
+			return "Applies a blessing. Its movement bonus is pending"
+		if row.has("dodge_bonus"):
+			return "Applies a blessing. Its dodge bonus is pending"
+	return str(VERBS.get(definition.emitter, VERBS["projectile"]))
 
 ## True when healing is the whole spell, not a rider on a damaging one.
 static func heal_is_the_message(definition: AbilityDef) -> bool:

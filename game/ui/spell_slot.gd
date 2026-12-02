@@ -102,7 +102,7 @@ func _build_tip() -> void:
 	tip.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	tip.z_index = 5
 	SpellHelp.style_panel(tip)
-	tip.add_child(SpellHelp.row_for(entry))
+	tip.add_child(SpellHelp.row_for(entry, ability.definition if ability != null else null))
 	tip.hide()
 	add_child(tip)
 

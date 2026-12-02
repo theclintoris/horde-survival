@@ -50,7 +50,7 @@ func test_shield_soaks_before_health() -> void:
 	main.player.shield = 40.0
 	main.player.take_damage(30.0)
 	assert_almost_eq(main.player.health, 100.0, 0.001, "the shield took it")
-	assert_almost_eq(main.player.shield, 10.0, 0.001, "and was spent")
+	assert_almost_eq(main.player.shield, 40.0 - 30.0 * 100.0 / 101.0, 0.001, "shield spends the mitigated hit")
 	main.free()
 
 func test_damage_past_the_shield_reaches_health() -> void:
@@ -58,6 +58,6 @@ func test_damage_past_the_shield_reaches_health() -> void:
 	main.player.health = 100.0
 	main.player.shield = 10.0
 	main.player.take_damage(25.0)
-	assert_almost_eq(main.player.health, 85.0, 0.001, "the overflow lands")
+	assert_almost_eq(main.player.health, 110.0 - 25.0 * 100.0 / 101.0, 0.001, "mitigated overflow lands")
 	assert_almost_eq(main.player.shield, 0.0, 0.001, "the shield is gone")
 	main.free()

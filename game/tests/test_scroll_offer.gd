@@ -22,7 +22,7 @@ func test_the_boss_bar_appears_with_the_boss() -> void:
 	main.profile_path = "user://test_meta_scroll_offer.json"
 	main.start_run("wizard")
 	main.handle_event({"at": 900.0, "kind": "boss", "payload": {}})
-	var bar: Control = main.hud.get_node("Top/Boss")
+	var bar: Control = main.hud.get_node("Top/Content/Boss")
 	assert_true(bar.visible, "the boss bar is on screen")
-	assert_eq(str(main.hud.get_node("Top/Boss").get("theme_override_colors/font_color")) != "", true, "and it can show a name")
+	assert_eq(str(main.hud.get_node("Top/Content/Boss").get("theme_override_colors/font_color")) != "", true, "and it can show a name")
 	main.free()

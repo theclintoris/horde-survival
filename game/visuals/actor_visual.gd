@@ -5,6 +5,8 @@ enum Model {
 	WIZARD, CLERIC, PALADIN, KNIGHT, ROGUE, ASSASSIN,
 	RANGER, SORCERER, NECROMANCER, WARLOCK,
 	BONE_RAIDER, BRAMBLE_HOUND, BRIAR_GUARD,
+	BONE_ARCHER, MIRE_SKITTER, BOG_TOAD, LANTERN_WISP, GRANITE_SENTINEL,
+	ROOTBOUND_MENDER, SHARDBACK, CINDER_IMP, DUSK_STALKER, HOLLOW_KING,
 }
 
 ## Every playable class owns exactly one body. The enemies that are not classes
@@ -58,9 +60,13 @@ static func _model_parts(model: Model) -> Dictionary:
 			parts = ActorModels.hound()
 		Model.BRIAR_GUARD:
 			parts = ActorModels.guard()
+		Model.HOLLOW_KING:
+			parts = EnemyModels.hollow_king()
 		_:
-			push_error("ActorVisual: unmapped model %d" % int(model))
-			return {}
+			parts = EnemyModels.parts(int(model) - int(Model.BONE_RAIDER))
+			if parts.is_empty():
+				push_error("ActorVisual: unmapped model %d" % int(model))
+				return {}
 	_models[model] = parts
 	return parts
 
@@ -96,6 +102,7 @@ const AURA_TINT := Color(0.42, 1.0, 0.62, 0.22)
 const BARRIER_TINT := Color(1.0, 0.86, 0.45, 0.30)
 
 var model := Model.WIZARD
+var model_scale := 1.0
 var _parts: Dictionary = {}
 var _stride := 0.0
 var _stride_weight := 0.0
@@ -129,6 +136,8 @@ var _orbit_count := 0
 var _rally_shell: MeshInstance3D
 var _rally_elapsed := RALLY_LIFT_SECONDS
 var _rally_height := 0.0
+var _debuff_mask := 0
+var _debuff_icons: Array[Sprite3D] = []
 
 func _ready() -> void:
 	_prepare_materials()
@@ -137,6 +146,7 @@ func _ready() -> void:
 		return
 
 	_pose_root = Node3D.new()
+	_pose_root.scale = Vector3.ONE * model_scale
 	add_child(_pose_root)
 	for id in parts:
 		var part := MeshInstance3D.new()
@@ -167,6 +177,7 @@ func _ready() -> void:
 			shadow.scale = Vector3(0.98, 1.63, 1.0)
 		Model.BRIAR_GUARD:
 			shadow.scale = Vector3(1.56, 1.26, 1.0)
+	shadow.scale *= model_scale
 	add_child(shadow)
 
 	# The cleric's two ground effects are primitives, not shaders: a flattened
@@ -304,6 +315,10 @@ func pose(heading: Vector3, speed: float, delta: float, attack: float = -1.0,
 		_arm_right.rotation.x += strike * 1.63
 		_arm_right.rotation.z = -strike * 0.37
 		_pose_root.rotation.x += follow * 0.20 - windup * 0.08
+	elif model == Model.HOLLOW_KING:
+		_pose_king(swing, windup, follow, move)
+	elif model >= Model.BONE_ARCHER:
+		_pose_specialist(swing, windup, follow)
 	else:
 		if move == "":
 			var style: String = profile["attack"]
@@ -435,6 +450,38 @@ func tick_rally_lift(delta: float) -> void:
 	_rally_shell.set_instance_shader_parameter("beat_clock", Vector2(_rally_elapsed, phase))
 	_rally_shell.visible = phase < 1.0
 
+func set_debuff_mask(mask: int) -> void:
+	if mask == _debuff_mask:
+		return
+	_debuff_mask = mask
+	var used := 0
+	for i in IconSet.DEBUFFS.size():
+		if (mask & (1 << i)) == 0:
+			continue
+		if used == _debuff_icons.size():
+			var badge := Sprite3D.new()
+			badge.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			badge.no_depth_test = true
+			badge.pixel_size = 0.0017
+			badge.position.y = 0.36
+			badge.offset.x = 349.0 * model_scale + 262.0 * used
+			badge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(badge)
+			_debuff_icons.append(badge)
+		var active := _debuff_icons[used]
+		var status: String = IconSet.DEBUFFS[i]
+		active.texture = IconSet.debuff_icon(status)
+		active.set_meta(&"debuff", status)
+		if not active.is_in_group(IconSet.DEBUFF_BADGES):
+			active.add_to_group(IconSet.DEBUFF_BADGES)
+		active.show()
+		used += 1
+	for i in range(used, _debuff_icons.size()):
+		var badge := _debuff_icons[i]
+		if badge.is_in_group(IconSet.DEBUFF_BADGES):
+			badge.remove_from_group(IconSet.DEBUFF_BADGES)
+		badge.hide()
+
 func set_status_tint(color: Color) -> void:
 	for part: MeshInstance3D in _parts.values():
 		part.set_instance_shader_parameter("status_tint", color)
@@ -449,6 +496,58 @@ func set_hit_flash(value: float) -> void:
 ## Shows the aura's circle around the actor it is healing. The dome is parented
 ## to the rig, so it follows the hero; `fraction` is the aura's remaining life
 ## and thins the dome out as the clock empties. A zero radius hides it.
+func _pose_king(swing: float, windup: float, follow: float, move: String) -> void:
+	_leg_left.rotation.x = swing * 0.35
+	_leg_right.rotation.x = -swing * 0.35
+	_body.rotation.z = swing * 0.07
+	if move == "death_grasp" or move == "soul_harvest":
+		_arm_left.rotation.x += -1.25 * windup - 0.58 * follow
+		_arm_left.rotation.z = -0.52 * windup + 0.24 * follow
+		_head.rotation.x = -0.10 * windup
+	else:
+		_arm_right.rotation.x += -1.66 * windup + 1.05 * follow
+		_arm_right.rotation.z = -0.66 * windup
+		_arm_left.rotation.z = 0.66 * windup
+		_pose_root.rotation.x += 0.18 * follow
+
+func _pose_specialist(swing: float, windup: float, follow: float) -> void:
+	match model:
+		Model.BONE_ARCHER:
+			_arm_left.rotation.x -= windup * 1.22
+			_arm_right.rotation.x -= windup * 0.94
+			_arm_right.rotation.z -= windup * 0.61
+		Model.MIRE_SKITTER:
+			_arm_left.rotation.z -= swing * 0.46 + windup * 0.42
+			_arm_right.rotation.z -= swing * 0.46 - windup * 0.42
+			_body.rotation.x = windup * -0.18 + follow * 0.31
+		Model.SHARDBACK:
+			_arm_left.rotation.z -= swing * 0.22 + windup * 0.58
+			_arm_right.rotation.z -= swing * 0.22 - windup * 0.58
+			_body.rotation.x = windup * 0.55 - follow * 0.22
+			_head.rotation.x = -windup * 0.31
+		Model.BOG_TOAD:
+			_pose_root.position.y += absf(sin(_stride)) * _stride_weight * 0.20
+			_head.rotation.x = windup * -0.62 + follow * 0.38
+		Model.LANTERN_WISP:
+			_pose_root.position.y += sin(_idle_time * 4.2) * 0.14 + windup * 0.22
+			_arm_left.rotation.z = -windup * 1.2
+			_arm_right.rotation.z = windup * 1.2
+		Model.GRANITE_SENTINEL:
+			_arm_left.rotation.x -= windup * 2.05 - follow * 0.7
+			_arm_right.rotation.x -= windup * 2.05 - follow * 0.7
+			_pose_root.rotation.x += follow * 0.52
+		Model.ROOTBOUND_MENDER:
+			_arm_left.rotation.x -= windup * 1.05
+			_arm_left.rotation.z -= windup * 0.46
+			_arm_right.rotation.x -= windup * 0.7
+		Model.CINDER_IMP:
+			_arm_right.rotation.x -= windup * 1.7 - follow * 0.72
+			_pose_root.position.y += absf(swing) * 0.14
+		Model.DUSK_STALKER:
+			_pose_root.rotation.x += windup * 0.29 + follow * 0.42
+			_arm_left.rotation.z = -windup * 0.72 + follow * 0.45
+			_arm_right.rotation.z = windup * 0.72 - follow * 0.45
+
 func set_aura(radius: float, fraction: float) -> void:
 	if _aura_dome == null:
 		return

@@ -87,6 +87,11 @@ func _connect_actions() -> void:
 	_link_button("Actions/Banish", _on_banish)
 	_link_button("Actions/Lock", _on_lock)
 	_link_button("Actions/Finalise", _on_finalise)
+	for stat in ["Reroll", "Banish", "Lock"]:
+		var button := get_node("Actions/" + stat) as Button
+		button.icon = IconSet.meta_stat_icon(stat)
+		button.add_theme_constant_override("icon_max_width", 30)
+		button.tooltip_text = Shop.DESCRIPTIONS[stat]
 
 func _link_button(path: String, handler: Callable) -> void:
 	var button: Button = get_node(path)
