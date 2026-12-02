@@ -16,9 +16,15 @@ func test_the_carousel_uses_game_models_and_moves_through_the_roster() -> void:
 	assert_eq(cards.get_child_count(), 3, "previous, current and next preview")
 	var selected := cards.get_child(1) as HeroPreview
 	assert_eq(selected._body.model, ActorVisual.Model.WIZARD, "uses the wizard's game model")
-	screen.get_node("Next").pressed.emit()
-	assert_eq(selected._body.model, ActorVisual.Model.CLERIC, "right scroll selects cleric")
-	screen.get_node("Previous").pressed.emit()
+	var next := screen.get_node("Next") as Button
+	for model in [ActorVisual.Model.CLERIC, ActorVisual.Model.KNIGHT, ActorVisual.Model.RANGER]:
+		next.pressed.emit()
+		assert_eq(selected._body.model, model, "starter models come first in order")
+		assert_true(not screen.get_node("Actions/Play").disabled, "starter is playable")
+	next.pressed.emit()
+	assert_eq(selected._body.model, ActorVisual.Model.PALADIN, "first locked hero follows the starters")
+	for i in range(4):
+		screen.get_node("Previous").pressed.emit()
 	screen.get_node("Previous").pressed.emit()
 	assert_eq(selected._body.model, ActorVisual.Model.WARLOCK, "scroll wraps across the roster")
 	screen.free()
@@ -62,7 +68,7 @@ func test_the_model_hover_shows_stats_and_innates() -> void:
 	var tooltip := card.tooltip_text
 	for phrase in ["Warlock", "HP 100", "Cast 95", "Crit 5%", "Armour 1"]:
 		assert_true(tooltip.contains(phrase), tooltip)
-	screen.choose(2)
+	screen.choose(4)
 	assert_true(card.tooltip_text.contains("(soon)"), "deferred innates are labeled")
 	screen.choose(0)
 	assert_true(not card.tooltip_text.contains("(soon)"), "active innates keep their existing labels")
@@ -77,7 +83,7 @@ func test_locked_model_can_be_previewed_and_blocks_play_host_and_join() -> void:
 	screen.hero_chosen.connect(func(id): chosen.append(id))
 	screen.host_requested.connect(func(id): chosen.append(id))
 	screen.join_requested.connect(func(id): chosen.append(id))
-	screen.choose(2)
+	screen.choose(4)
 	var card := screen.get_node("Carousel/Cards").get_child(1) as HeroPreview
 	assert_eq(card._body.model, ActorVisual.Model.PALADIN, "the locked character remains visible")
 	assert_true(card.get_node("Contents/View").material is ShaderMaterial, "the preview has grayscale")

@@ -22,7 +22,13 @@ var _cards: Array[HeroPreview] = []
 func bind(rows: Dictionary, profile: MetaProgress = null) -> void:
 	if profile != null:
 		_profile = profile
-	_ids.assign(rows.keys())
+	_ids.clear()
+	for class_id: String in MetaProgress.STARTER_HEROES:
+		if rows.has(class_id):
+			_ids.append(class_id)
+	for class_id: String in rows:
+		if class_id not in MetaProgress.STARTER_HEROES:
+			_ids.append(class_id)
 	_rows = rows
 	if _cards.is_empty():
 		for position in [-1, 0, 1]:
